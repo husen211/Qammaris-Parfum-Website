@@ -21,9 +21,12 @@ final class OrderSerializer
 {
     public const RELATIONS = ['items', 'claims', 'costs', 'issues', 'adjustments'];
 
+    /** r4.6: each line's current App UUID, two queries for the whole order however many lines it has. */
+    public const ORDER_RELATIONS = [...self::RELATIONS, 'items.product.qammarisAppIdentity'];
+
     public static function order(OnlineOrder $order): array
     {
-        $order->loadMissing(self::RELATIONS);
+        $order->loadMissing(self::ORDER_RELATIONS);
         $openIssues = $order->issues->where('status', 'open')->count();
         $itemsCents = $order->items->sum(fn (OnlineOrderItem $item) => Rupiah::minorUnits($item->lineTotal()));
         $shippingCents = $order->shipping_payer === 'added_to_transfer' && $order->shipping_fee !== null ? Rupiah::minorUnits($order->shipping_fee) : 0;
@@ -43,6 +46,8 @@ final class OrderSerializer
             'items' => $order->items->map(fn (OnlineOrderItem $item) => [
                 'line_id' => $item->line_id,
                 'product_id' => (int) $item->product_id,
+                // r4.6: read now, not snapshotted, so a line follows the identity its product holds after an App merge.
+                'app_product_id' => $item->product?->qammarisAppIdentity?->external_product_id,
                 'variant_id' => (int) $item->variant_id,
                 'brand' => $item->brand_name,
                 'name' => $item->product_name,

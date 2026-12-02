@@ -26,6 +26,8 @@ Riwayat versi:
   3. **Kode error diselaraskan:** struktur waiver salah/hilang → `422 validation_failed`; payload valid tetapi bukti tidak memenuhi syarat approval → `422 proof_required`; membuat/mengubah waiver tanpa otorisasi → `403 action_not_allowed` (§10).
   4. **Daftar order tahan galat:** `OrderListPage.unavailable` dan kode `500 serialization_failed`, sehingga satu order yang tidak bisa diserialisasi tidak menggagalkan seluruh daftar (§6.3).
   5. **Kompatibilitas:** semua perubahan aditif, kecuali aturan status→bukti yang pindah dari skema ke validasi bisnis (kodenya kini `proof_required`). Waiver lama tanpa `decision_id` ditampilkan dengan `decision_id: null`. Urutan rilis ada di §14.
+- **r4.4 DRAFT** (paperbag, [R4_4](R4_4_DRAFT_PACKAGING_FEE.md)) dan **r4.5 DRAFT** (biaya dari Website, [R4_5](R4_5_DRAFT_WEBSITE_COSTS.md)).
+- **r4.6 DRAFT (2026-12-02, keputusan Owner untuk pindah kasir ke Qammaris POS):** `items[].app_product_id` = UUID produk Qammaris App yang dipegang produk Website baris itu **saat order dibaca** (bukan snapshot; ikut merge App), `null` bila produk tidak punya identitas App. Aditif; OpenAPI `1.0.0-rc.4.6`. Rincian: [R4_6_DRAFT_APP_PRODUCT_ID.md](R4_6_DRAFT_APP_PRODUCT_ID.md).
 
 Skema mesin: [`qammaris-order-api-v1.openapi.yaml`](qammaris-order-api-v1.openapi.yaml). Markdown dan OpenAPI harus sama. Test `tests/Unit/OrderApiContractTest.php` memvalidasi:
 - setiap `$ref` OpenAPI;
@@ -154,7 +156,7 @@ App tidak menyimpan `recipient` di database; data penerima diambil langsung saat
   "queue": "done",
   "currency": "IDR",
   "items": [
-    { "line_id": "01JABCDEFX0000000000000001", "product_id": 412, "variant_id": 498, "brand": "Rasasi", "name": "Hawas Fire",
+    { "line_id": "01JABCDEFX0000000000000001", "product_id": 412, "app_product_id": "6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5", "variant_id": 498, "brand": "Rasasi", "name": "Hawas Fire",
       "volume_ml": 100, "unit_price": 650000, "quantity": 2, "line_total": 1300000 }
   ],
   "packaging": "no_paperbag",
@@ -192,6 +194,8 @@ App tidak menyimpan `recipient` di database; data penerima diambil langsung saat
 ```
 
 Order di atas sudah `completed` walaupun reimburse staf masih `awaiting_proof` (R8). Kewajiban tetap terbuka dan ditandai `flags.open_reimbursement`.
+
+**r4.6:** `items[].app_product_id` dibaca dari identitas `qammaris_app` produk itu sekarang, jadi baris order lama ikut UUID baru bila draft produknya mengikuti merge App. `product_id` tetap ID katalog Website historis. `null` untuk produk Shopee-saja, manual, atau yang sudah dihapus.
 
 ### 6.3 Contoh `GET /orders`
 
