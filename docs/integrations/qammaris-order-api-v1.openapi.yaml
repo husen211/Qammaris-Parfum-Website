@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Qammaris Order API (Website ↔ Qammaris App)
-  version: 1.0.0-rc.4.5
+  version: 1.0.0-rc.4.6
   description: |
     r4.2 baseline matching docs/integrations/QAMMARIS_ORDER_API_V1.md r4.2, signed off by the App agent (draft ff3532c).
     r4.2 (Owner decisions 2026-10-09): Issue.opened_by nullable + opened_by_source; waiver
@@ -13,6 +13,8 @@ info:
     the paperbag charge snapshotted on the order; total = subtotal + adjustments + shipping_charge + packaging_fee.
     r4.5 DRAFT (ORD-08, Owner 2026-10-17): Cost.origin, Cost.advanced_by, Cost.source_version; website-origin costs
     (courier fee and whose money, entered on the Website) have reported_by null and accept only reimbursement reports.
+    r4.6 DRAFT (Owner 2026-12-02, POS cutover): Order.items[].app_product_id, the Qammaris App product UUID of the line's
+    Website product, read when the order is served (not snapshotted); null when the product has no App identity.
     The Website is the source of truth for orders; Qammaris App for employees, expenses and reimbursements.
     The App backend verifies the employee is active and is `owner` or holds `orders.handle` before signing; that
     permission is not sent. The Website webhook (retried up to 24 h) is the primary path; the App reconciles
@@ -601,10 +603,11 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [line_id, product_id, variant_id, brand, name, volume_ml, unit_price, quantity, line_total]
+            required: [line_id, product_id, app_product_id, variant_id, brand, name, volume_ml, unit_price, quantity, line_total]
             properties:
               line_id: { $ref: '#/components/schemas/Ulid' }
               product_id: { type: integer }
+              app_product_id: { type: [string, 'null'], pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$', description: 'r4.6 Qammaris App product UUID the line''s Website product holds now (read at serialization, follows App merges); null when the product has none (Shopee-only, manual, deleted)' }
               variant_id: { type: integer }
               brand: { type: [string, 'null'] }
               name: { type: string }

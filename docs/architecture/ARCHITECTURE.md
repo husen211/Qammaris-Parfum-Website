@@ -242,6 +242,7 @@ OnlineOrder created/updated (V2) -> integration_outbox -> DeliverOrderWebhook / 
 - App actors must hold the task claim (contract §8.1). Website users are not claim-gated. A Super Admin can release a stuck claim with a reason (`admin.orders.v2.claims.release`).
 - While the API is enabled, Website users cannot open V2 issues until contract r4.2 is approved.
 - `qammaris:order-api:fixtures` builds synthetic staging scenarios and refuses production.
+- r4.6 draft: `items[].app_product_id` is read from the line's current `qammaris_app` identity (`Product::qammarisAppIdentity`, eager-loaded with `OrderSerializer::ORDER_RELATIONS`), never snapshotted ([r4.6](../integrations/R4_6_DRAFT_APP_PRODUCT_ID.md)).
 - [ADR-041](decisions/ADR-041-order-api-v1-implementation.md), [runbook](../runbooks/ORDER_API_STAGING.md), [verification](../verification/ord-02e/README.md).
 
 ### Admin PWA (ORD-02b, released PR55)

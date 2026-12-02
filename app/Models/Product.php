@@ -135,6 +135,12 @@ class Product extends Model
         return $this->hasMany(ProductExternalIdentity::class);
     }
 
+    /** The Qammaris App UUID this product holds now (one per product and provider; follows App merges). */
+    public function qammarisAppIdentity()
+    {
+        return $this->hasOne(ProductExternalIdentity::class)->where('provider', ProductExternalIdentity::PROVIDER_QAMMARIS_APP);
+    }
+
     /**
      * Accessor: Formatted price in Rupiah
      */
