@@ -3,7 +3,7 @@
 {{-- ORD-03/04 payment: ongkir first, then the final total with copyable instructions, then one "Tandai Lunas". The ledger keeps the audit source. --}}
 @php
     $paymentSummary = match (true) {
-        $order->payment_status === 'paid' => 'Lunas'.($order->recorded_in_majoo ? ' · tercatat di Majoo' : ''),
+        $order->payment_status === 'paid' => 'Lunas'.(config('orders.majoo_cashier') && $order->recorded_in_majoo ? ' · tercatat di Majoo' : ''),
         $received > 0 => 'Dibayar '.$rp($received).' · sisa '.$rp($remainingCents),
         default => 'Belum dibayar · '.$rp($totalCents),
     };
@@ -86,7 +86,7 @@
             </div>
         @endif
         @if ($totalFinal)
-            {{-- ADM-03 (Owner 2026-10-21): marking paid opens a short check; the payment must already be in the cashier (Majoo). --}}
+            {{-- ADM-03 (Owner 2026-10-21): marking paid opens a short check; until the POS cutover (POS-02) the payment must already be in the cashier (Majoo). --}}
             <form method="POST" action="{{ route('admin.orders.v2.payments', $order) }}" class="mt-3 space-y-3" data-paid-form>
                 @csrf {!! $hidden('pembayaran') !!}
                 <div class="grid grid-cols-2 gap-3">
@@ -99,7 +99,9 @@
                         </select>
                     </label>
                 </div>
-                @error('recorded_in_majoo') <p class="text-sm text-red-700" role="alert">{{ $message }}</p> @enderror
+                @if (config('orders.majoo_cashier'))
+                    @error('recorded_in_majoo') <p class="text-sm text-red-700" role="alert">{{ $message }}</p> @enderror
+                @endif
                 <button type="button" class="{{ $primary }}" data-paid-open>{{ $received === 0 ? 'Tandai Lunas' : 'Catat pembayaran' }}</button>
                 <p class="text-xs text-gray-500">Packing dan pengiriman baru bisa setelah lunas.</p>
                 <dialog aria-labelledby="paid-title" data-paid-dialog
@@ -112,9 +114,11 @@
                         <label class="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-gray-200 px-3 text-sm font-medium has-[:checked]:border-black">
                             <input type="checkbox" required data-paid-check class="h-5 w-5"> Bukti pembayaran sudah dicek
                         </label>
-                        <label class="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-gray-200 px-3 text-sm font-medium has-[:checked]:border-black">
-                            <input type="checkbox" name="recorded_in_majoo" value="1" required data-paid-check class="h-5 w-5"> Sudah dicatat di kasir (Majoo)
-                        </label>
+                        @if (config('orders.majoo_cashier'))
+                            <label class="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-gray-200 px-3 text-sm font-medium has-[:checked]:border-black">
+                                <input type="checkbox" name="recorded_in_majoo" value="1" required data-paid-check class="h-5 w-5"> Sudah dicatat di kasir (Majoo)
+                            </label>
+                        @endif
                         <div class="grid grid-cols-2 gap-3">
                             <button type="button" class="{{ $secondary }} min-h-12" data-paid-cancel>Batal</button>
                             <button class="{{ $primary }} sm:w-full" data-paid-submit disabled data-busy-label="Menyimpan…">{{ $received === 0 ? 'Ya, tandai lunas' : 'Ya, catat' }}</button>

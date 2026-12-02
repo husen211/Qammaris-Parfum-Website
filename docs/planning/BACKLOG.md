@@ -48,6 +48,18 @@ Change: `HomeController` passes `newArrivals`; new `home/sections/new-arrival.bl
 
 Status: branch `new-arrival-beranda`, verified locally at 375 and 1440 with temporary local `published_at` dates (restored). Waiting for the Owner's check on localhost; not released.
 
+## POS-02 — Majoo leaves the payment flow at the POS cutover — IN_REVIEW
+
+Owner 2026-12-02 (via the App orchestrator, card #205): the store moves from Majoo to Qammaris POS around 15 Dec 2026; paid Website orders are then only marked paid on the Website and not recorded in the POS, and everything tied to Majoo is removed. Until that night staff keep recording in Majoo, so the change sits behind `ORDERS_MAJOO_CASHIER` (default `true` = today). Off: Tandai Lunas needs only "Bukti pembayaran sudah dicek", the ledger source defaults to `proof_in_chat`, every Majoo checkbox/badge/suffix in the admin is hidden, and no form writes `recorded_in_majoo` (kept on older orders and in the Order API for the App). Branch `lepas-majoo`; [ADR-063](../architecture/decisions/ADR-063-majoo-switch-removed-after-cutover.md), [cutover runbook](../runbooks/POS_CUTOVER_MAJOO.md), [verification](../verification/lepas-majoo/README.md), `MajooCutoverSwitchTest`. Not released; the switch is turned off only on the cutover night.
+
+## POS-03 — Published products not linked to the App — IN_REVIEW
+
+Owner 2026-12-02: after the cutover the App deducts stock only for order lines whose product has an App UUID (POS-01). Read-only `php artisan qammaris-app:unlinked-published [--csv=storage/app/private/….csv]` lists published products without one (id, name, brand, ml, slug, availability, photo, number of Website orders). The Owner decides per product: map with `qammaris-app:map` or archive in admin; agents run nothing on production. Branch `lepas-majoo`; [Owner guide](../runbooks/PRODUK_BELUM_TERHUBUNG_APP.md), `ListUnlinkedPublishedProductsTest`.
+
+## POS-04 — Remove the Majoo switch after the cutover — BACKLOG
+
+About 1–2 weeks after the cutover night (≈ end of Dec 2026), once `ORDERS_MAJOO_CASHIER=false` has run on production without a rollback: delete the switch, the switch-on code and its tests (controller rule, views, `OnlineOrderUpdateRequest`, `.env.example`, runbook §4), and the `majoo` confirmation source for new entries. Removing `payment.recorded_in_majoo` from the Order API (and later the column) is a contract change agreed with the App first, because the App reads it for orders paid before the switch. Needs its own go.
+
 ## ORD-13 — Automatic ongkir at checkout (GoSend, GrabExpress, J&T) — IN_REVIEW
 
 Owner 2026-11-11 (card #160): customers should see ongkir in the checkout instead of waiting for staff. After comparing a Maxim-based kelurahan table with an aggregator, the Owner chose Gojek/Grab and J&T through Biteship (Starter plan, account and key by the Owner), with the store's discount: instant 15% from Rp20.000, J&T 30% capped at Rp30.000, rounded down to Rp500, shown as a struck price "Potongan ongkir N% dari Qammaris"; 800 g per product; charged ongkir never raised for the customer.

@@ -18,6 +18,11 @@ return [
     // confirmation before it becomes active work. Off: the cart only opens WhatsApp and stores nothing (ADR-028).
     'website_checkout' => (bool) env('ORDERS_WEBSITE_CHECKOUT', false),
 
+    // POS-02 (Owner 2026-12-02, ADR-063): true = the store still uses the Majoo cashier, so Tandai Lunas needs
+    // "Sudah dicatat di kasir (Majoo)" (ADM-03). Set false on the cutover night to Qammaris POS: a paid order is only
+    // marked paid on the Website and never recorded in the POS. Removed with the old code in POS-04.
+    'majoo_cashier' => (bool) env('ORDERS_MAJOO_CASHIER', true),
+
     // Delivery choices offered at checkout, mapped to order fulfillment types. The instant courier is chosen by staff.
     'checkout_deliveries' => [
         'pickup' => ['label' => 'Ambil di toko', 'help' => 'Ambil sendiri di toko Qammaris setelah pesanan dikonfirmasi.'],

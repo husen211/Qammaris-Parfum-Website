@@ -17,7 +17,7 @@
         <div class="mt-1 flex flex-wrap items-center gap-3">
             <h1 class="text-3xl font-bold tracking-tight text-gray-900">{{ $order->code }}</h1>
             @include('admin.orders._stage-badge', ['order' => $order])
-            @if ($order->recorded_in_majoo)<span class="inline-flex rounded-full bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-700">Tercatat di Majoo</span>@endif
+            @if (config('orders.majoo_cashier') && $order->recorded_in_majoo)<span class="inline-flex rounded-full bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-700">Tercatat di Majoo</span>@endif
         </div>
         <p class="mt-1 text-sm text-gray-500">Dibuat {{ $time($order->created_at) }} · {{ $order->customer_name ?? 'menunggu data customer' }}</p>
     </div>
@@ -294,9 +294,11 @@
                             @foreach (OnlineOrder::PAYMENT_METHODS as $value => $label)<option value="{{ $value }}" @selected(old('payment_method', $order->payment_method) === $value)>{{ $label }}</option>@endforeach
                         </select>
                     </label>
-                    <label class="flex min-h-11 items-center gap-3 text-sm font-medium text-gray-700">
-                        <input type="checkbox" name="recorded_in_majoo" value="1" @checked(old('recorded_in_majoo', $order->recorded_in_majoo)) class="h-5 w-5"> Sudah dicatat di Majoo
-                    </label>
+                    @if (config('orders.majoo_cashier'))
+                        <label class="flex min-h-11 items-center gap-3 text-sm font-medium text-gray-700">
+                            <input type="checkbox" name="recorded_in_majoo" value="1" @checked(old('recorded_in_majoo', $order->recorded_in_majoo)) class="h-5 w-5"> Sudah dicatat di Majoo
+                        </label>
+                    @endif
                     <label class="block text-sm font-medium text-gray-700">Catatan untuk staf
                         <input name="staff_note" value="{{ old('staff_note', $order->staff_note) }}" maxlength="300" placeholder="Misalnya: titip ke satpam" class="{{ $input }}">
                     </label>
