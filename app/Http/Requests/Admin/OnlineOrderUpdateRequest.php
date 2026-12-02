@@ -31,7 +31,8 @@ class OnlineOrderUpdateRequest extends FormRequest
             'shipping_payer' => ['nullable', Rule::in(array_keys(OnlineOrder::SHIPPING_PAYERS))],
             'driver_funding' => ['nullable', Rule::in(array_keys(OnlineOrder::DRIVER_FUNDING))],
             'payment_method' => ['nullable', Rule::in(array_keys(OnlineOrder::PAYMENT_METHODS))],
-            'recorded_in_majoo' => ['boolean'],
+            // POS-02: after the cutover the flag is never written, so saving details keeps it on older orders.
+            'recorded_in_majoo' => config('orders.majoo_cashier') ? ['boolean'] : ['exclude'],
             'staff_note' => ['nullable', 'string', 'max:300'],
             // Once the customer has submitted, the core details may be corrected but not cleared.
         ] + $this->customerDetailRules($this->route('order')?->stage === OnlineOrder::STAGE_AWAITING_CUSTOMER ? 'nullable' : 'required');
@@ -40,7 +41,7 @@ class OnlineOrderUpdateRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         $this->normalizeCustomerDetails();
-        $values = ['recorded_in_majoo' => $this->boolean('recorded_in_majoo')];
+        $values = config('orders.majoo_cashier') ? ['recorded_in_majoo' => $this->boolean('recorded_in_majoo')] : [];
         foreach (['location_url', 'tracking_number', 'staff_note', 'shipping_fee'] as $field) {
             $value = $this->input($field);
             if (is_string($value)) {

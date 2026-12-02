@@ -142,21 +142,25 @@ class AdminOnlineOrderV2Controller extends Controller
 
     public function recordPayment(Request $request, OnlineOrder $order): RedirectResponse
     {
+        // POS-02 (ADR-063): Majoo is required only while the store still uses that cashier.
+        $majoo = (bool) config('orders.majoo_cashier');
         $data = $request->validate([
             'revision' => ['required', 'integer'], 'amount' => ['required', 'string', 'max:15'],
             // Not named "method": a field called method shadows form.method in the browser DOM.
             'payment_method' => ['required', Rule::in(array_keys(OnlineOrder::PAYMENT_METHODS))],
-            // ORD-03: no visible source choice; Majoo when ticked, otherwise "recorded by admin" in the ledger.
-            'confirmation_source' => ['nullable', Rule::in(RecordOnlineOrderMoney::CONFIRMATION_SOURCES)],
+            // ORD-03: no visible source choice; the default below is what the ledger records.
+            'confirmation_source' => ['nullable', Rule::in($majoo ? RecordOnlineOrderMoney::CONFIRMATION_SOURCES : array_diff(RecordOnlineOrderMoney::CONFIRMATION_SOURCES, ['majoo']))],
             'reference' => ['nullable', 'string', 'max:80'],
             // ADM-03 (Owner 2026-10-21): a payment is entered in the cashier (Majoo) before it is marked here.
-            'recorded_in_majoo' => ['accepted'],
+            ...($majoo ? ['recorded_in_majoo' => ['accepted']] : []),
         ], ['recorded_in_majoo.accepted' => 'Catat dulu pembayaran ini di kasir (Majoo), lalu tandai lunas.'], ['amount' => 'nominal', 'payment_method' => 'metode']);
-        $data['confirmation_source'] ??= 'majoo';
+        // After the cutover the payment is checked from the proof the customer sent; it is not recorded in the POS.
+        $data['confirmation_source'] ??= $majoo ? 'majoo' : 'proof_in_chat';
 
-        return $this->attempt($order, 'pembayaran', function () use ($request, $order, $data) {
+        return $this->attempt($order, 'pembayaran', function () use ($request, $order, $data, $majoo) {
             $updated = $this->money->recordPayment($order, (int) $data['revision'], $request->user(), $this->rupiah($data['amount']), $data['payment_method'], $data['confirmation_source'], $data['reference'] ?? null);
-            if ($request->boolean('recorded_in_majoo') && ! $updated->recorded_in_majoo) {
+            // Never set after the cutover, even from a page opened before it: the App would skip the stock deduction.
+            if ($majoo && $request->boolean('recorded_in_majoo') && ! $updated->recorded_in_majoo) {
                 $this->details->updateByAdmin($updated, $updated->revision, $request->user(), ['recorded_in_majoo' => true]);
             }
         }, 'Pembayaran dicatat.');

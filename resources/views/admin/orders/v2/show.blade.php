@@ -100,7 +100,7 @@
         $finished = $order->lifecycle === 'completed';
         $doneText = [
             'konfirmasi' => $order->source === 'website' && $order->created_by === null ? 'Pesanan website dikonfirmasi' : 'Data customer lengkap',
-            'pembayaran' => 'Lunas '.$rp($received).($order->payment_method ? ' · '.(OnlineOrder::PAYMENT_METHODS[$order->payment_method] ?? '') : '').($order->recorded_in_majoo ? ' · Majoo' : ''),
+            'pembayaran' => 'Lunas '.$rp($received).($order->payment_method ? ' · '.(OnlineOrder::PAYMENT_METHODS[$order->payment_method] ?? '') : '').(config('orders.majoo_cashier') && $order->recorded_in_majoo ? ' · Majoo' : ''),
             'persiapan' => collect($order->packed_items ?? [])->sum('quantity').' barang dipacking',
             'pengiriman' => 'Diserahkan ke '.(OnlineOrderLabels::HANDED_TO[$order->handed_to] ?? '-').($order->handed_over_at ? ' · '.$time($order->handed_over_at) : ''),
             'selesai' => 'Pesanan selesai',
@@ -340,7 +340,7 @@
                     </label>
                     @error('location_url')<p class="-mt-2 text-sm text-red-700">{{ $message }}</p>@enderror
                     <label class="block text-sm font-medium text-gray-700">Catatan untuk staf<input name="staff_note" value="{{ old('staff_note', $order->staff_note) }}" maxlength="300" class="{{ $input }}"></label>
-                    <input type="hidden" name="recorded_in_majoo" value="{{ $order->recorded_in_majoo ? 1 : 0 }}">
+                    @if (config('orders.majoo_cashier'))<input type="hidden" name="recorded_in_majoo" value="{{ $order->recorded_in_majoo ? 1 : 0 }}">@endif
                     <button class="{{ $primary }} sm:w-full" data-busy-label="Menyimpan…">Simpan data penerima</button>
                 </form>
             </details>
