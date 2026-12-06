@@ -1,6 +1,6 @@
 // ORD-20: the delivery pin on the customer's order link (admin-made orders too). The same map as the checkout:
-// the pin stays in the middle and the customer moves the map, finds their location, picks a kecamatan or pastes a
-// Google Maps link (card #209). "Pakai titik ini" sends the point; the server checks it is in Palu and saves it on the order.
+// the pin stays in the middle and the customer moves the map, finds their location, or pastes a Google Maps link
+// (card #209). "Pakai titik ini" sends the point; the server checks it is in Palu and saves it on the order.
 // ORD-23: a [data-pin-field] fills its form instead (the order link's form, the admin's recipient details and the
 // admin's new order); the point is saved with that form.
 import { latestRead, locationText, pinFieldState, pinReadText, storePinGuard } from './checkout-shipping/logic.js';
@@ -200,19 +200,6 @@ function setup(root, choose) {
             (error) => { message.textContent = locationText(error.code === error.PERMISSION_DENIED ? 'denied' : 'unavailable'); },
             { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
         );
-    });
-
-    const chips = dialog.querySelector('[data-kecamatan-list]');
-    Object.entries(config.kecamatan).forEach(([name, point]) => {
-        const chip = document.createElement('button');
-        chip.type = 'button';
-        chip.className = 'min-h-10 shrink-0 border border-gray-300 bg-white px-3 text-sm text-brand-black [touch-action:manipulation] active:bg-gray-100';
-        chip.textContent = name;
-        chip.addEventListener('click', () => {
-            map?.setView(point, 15);
-            message.textContent = `Peta di ${name}. Sekarang geser sampai pin tepat di titik antar.`;
-        });
-        chips.append(chip);
     });
 
     const area = config.serviceArea;

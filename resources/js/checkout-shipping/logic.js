@@ -58,10 +58,10 @@ export function locationStep(permission) {
 export function locationText(outcome) {
     return {
         found: 'Lokasimu ditemukan. Geser peta bila pin belum tepat di titik antar.',
-        denied: 'Izin lokasi untuk situs ini sedang ditolak browser. Pilih kecamatan lalu geser peta, atau tempel link Google Maps di atas. Untuk mengizinkan lagi: ketuk ikon di samping alamat situs, lalu izinkan Lokasi.',
-        unavailable: 'Lokasi HP belum terbaca. Pastikan lokasi/GPS HP menyala, atau pilih kecamatan lalu geser peta.',
-        unsupported: 'Browser ini tidak bisa membaca lokasi. Pilih kecamatan lalu geser peta ke titik antar.',
-    }[outcome] ?? 'Tempel link Google Maps, pilih kecamatan, atau geser peta sampai pin tepat di titik antar.';
+        denied: 'Izin lokasi untuk situs ini sedang ditolak browser. Geser peta ke titik antar, atau tempel link Google Maps di atas. Untuk mengizinkan lagi: ketuk ikon di samping alamat situs, lalu izinkan Lokasi.',
+        unavailable: 'Lokasi HP belum terbaca. Pastikan lokasi/GPS HP menyala, atau geser peta ke titik antar.',
+        unsupported: 'Browser ini tidak bisa membaca lokasi. Geser peta ke titik antar, atau tempel link Google Maps di atas.',
+    }[outcome] ?? 'Tempel link Google Maps, atau geser peta sampai pin tepat di titik antar.';
 }
 
 /** ORD-16: destinations GoSend/GrabExpress reach from the store (Palu and the neighbouring regencies). */
@@ -253,6 +253,7 @@ export function pinFieldState(text, config) {
 /** Card #209: what the pin map's paste field says. The store refusal comes from the page (staff or customer wording). */
 export const pasteTexts = {
     loading: 'Membaca link…',
+    empty: 'Tempel link Google Maps atau koordinat dulu.',
     wait: 'Titik dari link masih dicari. Tunggu sampai peta pindah.',
     ok: 'Peta pindah ke titik yang ditempel. Periksa pin, geser sedikit bila belum tepat.',
     unreadable: 'Link ini belum bisa dibaca. Buka link-nya di Google Maps lalu salin koordinatnya ke sini, atau geser peta ke titik antar.',
@@ -314,10 +315,14 @@ export function latestRead(readLink, { timeout = LINK_READ_TIMEOUT, onBusy = () 
  * instead of searching places, and the map jumps there so the result is seen before "Pakai titik ini".
  * `moveTo(point)` moves the map; `readLink(text, signal)` asks the server for a Sharelok's point (null: not readable).
  * `handle({ now })` answers true once the map has moved; typing waits for a pause, a paste or Enter does not.
+ * `search()` is the "Cari" button: what Enter does, except that an empty field is told so and a read in flight is
+ * left alone. A Sharelok already read keeps its point for as long as the text is the same, so reading the field
+ * again (the map was moved, "Cari" brings it back) asks the server nothing.
  * `reading(true|false)` says a Sharelok is being read: the page covers the map and holds "Pakai titik ini" meanwhile.
  */
 export function pinPaste({ input, status }, config, { moveTo, readLink, pause = 600, reading = () => {}, timeout = LINK_READ_TIMEOUT }) {
     let timer = null;
+    let known = null;
     const reader = latestRead(readLink, { timeout, onBusy: reading });
     const say = (state, text) => {
         status.dataset.state = state;
@@ -340,7 +345,9 @@ export function pinPaste({ input, status }, config, { moveTo, readLink, pause = 
 
         return false;
     };
+    const pointState = (point) => pinFieldState(`${Number(point[0]).toFixed(6)}, ${Number(point[1]).toFixed(6)}`, config);
     const read = async (value) => {
+        if (known?.text === value) return settle(pointState(known.point));
         say('loading', pasteTexts.loading);
         // The cover is off before the map moves, and the map moves before the message.
         const answer = await reader.read(value);
@@ -350,8 +357,9 @@ export function pinPaste({ input, status }, config, { moveTo, readLink, pause = 
 
             return false;
         }
+        known = { text: value, point: answer.point };
 
-        return settle(pinFieldState(`${Number(answer.point[0]).toFixed(6)}, ${Number(answer.point[1]).toFixed(6)}`, config));
+        return settle(pointState(answer.point));
     };
     const run = () => {
         const value = input.value.trim();
@@ -371,6 +379,18 @@ export function pinPaste({ input, status }, config, { moveTo, readLink, pause = 
 
             return new Promise((resolve) => { timer = setTimeout(() => resolve(run()), pause); });
         },
+        search: () => {
+            if (reader.busy()) return Promise.resolve(false);
+            clearTimeout(timer);
+            if (input.value.trim() === '') {
+                say('error', pasteTexts.empty);
+
+                return Promise.resolve(false);
+            }
+
+            return run();
+        },
+        busy: () => reader.busy(),
         clear: () => {
             stop();
             input.value = '';

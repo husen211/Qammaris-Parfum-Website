@@ -82,13 +82,13 @@ test('every failure keeps a way to order', () => {
 });
 
 test('every location outcome tells the customer how to still place the pin', () => {
-    assert.match(locationText('denied'), /Pilih kecamatan lalu geser peta, atau tempel link Google Maps di atas/);
+    assert.match(locationText('denied'), /Geser peta ke titik antar, atau tempel link Google Maps di atas/);
     assert.match(locationText('denied'), /izinkan Lokasi/);
     assert.match(locationText('unavailable'), /GPS/);
     assert.match(locationText('found'), /Geser peta/);
-    assert.match(locationText(undefined), /Tempel link Google Maps, pilih kecamatan, atau geser peta/);
-    // Card #209: the place search is gone, so no text sends the customer to it.
-    ['denied', 'unavailable', 'unsupported', undefined].forEach((outcome) => assert.doesNotMatch(locationText(outcome), /cari alamat/i));
+    assert.match(locationText(undefined), /^Tempel link Google Maps, atau geser peta sampai pin tepat di titik antar\.$/);
+    // Card #209: the place search and the kecamatan row are gone, so no text sends the customer to them.
+    ['denied', 'unavailable', 'unsupported', 'found', undefined].forEach((outcome) => assert.doesNotMatch(locationText(outcome), /cari alamat|kecamatan/i));
 });
 
 test('ORD-24: a pasted location gives the pin; a short Sharelok waits for the server', () => {

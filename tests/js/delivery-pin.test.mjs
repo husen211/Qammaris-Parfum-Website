@@ -21,7 +21,7 @@ function dialog(center) {
     const parts = {
         button: { setAttribute: (name, value) => attributes.set(name, value), removeAttribute: (name) => attributes.delete(name) },
         hint: { textContent: '' },
-        message: { textContent: 'Tempel link Google Maps, pilih kecamatan, atau geser peta.' },
+        message: { textContent: 'Tempel link Google Maps, atau geser peta.' },
     };
     const map = {
         at: center,
@@ -82,7 +82,7 @@ test('opened on an existing pin the button is available at once', () => {
     assert.equal(ui.disabled(), false);
     assert.equal(ui.hint.textContent, '');
     assert.equal(guard.allows(), true);
-    assert.equal(ui.message.textContent, 'Tempel link Google Maps, pilih kecamatan, atau geser peta.', 'the dialog message is left alone');
+    assert.equal(ui.message.textContent, 'Tempel link Google Maps, atau geser peta.', 'the dialog message is left alone');
 });
 
 test('before the map has loaded nothing is blocked or announced', () => {
@@ -297,7 +297,7 @@ test('"Pakai titik ini" waits while a link is read and says why; afterwards the 
     const before = ui.message.textContent;
     assert.equal(guard.allows(), false, 'the old pin cannot be picked');
     assert.equal(ui.message.textContent, before, 'the reason is said once, above the button');
-    // The map moving underneath (a kecamatan chip) does not free the button early.
+    // The map moving underneath does not free the button early.
     ui.map.moveTo([-0.87, 119.9]);
     assert.equal(ui.disabled(), true);
 
@@ -424,3 +424,102 @@ test('the admin field reads one link at a time: busy while it waits, the newest 
     assert.deepEqual(busy, [true, false, true, false, true, false, true, false, true, false, true, false]);
 });
 
+// "Cari" beside the paste field (Owner 2026-12-06): what Enter does, as one obvious button.
+test('"Cari" gives the same result as Enter for coordinates, a full Google link, a Sharelok and what cannot be used', async () => {
+    const link = 'https://maps.app.goo.gl/AbCdEf123';
+    const cases = ['-0.9385, 119.9055', 'https://www.google.com/maps/place/Petobo/@-0.9385,119.9055,17z', link, 'https://maps.app.goo.gl/TidakAda99',
+        'rumah dekat masjid', '-0.89808, 119.85953', '-5.1477, 119.4327'];
+    for (const text of cases) {
+        const byEnter = pasteUi({ [link]: [-0.9385, 119.9055] });
+        const byButton = pasteUi({ [link]: [-0.9385, 119.9055] });
+        const entered = await byEnter.put(text);
+        byButton.input.value = text;
+        assert.equal(await byButton.paste.search(), entered, text);
+        assert.deepEqual(byButton.moved, byEnter.moved, text);
+        assert.deepEqual(byButton.asked, byEnter.asked, text);
+        assert.equal(byButton.status.textContent, byEnter.status.textContent, text);
+        assert.equal(byButton.status.dataset.state, byEnter.status.dataset.state, text);
+        assert.equal(byButton.invalid(), byEnter.invalid(), text);
+    }
+});
+
+test('"Cari" on an empty field asks nothing, moves nothing and says what to paste', async () => {
+    const ui = pasteUi();
+    for (const text of ['', '   ']) {
+        ui.input.value = text;
+        assert.equal(await ui.paste.search(), false);
+    }
+    assert.equal(ui.status.textContent, 'Tempel link Google Maps atau koordinat dulu.');
+    assert.equal(ui.status.textContent, pasteTexts.empty);
+    assert.equal(ui.status.dataset.state, 'error');
+    assert.deepEqual(ui.asked, []);
+    assert.deepEqual(ui.moved, []);
+    // Something pasted afterwards takes the line away again.
+    assert.equal(await ui.put('-0.9385, 119.9055'), true);
+    assert.equal(ui.status.textContent, pasteTexts.ok);
+    assert.equal(ui.invalid(), false);
+});
+
+test('"Cari" while a link is being read is left alone: one request, and the button knows it is busy', async () => {
+    const link = 'https://maps.app.goo.gl/AbCdEf123';
+    const ui = pasteUi();
+    const asked = [];
+    const covers = [];
+    let release = null;
+    ui.paste = pinPaste(ui, config, {
+        moveTo: (point) => ui.moved.push(point), reading: (on) => covers.push(on),
+        readLink: (text) => { asked.push(text); return new Promise((resolve) => { release = resolve; }); },
+    });
+    ui.input.value = link;
+    assert.equal(ui.paste.busy(), false);
+    const first = ui.paste.search();
+    assert.equal(ui.paste.busy(), true);
+    assert.equal(await ui.paste.search(), false, 'a second press does nothing');
+    assert.equal(await ui.paste.search(), false);
+    assert.equal(ui.paste.busy(), true, 'the first read was not cancelled');
+    assert.equal(ui.status.textContent, pasteTexts.loading);
+    release([-0.9385, 119.9055]);
+    assert.equal(await first, true);
+    assert.deepEqual(asked, [link]);
+    assert.deepEqual(covers, [true, false]);
+    assert.deepEqual(ui.moved, [petobo]);
+    assert.equal(ui.paste.busy(), false);
+});
+
+test('"Cari" brings the map back to the pasted point after it was moved, and a Sharelok already read is not asked for again', async () => {
+    const link = 'https://maps.app.goo.gl/AbCdEf123';
+    const other = 'https://maps.app.goo.gl/ZyXwVu987';
+    const ui = pasteUi({ [link]: [-0.9385, 119.9055], [other]: [-0.925, 119.89] });
+    assert.equal(await ui.put(link), true);
+    // Staff drag the map away; the field still holds the link.
+    ui.moved.push([-0.87, 119.9]);
+    assert.equal(await ui.paste.search(), true);
+    assert.deepEqual(ui.moved.at(-1), petobo, 'back on the pasted point');
+    assert.equal(ui.status.textContent, pasteTexts.ok);
+    // Enter does the same, and neither asked the server a second time.
+    assert.equal(await ui.put(link), true);
+    assert.deepEqual(ui.asked, [link]);
+    assert.equal(ui.moved.length, 4);
+
+    // Coordinates come back the same way, with no request at all.
+    ui.input.value = '-0.9385, 119.9055';
+    assert.equal(await ui.paste.search(), true);
+    assert.deepEqual(ui.asked, [link]);
+
+    // Another link is read; the first one is then read again when it returns to the field.
+    assert.equal(await ui.put(other), true);
+    assert.equal(await ui.put(link), true);
+    assert.deepEqual(ui.asked, [link, other, link]);
+});
+
+test('a link that could not be read is asked for again by "Cari": only a point that was read is kept', async () => {
+    const link = 'https://maps.app.goo.gl/Gangguan1';
+    const answers = { [link]: new Error('read') };
+    const ui = pasteUi(answers);
+    assert.equal(await ui.put(link), false);
+    assert.equal(ui.status.textContent, pasteTexts.failed);
+    answers[link] = [-0.9385, 119.9055];
+    assert.equal(await ui.paste.search(), true);
+    assert.deepEqual(ui.asked, [link, link]);
+    assert.deepEqual(ui.moved, [petobo]);
+});

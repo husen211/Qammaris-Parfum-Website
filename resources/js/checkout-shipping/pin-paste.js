@@ -11,8 +11,11 @@ import { pinPaste } from './logic.js';
 export function pasteField(dialog, config, moveTo, guard = null) {
     const input = dialog.querySelector('[data-pin-paste-input]');
     const cover = dialog.querySelector('[data-map-reading]');
+    const search = dialog.querySelector('[data-pin-paste-search]');
     const reading = (on) => {
         if (cover) cover.hidden = !on;
+        // "Cari" waits with the read: unavailable, still focusable.
+        ['aria-disabled', 'aria-busy'].forEach((name) => (on ? search?.setAttribute(name, 'true') : search?.removeAttribute(name)));
         guard?.reading(on);
     };
     const token = () => document.querySelector('meta[name="csrf-token"]')?.content ?? document.querySelector('input[name="_token"]')?.value ?? '';
@@ -41,6 +44,13 @@ export function pasteField(dialog, config, moveTo, guard = null) {
         if (event.key !== 'Enter') return;
         event.preventDefault();
         handle(true);
+    });
+    // "Cari" (Owner 2026-12-06): one obvious button for what Enter does, also to bring the map back to the pasted
+    // point. Focus stays on the button; an empty field takes it, with the line that says what to paste.
+    search?.addEventListener('click', () => {
+        if (paste.busy()) return;
+        if (input.value.trim() === '') input.focus();
+        paste.search();
     });
 
     return paste;

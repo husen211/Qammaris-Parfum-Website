@@ -286,20 +286,6 @@ function setup(root) {
     pinBlock.querySelector('[data-change-pin]').addEventListener('click', () => openMap(null));
     mapDialog.querySelector('[data-locate-me]').addEventListener('click', goToMyLocation);
 
-    // Starting views per kecamatan; the customer still moves the map to the exact spot.
-    const chips = mapDialog.querySelector('[data-kecamatan-list]');
-    Object.entries(config.kecamatan).forEach(([name, point]) => {
-        const chip = document.createElement('button');
-        chip.type = 'button';
-        chip.className = 'min-h-10 shrink-0 border border-gray-300 bg-white px-3 text-sm text-brand-black [touch-action:manipulation] active:bg-gray-100';
-        chip.textContent = name;
-        chip.addEventListener('click', () => {
-            map?.setView(point, 15);
-            mapMessage.textContent = `Peta di ${name}. Sekarang geser sampai pin tepat di titik antar.`;
-        });
-        chips.append(chip);
-    });
-
     mapDialog.querySelector('[data-use-pin]').addEventListener('click', () => {
         if (!map || !pinGuard.allows()) return;
         pin = map.center();
