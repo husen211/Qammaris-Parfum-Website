@@ -11,6 +11,7 @@ import './ui/compare-price-options.js';
 import './ui/product-size-options.js';
 import './ui/order-create-steps.js';
 import './ui/order-recipient-request.js';
+import './ui/order-fulfillment-choice.js';
 
 export const ADMIN_CACHE_PREFIX = 'qammaris-admin-';
 

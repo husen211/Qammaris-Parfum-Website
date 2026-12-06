@@ -332,8 +332,10 @@
                     @if ($customerChatUrl)<a href="{{ $customerChatUrl }}" target="_blank" rel="noopener noreferrer" class="{{ $secondary }} mt-2 gap-2" data-whatsapp-button><x-icon name="whatsapp" class="text-[1.2rem] text-[#128C7E]" /> Chat customer di WhatsApp</a>@endif
                     @include('admin.orders._customer-fields', ['order' => $order])
                     {{-- ORD-23/ORD-24, card #209: Sharelok, link, coordinates or the map; required for Dalam Kota while a courier can still be sent. --}}
-                    @include('admin.orders._pin-field', ['urlInputId' => 'location_url', 'pinValue' => old('location_url', $order->location_url), 'strict' => $order->staffFormNeedsPin(), 'customerCourier' => $order->customerBooksCourier(),
-                        'localNow' => old('fulfillment', $order->fulfillment) === 'local_delivery', 'fulfillmentControl' => '#fulfillment', 'withMap' => $order->staffCanMovePin()])
+                    <div data-show-for="local_delivery intercity" @unless (in_array(old('fulfillment', $order->fulfillment), ['local_delivery', 'intercity'], true)) hidden @endunless>
+                        @include('admin.orders._pin-field', ['urlInputId' => 'location_url', 'pinValue' => old('location_url', $order->location_url), 'strict' => $order->staffFormNeedsPin(), 'customerCourier' => $order->customerBooksCourier(),
+                            'localNow' => old('fulfillment', $order->fulfillment) === 'local_delivery', 'fulfillmentNow' => old('fulfillment', $order->fulfillment), 'fulfillmentControl' => '[name="fulfillment"]', 'withMap' => $order->staffCanMovePin()])
+                    </div>
                     <label class="block text-sm font-medium text-gray-700">Catatan untuk staf<input name="staff_note" value="{{ old('staff_note', $order->staff_note) }}" maxlength="300" class="{{ $input }}"></label>
                     @if (config('orders.majoo_cashier'))<input type="hidden" name="recorded_in_majoo" value="{{ $order->recorded_in_majoo ? 1 : 0 }}">@endif
                     <button class="{{ $primary }} sm:w-full" data-busy-label="Menyimpan…">Simpan data penerima</button>

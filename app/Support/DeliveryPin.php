@@ -97,9 +97,10 @@ final class DeliveryPin
      *
      * @return list<mixed>
      */
-    public static function staffRules(bool $localDelivery, ?string $kept = null): array
+    public static function staffRules(bool $localDelivery, ?string $kept = null, bool $anywhere = false): array
     {
-        return [$localDelivery ? 'required' : 'nullable', 'string', 'max:500', MapsLink::rule(), self::staffRule($localDelivery, $kept)];
+        // ORD-30: with Kirim ke luar kota ($anywhere) the optional pin may lie outside the Palu service area.
+        return [$localDelivery ? 'required' : 'nullable', 'string', 'max:500', $anywhere ? MapsLink::anywhereRule() : MapsLink::rule(), self::staffRule($localDelivery, $kept)];
     }
 
     private static function staffRule(bool $mustBeReadable, ?string $kept): Closure

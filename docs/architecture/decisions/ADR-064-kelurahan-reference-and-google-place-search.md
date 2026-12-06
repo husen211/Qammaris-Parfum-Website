@@ -26,6 +26,13 @@ On the pin map, ORD-28 (card #209) removed the OpenStreetMap/Photon place search
 - Staff card "Titik antar": paste stays (Sharelok, link, coordinates). Other text with "Cari" or Enter shows the same Google suggestions under the field; picking one moves the map and writes the point into the field like pasted coordinates.
 - Google SKUs used: Maps JavaScript API Dynamic Maps (already, ORD-24), **Places API (New) Autocomplete Requests** (session) and **Place Details Essentials** (location field only) closing each session. No Geocoding API, no other Places fields.
 - Without a browser key (OpenStreetMap fallback) there is no search box; locate and drag remain.
+- Wording (Owner style rule, 2026-12-07): the staff field's placeholder is "Tempel link atau cari alamat" ("Tempel link atau koordinat" without a key); search states are one short sentence each (`placeTexts` in `checkout-shipping/logic.js`). A kecamatan is named only for a point within 30 km of the store (`NEAR_STORE_KM` in JS and `DeliveryPin`).
+
+### Staff "Cara menerima" and the pin outside Palu
+
+- The staff forms (Buat pesanan → Isi sekarang, Data penerima, Ubah pesanan) show three radios with the existing `fulfillment` values instead of a select. Elements marked `data-show-for` (address, kode pos, Titik antar card) appear only for their choices; `resources/js/ui/order-fulfillment-choice.js` also blocks "Buat pesanan" in the browser while nothing is chosen. Server validation is unchanged (fulfillment is still required when staff fill in now, not on the link path).
+- Kirim ke luar kota keeps the Titik antar card with its map, optional. Its point is validated only as readable coordinates or a Google URL (`MapsLink::anywhereRule()`), not against the Palu box, because it never feeds the instant courier. Pengiriman Dalam Kota keeps `MapsLink::rule()` (Palu box) and the ORD-28 store-radius guard.
+- The card compares the shown point with `orders.shipping_quotes.service_area` and offers the other choice in a notice with "Ganti"; it never switches on its own.
 
 ## Consequences
 

@@ -5,7 +5,7 @@
 // staff gave (logic.js pinCard remembers it).
 // ORD-30 (Owner 2026-12-07): with the Google map, words that are no link or coordinates are looked up as a place:
 // "Cari"/Enter shows Google suggestions under the field and picking one moves the map like a paste.
-import { pinCard, placeTexts } from './checkout-shipping/logic.js';
+import { pinCard, placeTexts, pointFromText } from './checkout-shipping/logic.js';
 import { createPinMap } from './checkout-shipping/pin-map.js';
 import { suggestionList } from './checkout-shipping/suggestion-list.js';
 
@@ -21,7 +21,10 @@ document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) =>
     const box = field.querySelector('[data-pin-card-map]');
     const cover = field.querySelector('[data-map-reading]');
     const controls = field.dataset.pinFulfillment ? [...(input.form ?? document).querySelectorAll(field.dataset.pinFulfillment)] : [];
-    const local = () => (controls.find((control) => control.type !== 'radio' || control.checked)?.value ?? '') === 'local_delivery';
+    const choice = () => controls.find((control) => control.type !== 'radio' || control.checked)?.value ?? '';
+    const local = () => choice() === 'local_delivery';
+    // ORD-30 (Owner 2026-12-07): the map belongs to both deliveries; only Dalam Kota keeps the pin inside the service area.
+    const delivery = () => local() || choice() === 'intercity';
     const needed = () => field.dataset.pinStrict === '1' && local();
     // Owner 2026-12-06: the customer books the courier, so the pin is optional for Dalam Kota and the card says why.
     const byCustomer = () => field.dataset.pinCustomerCourier === '1' && !needed() && local();
@@ -38,6 +41,8 @@ document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) =>
         else input.removeAttribute('aria-invalid');
         field.querySelectorAll('[data-pin-chosen]').forEach((element) => { element.hidden = !point; });
         if (point && link) link.href = `https://www.google.com/maps?q=${point[0].toFixed(6)},${point[1].toFixed(6)}`;
+        // ui/order-fulfillment-choice.js compares the point with the chosen way of receiving.
+        field.dispatchEvent(new CustomEvent('pin:shown'));
     };
     // A Sharelok short link carries no coordinates: the server opens it once (as it does on save) and answers the point.
     const readLink = async (value, signal) => {
@@ -51,12 +56,13 @@ document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) =>
 
         return answer.readable ? answer.point : null;
     };
-    // The map shows while Dalam Kota is chosen; without it the empty card does not speak of moving a map.
-    const mapShown = () => Boolean(box) && local();
+    // The map shows for a delivery; without it the empty card does not speak of moving a map.
+    const mapShown = () => Boolean(box) && delivery();
     // The map under the field, once it is made (below).
     let map = null;
     const placesList = field.querySelector('[data-pin-places]');
-    const card = pinCard({ input }, config, { ...texts, get empty() { return mapShown() ? texts.empty : texts.emptyPlain; } }, { show, readLink, needed, byCustomer, places: Boolean(placesList) });
+    const cardConfig = { ...config, get serviceArea() { return local() ? config.serviceArea : null; } };
+    const card = pinCard({ input }, cardConfig, { ...texts, get empty() { return mapShown() ? texts.empty : texts.emptyPlain; } }, { show, readLink, needed, byCustomer, places: Boolean(placesList) });
     card.adopt(field.dataset.pinState);
 
     // ORD-30: Google place suggestions for typed words; nothing is asked until "Cari" or Enter.
@@ -106,8 +112,15 @@ document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) =>
         if (mark) mark.textContent = needed() ? texts.required : byCustomer() ? texts.optionalCustomer : texts.optional;
         if (needed()) input.setAttribute('aria-required', 'true');
         else input.removeAttribute('aria-required');
-        if (box) box.hidden = !local();
+        if (box) box.hidden = !delivery();
         card.markNeeded();
+    };
+    // A point outside the service area is refused for Dalam Kota only, so it is read again when the choice changes.
+    const choiceChanged = () => {
+        markNeeded();
+        const point = pointFromText(input.value);
+        const area = config.serviceArea;
+        if (point && area && (point[0] < area.south || point[0] > area.north || point[1] < area.west || point[1] > area.east)) card.refresh();
     };
     const find = () => {
         // An empty field takes the focus with the line that says what to paste; otherwise it stays on "Cari".
@@ -136,10 +149,10 @@ document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) =>
         status.textContent = texts.wait;
         input.focus();
     });
-    controls.forEach((control) => control.addEventListener('change', markNeeded));
+    controls.forEach((control) => control.addEventListener('change', choiceChanged));
     markNeeded();
 
-    // The map is made when the card is first on screen (Dalam Kota chosen, the step or the section opened) and put
+    // The map is made when the card is first on screen (a delivery chosen, the step or the section opened) and put
     // right again whenever its box changes size, so a hidden step never leaves a grey or shifted map.
     if (!box) return;
     const element = box.querySelector('[data-map]');

@@ -28,8 +28,9 @@
 @php
     $value = trim((string) ($pinValue ?? ''));
     $withMap = (bool) ($withMap ?? true);
-    // The map belongs to Pengiriman Dalam Kota; for another way of receiving the card is just the optional field.
-    $mapNow = $withMap && (bool) ($localNow ?? false);
+    // ORD-30 (Owner 2026-12-07): the map belongs to both deliveries (Dalam Kota and luar kota); pickup has no card.
+    $fulfillmentNow = $fulfillmentNow ?? (($localNow ?? false) ? 'local_delivery' : null);
+    $mapNow = $withMap && in_array($fulfillmentNow, ['local_delivery', 'intercity'], true);
     $point = MapsLink::fromText($value);
     $strict = (bool) ($strict ?? false);
     $needed = $strict && (bool) ($localNow ?? false);
@@ -123,6 +124,11 @@
         {{-- Busy: only "Membaca link Sharelok…" with a spinner (none under reduced motion), never the previous point. --}}
         <svg aria-hidden="true" class="mt-0.5 hidden h-4 w-4 shrink-0 animate-spin text-gray-700 motion-safe:group-data-[pin-state=loading]:block" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-opacity=".2" stroke-width="3"/><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
         <p id="{{ $urlInputId }}-status" data-pin-status role="status" aria-live="polite" class="text-sm leading-5 text-gray-700 group-data-[pin-state=error]:font-medium group-data-[pin-state=error]:text-red-800 group-data-[pin-state=loading]:font-medium group-data-[pin-state=needed]:font-medium group-data-[pin-state=needed]:text-amber-900 group-data-[pin-state=ok]:font-semibold group-data-[pin-state=ok]:text-gray-900">{{ $statusText }}</p>
+    </div>
+    {{-- ORD-30: the point and the chosen way of receiving disagree; one tap switches, nothing changes by itself (ui/order-fulfillment-choice.js). --}}
+    <div data-coverage-notice hidden aria-live="polite" class="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-amber-300 bg-amber-50 py-1 pl-3 pr-1 text-sm font-medium text-amber-900">
+        <span data-coverage-text></span>
+        <button type="button" data-coverage-switch class="min-h-11 rounded-lg border border-black bg-white px-4 text-sm font-semibold text-gray-900 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black">Ganti</button>
     </div>
     <a href="{{ $showsPoint ? MapsLink::url($point) : '#' }}" target="_blank" rel="noopener noreferrer" data-pin-maps data-pin-chosen @unless ($showsPoint) hidden @endunless class="mt-1 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-gray-900 underline underline-offset-2"><x-icon name="google-maps" class="text-[1.15rem]" />Cek di Google Maps</a>
 </div>

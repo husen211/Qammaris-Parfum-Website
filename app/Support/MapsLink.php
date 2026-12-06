@@ -117,6 +117,20 @@ final class MapsLink
             && $point['longitude'] >= $area['west'] && $point['longitude'] <= $area['east'];
     }
 
+    /**
+     * ORD-30 (Owner 2026-12-07): for Kirim ke luar kota the pin is optional and may be anywhere: any readable
+     * coordinates or a Google Maps / Sharelok link.
+     */
+    public static function anywhereRule(): \Closure
+    {
+        return function (string $attribute, mixed $value, \Closure $fail): void {
+            $value = trim((string) $value);
+            if (self::fromText($value) === null && ! self::isGoogleUrl($value)) {
+                $fail('Tempel link Google Maps / Sharelok, atau koordinat seperti -0.8951, 119.8561.');
+            }
+        };
+    }
+
     /** Validation for a pasted location: coordinates in Palu, or any Google Maps / Sharelok link. */
     public static function rule(): \Closure
     {
