@@ -27,7 +27,8 @@ The 1440 "after-tertutup" shows "Rumah Ibu" because the 390 run had already save
 ## Checks actually run
 
 - `php artisan test tests/Feature/CustomerAddressEditTest.php`: 7 passed (edit with normalisation and attribution, unchanged save keeps the attribution, Dalam kota → Luar kota; another customer's address 404 also with invalid input; archived refused; validation incl. store pin and unreadable pin, own error bag; old order unchanged; guest redirected, customer role 403, the operation's own gate; anonymized customer 404).
-- Full suite and build: see the PR description for the counts of this run.
+- `php artisan test` (full, with a clean `.env` from `.env.example`): 939 passed, 10 skipped, 3 failed. The 3 are the known laptop-only failures (`OrderApiWriteTest` and `OrderOperationalUxTest` J&T QR without GD, `ReleaseCheckTest` "everything ready"). With the main checkout's own `.env` copied in, 139 tests fail because its local App, Biteship and checkout settings leak into the tests; two of those (`OrderCustomerDirectoryTest`) were confirmed to fail the same way on clean `main`.
+- `node --test tests/js/*.mjs`: 175 passed. `npm run build`: succeeded.
 - Real browser: headless Edge driven over DevTools against `php artisan serve` with a **copy** of the local SQLite database (the shared local database was not touched), one temporary Super Admin and one synthetic customer "UJI ORD31 Sintetis" with two addresses. At 390×844 and 1440×900, all scripted checks passed:
   - closed: 2 addresses, forms hidden, `aria-expanded="false"`, no horizontal overflow;
   - Ubah on the Dalam kota address: form open, focus in Nama alamat, map shown and loaded, card "Titik terbaca: ±1,5 km dari toko · sekitar Palu Timur", Kode pos hidden, every field has a label, no overflow;
