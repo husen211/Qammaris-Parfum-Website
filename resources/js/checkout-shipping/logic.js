@@ -427,6 +427,11 @@ export const MAP_MOVE_PIXELS = 1.5;
  * - Only a real move of the map counts: a settle within MAP_MOVE_PIXELS of where the map was put (a resize, a zoom
  *   around the pin) leaves the field as it is, so a saved link is never rewritten by opening the page.
  * - A Sharelok is read by the server once, with the map covered (`show('loading')`); a late answer changes nothing.
+ * - Card #213: the card remembers the point staff gave (the pin the page opened with, or the last paste, typing,
+ *   Enter or "Cari" that was read; for a Sharelok the point the server answered). Moving the map does not change it.
+ *   While the field holds what the map wrote and the map is off that point, the line says so, and "Cari" or Enter
+ *   put the field and the map back on it without asking the server. Anything staff type is read as before and
+ *   becomes the remembered point; an emptied field or text that is no usable point forgets it.
  *
  * `show(state, text, point)` paints the card (state: empty | needed | loading | error | ok). `map` (attached once
  * it exists) is { center(), zoom(), setView(point, zoom), onSettle(callback) }.
@@ -440,6 +445,10 @@ export function pinCard({ input }, config, texts, { show, readLink, needed = () 
     // `held` is the pin the field holds; `anchor` is where the map was last put or left.
     let held = first.kind === 'ok' ? first.point : null;
     let anchor = held ?? config.origin;
+    // `given` is the point staff gave, the one "Cari" goes back to; `written` is what the map last wrote into the
+    // field ('' on the store), null while the field holds staff's own text.
+    let given = held ? { point: held, opened: true } : null;
+    let written = null;
     const reader = latestRead(readLink, { timeout });
     const paint = (next, text, point = null) => {
         state = next;
@@ -451,27 +460,44 @@ export function pinCard({ input }, config, texts, { show, readLink, needed = () 
         silent = true;
         try { map.setView(point, zoom); } finally { silent = false; }
     };
-    const none = () => paint(needed() ? 'needed' : 'empty', needed() ? texts.needed : byCustomer() ? texts.emptyCustomer : texts.empty);
+    const mapWrote = () => written !== null && input.value.trim() === written;
+    // The map was moved off the point staff gave: the line says so and names the way back.
+    const away = () => (given && map && mapWrote() && pixelsApart(map.center(), given.point, map.zoom()) > MAP_MOVE_PIXELS
+        ? (given.opened ? texts.movedOpened : texts.movedGiven) : '');
+    const withWayBack = (text, joint = ' ') => (away() ? `${text}${joint}${away()}` : text);
+    const none = () => paint(needed() ? 'needed' : 'empty', withWayBack(needed() ? texts.needed : byCustomer() ? texts.emptyCustomer : texts.empty));
     const settle = (found, { fromLink = false, fromMap = false } = {}) => {
         held = found.kind === 'ok' ? found.point : null;
+        // What staff gave replaces the remembered point; what the map wrote does not.
+        if (!fromMap) given = held ? { point: held, opened: false } : null;
         switch (found.kind) {
             case 'ok':
-                paint('ok', texts.ok + pinReadText(found.point, config.origin, config.kecamatan), found.point);
+                paint('ok', withWayBack(texts.ok + pinReadText(found.point, config.origin, config.kecamatan), '. '), found.point);
                 if (!fromMap) place(found.point, Math.max(map?.zoom() ?? 0, 17));
                 break;
             case 'store': paint('error', texts.store); break;
-            case 'outside': paint('error', texts.outside); break;
+            case 'outside': paint('error', withWayBack(texts.outside)); break;
             case 'unreadable': paint('error', fromLink ? texts.unreadable : texts.notPoint); break;
             default:
                 none();
                 if (!fromMap) place(config.origin, 14);
         }
     };
+    // "Cari" or Enter on a field the map wrote: back to the point staff gave, which stays the remembered one.
+    const goBack = () => {
+        stop();
+        written = null;
+        held = given.point;
+        input.value = MAPS_URL(held);
+        paint('ok', texts.ok + pinReadText(held, config.origin, config.kecamatan), held);
+        place(held, Math.max(map?.zoom() ?? 0, 17));
+    };
     const readShort = async (value) => {
         const answer = await reader.read(value);
         if (!answer || input.value.trim() !== value) return;
         if (answer.kind !== 'point') {
             held = null;
+            given = null;
             paint('error', answer.kind === 'failed' ? texts.failed : texts.unreadable);
 
             return;
@@ -487,10 +513,12 @@ export function pinCard({ input }, config, texts, { show, readLink, needed = () 
     };
     const evaluate = (wait) => {
         stop();
+        written = null;
         const value = input.value.trim();
         const found = pinFieldState(value, config);
         if (found.kind !== 'short-link') return settle(found, { fromLink: /^https:\/\//.test(value) });
         held = null;
+        given = null;
         paint('loading', texts.loading);
         if (!wait) return readShort(value);
         timer = setTimeout(() => {
@@ -508,10 +536,12 @@ export function pinCard({ input }, config, texts, { show, readLink, needed = () 
         // On the store again: no pin, the field is empty rather than a point nobody may save.
         if (found.kind === 'store') {
             input.value = '';
+            written = '';
 
             return settle({ kind: 'empty' }, { fromMap: true });
         }
         input.value = MAPS_URL(center);
+        written = input.value;
         settle(found, { fromMap: true });
     };
 
@@ -527,11 +557,20 @@ export function pinCard({ input }, config, texts, { show, readLink, needed = () 
         recentre: () => { if (map && state !== 'loading') place(anchor, map.zoom()); },
         /** The field changed (typing or a paste). */
         refresh: () => { evaluate(pause); },
-        /** "Cari" or Enter: read the field now. Answers 'empty', 'busy' or 'read'. */
+        /**
+         * "Cari" or Enter: read the field now, or, when the field only holds what the map wrote, go back to the point
+         * staff gave. Answers 'empty', 'busy' or 'read'.
+         */
         search: () => {
             if (state === 'loading') return 'busy';
+            if (given && mapWrote()) {
+                goBack();
+
+                return 'read';
+            }
             if (input.value.trim() === '') {
                 held = null;
+                given = null;
                 paint('error', pasteTexts.empty);
 
                 return 'empty';

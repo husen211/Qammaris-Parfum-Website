@@ -24,6 +24,8 @@ const texts = {
     store: 'Titik antar jatuh di lokasi toko.',
     failed: 'Link belum bisa dibaca sekarang.',
     ok: 'Titik terbaca: ',
+    movedGiven: 'Digeser dari titik yang ditempel; tekan Cari untuk kembali.',
+    movedOpened: 'Digeser dari titik tersimpan; tekan Cari untuk kembali.',
 };
 const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -312,4 +314,159 @@ test('"cara menerima" changing repaints only an empty card', () => {
     required = false;
     card.markNeeded();
     assert.equal(shown.at(-1)[0], 'ok');
+});
+
+// Card #213 (Owner, after the release): "Cari" did nothing once the map had been moved, because the move rewrites the
+// field and "Cari" then read the map's own point. The card now remembers the point staff gave and goes back to it.
+const READ_PETOBO = 'Titik terbaca: ±6,8 km dari toko · sekitar Palu Selatan';
+const dragged = [-0.94, 119.9];
+const DRAGGED_URL = 'https://www.google.com/maps?q=-0.940000,119.900000';
+
+test('pasted coordinates, the map moved, "Cari": the map and the field go back to the pasted point', () => {
+    const ui = cardUi();
+    ui.input.value = '-0.9385, 119.9055';
+    ui.card.refresh();
+    ui.map.level = 15;
+    ui.map.dragTo(dragged);
+    assert.equal(ui.input.value, DRAGGED_URL, 'the field still holds what the map shows: that is what would be saved');
+    assert.equal(ui.last().state, 'ok');
+    assert.match(ui.last().text, /^Titik terbaca: ±\d,\d km dari toko · sekitar Palu Selatan\. Digeser dari titik yang ditempel; tekan Cari untuk kembali\.$/);
+    assert.deepEqual(ui.last().point, dragged);
+
+    assert.equal(ui.card.search(), 'read');
+    assert.equal(ui.input.value, PETOBO_URL, 'the pasted point as the link that is saved');
+    assert.deepEqual(ui.map.at, petobo);
+    assert.equal(ui.map.level, 17, 'close enough to check the pin');
+    assert.deepEqual(ui.last(), { state: 'ok', text: READ_PETOBO, point: petobo });
+    assert.deepEqual(ui.asked, []);
+
+    // Moved a second time: the same point is still the one to go back to.
+    ui.map.dragTo([-0.93, 119.88]);
+    assert.match(ui.last().text, /Digeser dari titik yang ditempel/);
+    assert.equal(ui.card.search(), 'read');
+    assert.deepEqual(ui.map.at, petobo);
+    assert.equal(ui.input.value, PETOBO_URL);
+});
+
+test('a Sharelok that was read, the map moved, "Cari": back on the Sharelok\'s point without asking the server again', async () => {
+    const ui = cardUi({ answers: { [SHARELOK]: petobo } });
+    ui.input.value = SHARELOK;
+    assert.equal(ui.card.search(), 'read');
+    await tick(5);
+    assert.deepEqual(ui.asked, [SHARELOK]);
+    ui.map.dragTo(dragged);
+    assert.equal(ui.input.value, DRAGGED_URL);
+    assert.match(ui.last().text, /Digeser dari titik yang ditempel; tekan Cari untuk kembali\.$/);
+
+    assert.equal(ui.card.search(), 'read');
+    await tick(5);
+    assert.deepEqual(ui.asked, [SHARELOK], 'no second read');
+    assert.equal(ui.input.value, PETOBO_URL);
+    assert.deepEqual(ui.map.at, petobo);
+    assert.deepEqual(ui.last(), { state: 'ok', text: READ_PETOBO, point: petobo });
+});
+
+test('a page opened on a saved pin, the map moved, "Cari": back on the saved pin, and the line says "tersimpan"', () => {
+    const ui = cardUi({ value: PETOBO_URL });
+    ui.map.dragTo(dragged);
+    assert.equal(ui.input.value, DRAGGED_URL);
+    assert.match(ui.last().text, /^Titik terbaca: .*\. Digeser dari titik tersimpan; tekan Cari untuk kembali\.$/);
+
+    assert.equal(ui.card.search(), 'read');
+    assert.equal(ui.input.value, PETOBO_URL);
+    assert.deepEqual(ui.map.at, petobo);
+    assert.deepEqual(ui.last(), { state: 'ok', text: READ_PETOBO, point: petobo });
+    // Still the saved pin after going back: a second move says so again.
+    ui.map.dragTo(dragged);
+    assert.match(ui.last().text, /Digeser dari titik tersimpan/);
+});
+
+test('the map only moved from the store, nothing given: no "digeser" line, and "Cari" leaves the point where it is', () => {
+    const ui = cardUi();
+    ui.map.dragTo(dragged);
+    assert.match(ui.last().text, /^Titik terbaca: ±\d,\d km dari toko · sekitar Palu Selatan$/);
+    assert.equal(ui.card.search(), 'read');
+    assert.equal(ui.input.value, DRAGGED_URL);
+    assert.deepEqual(ui.map.at, dragged);
+    assert.match(ui.last().text, /^Titik terbaca: ±\d,\d km dari toko · sekitar Palu Selatan$/);
+});
+
+test('something new typed after the map was moved is what "Cari" reads, and it becomes the point to go back to', () => {
+    const ui = cardUi();
+    ui.input.value = PETOBO_URL;
+    ui.card.refresh();
+    ui.map.dragTo(dragged);
+    ui.input.value = '-0.9251, 119.8901';
+    assert.equal(ui.card.search(), 'read');
+    assert.deepEqual(ui.map.at, [-0.9251, 119.8901]);
+    assert.equal(ui.input.value, '-0.9251, 119.8901', 'what staff typed is left as typed');
+    assert.doesNotMatch(ui.last().text, /Digeser/);
+
+    ui.map.dragTo(dragged);
+    assert.equal(ui.card.search(), 'read');
+    assert.deepEqual(ui.map.at, [-0.9251, 119.8901], 'back on the new point, not on the first one');
+    assert.equal(ui.input.value, 'https://www.google.com/maps?q=-0.925100,119.890100');
+});
+
+test('the map moved onto the store or outside Palu from a given point: the refusal stays, with the way back', () => {
+    const ui = cardUi();
+    ui.input.value = PETOBO_URL;
+    ui.card.refresh();
+    ui.map.dragTo(origin);
+    assert.equal(ui.input.value, '', 'the store is no pin');
+    assert.deepEqual(ui.last(), { state: 'needed', text: `${texts.needed} ${texts.movedGiven}`, point: null });
+    assert.equal(ui.card.search(), 'read', 'the map emptied the field, not staff: "Cari" goes back');
+    assert.equal(ui.input.value, PETOBO_URL);
+    assert.deepEqual(ui.map.at, petobo);
+
+    ui.map.dragTo([-1.5, 119.9]);
+    assert.deepEqual(ui.last(), { state: 'error', text: `${texts.outside} ${texts.movedGiven}`, point: null });
+    assert.equal(ui.card.search(), 'read');
+    assert.deepEqual(ui.last(), { state: 'ok', text: READ_PETOBO, point: petobo });
+});
+
+test('what was given is forgotten when staff empty the field or give something that is not a usable point', () => {
+    for (const text of ['', 'rumah dekat masjid', `${origin[0]}, ${origin[1]}`, '-1.5, 119.9']) {
+        const ui = cardUi();
+        ui.input.value = PETOBO_URL;
+        ui.card.refresh();
+        ui.input.value = text;
+        ui.card.refresh();
+        ui.map.dragTo(dragged);
+        assert.doesNotMatch(ui.last().text, /Digeser/, text);
+        ui.card.search();
+        assert.deepEqual(ui.map.at, dragged, text);
+        assert.equal(ui.input.value, DRAGGED_URL, text);
+    }
+});
+
+test('the map put back on the given point by hand is not "digeser"; a resize or a zoom never is', () => {
+    const ui = cardUi({ value: PETOBO_URL });
+    ui.map.dragTo(dragged);
+    ui.map.dragTo(petobo);
+    assert.deepEqual(ui.last(), { state: 'ok', text: READ_PETOBO, point: petobo });
+    ui.map.level = 19;
+    ui.map.settle();
+    ui.card.recentre();
+    assert.deepEqual(ui.last(), { state: 'ok', text: READ_PETOBO, point: petobo });
+});
+
+test('a late Sharelok answer after the map went back to the given point changes nothing', async () => {
+    let release = null;
+    const ui = cardUi({ answers: { [SHARELOK]: () => new Promise((resolve) => { release = resolve; }) } });
+    ui.input.value = PETOBO_URL;
+    ui.card.refresh();
+    ui.input.value = SHARELOK;
+    ui.card.refresh();
+    await tick(20);
+    // Staff give up on the link and paste the coordinates again; the map is moved and brought back.
+    ui.input.value = PETOBO_URL;
+    ui.card.refresh();
+    ui.map.dragTo(dragged);
+    assert.equal(ui.card.search(), 'read');
+    release([-0.91, 119.87]);
+    await tick(5);
+    assert.equal(ui.input.value, PETOBO_URL);
+    assert.deepEqual(ui.map.at, petobo);
+    assert.deepEqual(ui.last(), { state: 'ok', text: READ_PETOBO, point: petobo });
 });

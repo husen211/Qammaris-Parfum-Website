@@ -11,6 +11,10 @@
     ("Titik terbaca: ±6,2 km dari toko · sekitar Palu Selatan") so staff compare it with the written address before
     saving. States (data-pin-state): empty, needed, loading, error, ok.
 
+    Card #213: the card remembers the point staff gave (the pin the page opened with, or the last paste that was
+    read). When the map is moved off it, the status line adds "Digeser dari titik …; tekan Cari untuk kembali." and
+    "Cari" or Enter put the field and the map back on that point.
+
     $urlInputId, $pinValue (the field's value), $strict (this form needs the pin for Dalam Kota), $localNow (Dalam
     Kota is chosen now), $fulfillmentControl (selector of the form's "cara menerima" control), $withMap (false: the
     pin was set at checkout and priced the ongkir, so there is no map to move it with; with a map, it shows while
@@ -40,6 +44,9 @@
         'store' => DeliveryPin::AT_STORE_STAFF,
         'failed' => 'Link belum bisa dibaca sekarang. Coba tempel lagi sebentar lagi, atau tempel koordinatnya.',
         'ok' => 'Titik terbaca: ',
+        'movedGiven' => 'Digeser dari titik yang ditempel; tekan Cari untuk kembali.',
+        // The point the page opened with is the saved pin, or what was sent before when the form came back refused.
+        'movedOpened' => session()->hasOldInput('location_url') ? 'Digeser dari titik sebelumnya; tekan Cari untuk kembali.' : 'Digeser dari titik tersimpan; tekan Cari untuk kembali.',
         'required' => '(wajib untuk Pengiriman Dalam Kota)',
         'optional' => '(opsional)',
         'optionalCustomer' => '(opsional, kurir dipesan customer)',
@@ -68,7 +75,7 @@
             aria-describedby="{{ $urlInputId }}-status" @if ($withMap) enterkeyhint="go" @endif @if ($needed) aria-required="true" @endif @if ($state === 'error') aria-invalid="true" @endif
             class="min-h-12 w-full min-w-0 flex-1 border border-gray-300 bg-white px-3 py-2.5 text-base focus:relative focus:z-10 focus:border-black focus:outline-none focus:ring-2 focus:ring-black/10 aria-[invalid=true]:border-red-500 {{ $withMap ? 'rounded-l-lg border-r-0' : 'rounded-lg' }}">
         @if ($withMap)
-            {{-- "Cari" reads the field as Enter does. aria-disabled, not disabled, while a link is read: it keeps the focus it was pressed with. --}}
+            {{-- "Cari" reads the field as Enter does, or brings a moved map back to the point staff gave. aria-disabled, not disabled, while a link is read: it keeps the focus it was pressed with. --}}
             <button type="button" data-pin-search aria-describedby="{{ $urlInputId }}-status" class="min-h-12 shrink-0 rounded-r-lg border border-black bg-black px-3 text-base font-semibold text-white hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black aria-disabled:cursor-not-allowed aria-disabled:border-gray-300 aria-disabled:bg-gray-300 aria-disabled:text-gray-600 sm:px-4 [touch-action:manipulation]">Cari<span class="sr-only"> titik dari link atau koordinat</span></button>
         @endif
     </div>
