@@ -306,6 +306,18 @@ class DeliveryPinGuardTest extends TestCase
         $this->get(route('admin.orders.show', $empty))->assertSee('"storeRadius":100', false)->assertSee('data-map-store-hint', false);
     }
 
+    public function test_the_booking_panel_shows_the_written_address_beside_the_pin(): void
+    {
+        $order = $this->paidV2Order('local_delivery', ['address' => 'Jl. Dewi Sartika, Petobo, Palu Selatan', 'location_url' => self::PETOBO]);
+        $this->actingAs($this->staff)->post(route('admin.orders.v2.pack', $order), ['revision' => $order->fresh()->revision,
+            'packed' => $order->items->mapWithKeys(fn ($item) => [$item->line_id => $item->quantity])->all()])->assertSessionHas('order_notice.type', 'success');
+
+        $this->get(route('admin.orders.show', $order))->assertSee('data-biteship-book', false)->assertSeeInOrder([
+            'data-biteship-destination', 'Alamat tertulis', 'Jl. Dewi Sartika, Petobo, Palu Selatan', 'Titik antar', '±6,8 km dari toko · sekitar Palu Selatan',
+            'https://www.google.com/maps?q=-0.938500,119.905500', 'Cek di Google Maps', 'Driver menuju titik antar, bukan alamat tertulis.', 'Pesan kurir sekarang',
+        ], false);
+    }
+
     private function newOrder(array $data): array
     {
         $this->v2Order(null); // creates the catalog lines

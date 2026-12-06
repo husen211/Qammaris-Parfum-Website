@@ -80,6 +80,22 @@
         @csrf {!! $hidden('pengiriman') !!}
         <p class="text-sm font-semibold text-gray-900">Pesan kurir lewat Biteship</p>
         {{-- ORD-20: an order without a checkout quote (admin-made, or ongkir by staff) uses the pin from the order link. --}}
+        {{-- Card #209: the written address beside the pin the driver is sent to, checked before the booking. --}}
+        @php($bookingPin = $order->deliveryPin())
+        <div class="mt-2 rounded-md bg-gray-50 p-3 text-sm" data-biteship-destination>
+        <dl class="grid gap-x-4 gap-y-2 sm:grid-cols-2">
+            <div class="min-w-0">
+                <dt class="text-xs font-semibold uppercase tracking-wide text-gray-500">Alamat tertulis</dt>
+                <dd class="mt-0.5 text-gray-900 [overflow-wrap:anywhere]">{{ $order->address ?: 'Belum diisi' }}</dd>
+            </div>
+            <div class="min-w-0">
+                <dt class="text-xs font-semibold uppercase tracking-wide text-gray-500">Titik antar</dt>
+                <dd class="mt-0.5 font-semibold text-gray-900">{{ $bookingPin ? \App\Support\DeliveryPin::summary($bookingPin) : 'Belum ada' }}</dd>
+                @if ($bookingPin)<dd><a href="{{ \App\Support\MapsLink::url($bookingPin) }}" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-11 items-center text-sm font-semibold text-gray-900 underline underline-offset-2" data-biteship-check-pin>Cek di Google Maps</a></dd>@endif
+            </div>
+        </dl>
+            <p class="mt-2 text-xs text-gray-600">Driver menuju titik antar, bukan alamat tertulis. Pastikan keduanya cocok sebelum memesan.</p>
+        </div>
         <p class="mt-0.5 text-xs text-gray-600">@if (($quote['kind'] ?? null) === 'instant')Customer memilih {{ OnlineOrderFulfillment::biteshipLabel($customerCourier) }}@if (isset($quote['destination']['distance_km'])) · titik antar ±{{ str_replace('.', ',', (string) $quote['destination']['distance_km']) }} km dari toko @endif @else Titik antar dari link pesanan @endif · ongkir customer {{ $order->shipping_fee !== null ? format_rupiah($order->shipping_fee) : 'belum diisi' }}</p>
         @if ($state === 'failed')
             <p class="mt-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert" data-biteship-error>Pemesanan terakhir gagal: {{ $booking['error'] ?? 'Biteship tidak menjawab.' }}</p>
