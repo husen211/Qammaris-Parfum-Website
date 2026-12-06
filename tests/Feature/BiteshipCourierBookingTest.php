@@ -568,9 +568,9 @@ class BiteshipCourierBookingTest extends TestCase
         $this->assertSame(['details_received', 'local_delivery', 'https://www.google.com/maps?q=-0.895123,119.856123', '15000.00'],
             [$order->stage, $order->fulfillment, $order->location_url, $order->shipping_fee]);
 
-        // Staff see the pin in Data penerima and can move it on the same map.
+        // Staff see the pin in Data penerima and can move it on the map in the card itself (no dialog).
         $this->actingAs($this->staff)->get(route('admin.orders.show', $order))->assertOk()
-            ->assertSee('data-pin-field', false)->assertSee('data-pin-url="location_url"', false)->assertSee('data-open-map', false)->assertSee('Titik terbaca: ±')->assertSee('id="location_url"', false);
+            ->assertSee('data-pin-field', false)->assertSee('data-pin-url="location_url"', false)->assertSee('data-pin-card-map', false)->assertDontSee('data-open-map', false)->assertSee('Titik terbaca: ±')->assertSee('id="location_url"', false);
 
         // Off without automatic ongkir: the link keeps the Sharelok text and asks no pin.
         config(['orders.shipping_quotes.enabled' => false]);
@@ -644,7 +644,7 @@ class BiteshipCourierBookingTest extends TestCase
         $variant = array_key_first($this->orderLines);
         $payload = ['items' => [['variant_id' => $variant, 'quantity' => 1]], 'fill_customer' => '1', 'customer_name' => 'E2E Uji Pin Admin',
             'customer_phone' => '080000000102', 'fulfillment' => 'local_delivery', 'address' => 'Patokan sintetis', 'packaging' => 'paperbag'];
-        $this->actingAs($this->staff)->get(route('admin.orders.create'))->assertOk()->assertSee('data-pin-url="new-order-location-url"', false)->assertSee('Pasang titik di peta');
+        $this->actingAs($this->staff)->get(route('admin.orders.create'))->assertOk()->assertSee('data-pin-url="new-order-location-url"', false)->assertSee('data-pin-card-map', false);
 
         $this->post(route('admin.orders.store'), $payload + ['location_url' => 'https://www.google.com/maps?q=-5.14,119.42'])->assertSessionHasErrors('location_url');
         $this->post(route('admin.orders.store'), $payload + ['location_url' => 'https://www.google.com/maps?q=-0.9,119.87'])->assertRedirect();
@@ -654,7 +654,7 @@ class BiteshipCourierBookingTest extends TestCase
         // A website instant order: its checkout pin priced the ongkir, so neither the link nor the admin moves it.
         $instant = $this->instantOrder();
         $this->assertFalse($instant->customerFormAsksPin());
-        $this->get(route('admin.orders.show', $instant))->assertDontSee('data-open-map', false);
+        $this->get(route('admin.orders.show', $instant))->assertSee('data-pin-field', false)->assertDontSee('data-pin-card-map', false)->assertDontSee('data-pin-search', false);
     }
 
     public function test_staff_paste_the_customers_sharelok_or_coordinates_as_the_pin(): void

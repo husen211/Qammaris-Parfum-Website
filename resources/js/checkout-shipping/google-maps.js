@@ -23,11 +23,14 @@ export function loadGoogleMaps(key) {
 const latLng = ([lat, lng]) => ({ lat, lng });
 
 /** The map behind the fixed centre pin, with the same small interface as the OpenStreetMap one. */
-export async function googlePinMap(element, { center, zoom, googleKey }) {
+export async function googlePinMap(element, { center, zoom, googleKey, inline = false }) {
     const maps = await loadGoogleMaps(googleKey);
     const { Map } = await maps.importLibrary('maps');
+    // `inline` (card #209): in a page that scrolls, Google's own "cooperative" gestures (Ctrl + wheel, two fingers,
+    // with its hints) keep a scroll over the map from moving the pin.
     const map = new Map(element, {
-        center: latLng(center), zoom, disableDefaultUI: true, zoomControl: true, gestureHandling: 'greedy', clickableIcons: false,
+        center: latLng(center), zoom, disableDefaultUI: true, zoomControl: true, gestureHandling: inline ? 'cooperative' : 'greedy', clickableIcons: false,
+        disableDoubleClickZoom: inline,
     });
 
     return {
@@ -40,8 +43,11 @@ export async function googlePinMap(element, { center, zoom, googleKey }) {
             map.setCenter(latLng(point));
             map.setZoom(level ?? Math.max(map.getZoom(), 16));
         },
+        zoom: () => map.getZoom(),
         refresh: () => {},
         onMove: (callback) => map.addListener('center_changed', callback),
+        onSettle: (callback) => map.addListener('idle', callback),
+        twoFingers: false,
     };
 }
 

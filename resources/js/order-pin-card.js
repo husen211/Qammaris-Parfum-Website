@@ -1,0 +1,111 @@
+// Card #209 (Owner 2026-12-06): the admin's "Titik antar" card (Buat pesanan, Data penerima, Ubah pesanan). One field
+// with "Cari" and the map right under it: a paste moves the map, moving the map fills the field, and the field is
+// what is saved with the form. No dialog and no "Pakai titik ini" here; the customer's pages keep theirs (order-pin.js).
+import { pinCard } from './checkout-shipping/logic.js';
+import { createPinMap } from './checkout-shipping/pin-map.js';
+
+document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) => {
+    const input = field.dataset.pinUrl ? document.getElementById(field.dataset.pinUrl) : null;
+    const status = field.querySelector('[data-pin-status]');
+    if (!input || !status) return;
+    const config = JSON.parse(field.dataset.config);
+    const texts = JSON.parse(field.dataset.pinTexts);
+    const link = field.querySelector('[data-pin-maps]');
+    const mark = field.querySelector('[data-pin-mark]');
+    const search = field.querySelector('[data-pin-search]');
+    const box = field.querySelector('[data-pin-card-map]');
+    const cover = field.querySelector('[data-map-reading]');
+    const controls = field.dataset.pinFulfillment ? [...(input.form ?? document).querySelectorAll(field.dataset.pinFulfillment)] : [];
+    const local = () => (controls.find((control) => control.type !== 'radio' || control.checked)?.value ?? '') === 'local_delivery';
+    const needed = () => field.dataset.pinStrict === '1' && local();
+    // Owner 2026-12-06: the customer books the courier, so the pin is optional for Dalam Kota and the card says why.
+    const byCustomer = () => field.dataset.pinCustomerCourier === '1' && !needed() && local();
+
+    const show = (state, text, point) => {
+        const loading = state === 'loading';
+        field.dataset.pinState = state;
+        // While a Sharelok is read the card says only that: the map is covered, "Cari" waits, no old point or link.
+        ['aria-busy'].forEach((name) => (loading ? field.setAttribute(name, 'true') : field.removeAttribute(name)));
+        ['aria-disabled', 'aria-busy'].forEach((name) => (loading ? search?.setAttribute(name, 'true') : search?.removeAttribute(name)));
+        if (cover) cover.hidden = !loading;
+        if (status.textContent !== text) status.textContent = text;
+        if (state === 'error') input.setAttribute('aria-invalid', 'true');
+        else input.removeAttribute('aria-invalid');
+        field.querySelectorAll('[data-pin-chosen]').forEach((element) => { element.hidden = !point; });
+        if (point && link) link.href = `https://www.google.com/maps?q=${point[0].toFixed(6)},${point[1].toFixed(6)}`;
+    };
+    // A Sharelok short link carries no coordinates: the server opens it once (as it does on save) and answers the point.
+    const readLink = async (value, signal) => {
+        const response = await fetch(field.dataset.pinReadUrl, {
+            method: 'POST', signal, credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': input.form?.querySelector('[name="_token"]')?.value ?? '' },
+            body: JSON.stringify({ text: value }),
+        });
+        if (!response.ok) throw new Error('read');
+        const answer = await response.json();
+
+        return answer.readable ? answer.point : null;
+    };
+    // The map shows while Dalam Kota is chosen; without it the empty card does not speak of moving a map.
+    const mapShown = () => Boolean(box) && local();
+    const card = pinCard({ input }, config, { ...texts, get empty() { return mapShown() ? texts.empty : texts.emptyPlain; } }, { show, readLink, needed, byCustomer });
+    card.adopt(field.dataset.pinState);
+
+    const markNeeded = () => {
+        if (mark) mark.textContent = needed() ? texts.required : byCustomer() ? texts.optionalCustomer : texts.optional;
+        if (needed()) input.setAttribute('aria-required', 'true');
+        else input.removeAttribute('aria-required');
+        if (box) box.hidden = !local();
+        card.markNeeded();
+    };
+    const find = () => {
+        // An empty field takes the focus with the line that says what to paste; otherwise it stays on "Cari".
+        if (card.search() === 'empty') input.focus();
+    };
+    input.addEventListener('input', () => card.refresh());
+    if (search) {
+        search.addEventListener('click', find);
+        // Enter is "Cari": it reads the field and never sends the form around it.
+        input.addEventListener('keydown', (event) => {
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            find();
+        });
+    }
+    // Saving while the link is still being read would save a point nobody has seen: wait for the line to say what it read.
+    input.form?.addEventListener('submit', (event) => {
+        if (card.state() !== 'loading' || field.getClientRects().length === 0) return;
+        event.preventDefault();
+        status.textContent = texts.wait;
+        input.focus();
+    });
+    controls.forEach((control) => control.addEventListener('change', markNeeded));
+    markNeeded();
+
+    // The map is made when the card is first on screen (Dalam Kota chosen, the step or the section opened) and put
+    // right again whenever its box changes size, so a hidden step never leaves a grey or shifted map.
+    if (!box) return;
+    const element = box.querySelector('[data-map]');
+    let map = null;
+    let making = false;
+    const sized = async () => {
+        if (element.clientWidth === 0 || element.clientHeight === 0) return;
+        if (map) {
+            map.refresh();
+            card.recentre();
+
+            return;
+        }
+        if (making) return;
+        making = true;
+        const { center, zoom } = card.start();
+        const made = await createPinMap(element, { center, zoom, googleKey: config.googleKey, inline: true });
+        box.querySelector('[data-map-loading]')?.remove();
+        const hint = field.querySelector('[data-map-touch-hint]');
+        if (hint) hint.hidden = !made.twoFingers;
+        map = made;
+        map.refresh();
+        card.attach(map);
+    };
+    new ResizeObserver(sized).observe(element);
+});

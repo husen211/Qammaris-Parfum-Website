@@ -398,3 +398,152 @@ export function pinPaste({ input, status }, config, { moveTo, readLink, pause = 
         },
     };
 }
+
+/** Screen pixels between two points at a map zoom (Web Mercator, 256 px tiles: Leaflet and Google Maps alike). */
+export function pixelsApart(a, b, zoom) {
+    const world = 256 * 2 ** zoom;
+    const project = ([lat, lng]) => {
+        const sin = Math.min(Math.max(Math.sin(lat * Math.PI / 180), -0.9999), 0.9999);
+
+        return [(lng + 180) / 360 * world, (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * world];
+    };
+    const [ax, ay] = project(a);
+    const [bx, by] = project(b);
+
+    return Math.hypot(ax - bx, ay - by);
+}
+
+const MAPS_URL = (point) => `https://www.google.com/maps?q=${Number(point[0]).toFixed(6)},${Number(point[1]).toFixed(6)}`;
+
+export const MAP_MOVE_PIXELS = 1.5;
+
+/**
+ * Card #209 (Owner 2026-12-06): the admin's "Titik antar" card is one field with the map under it, and both are the
+ * same point. A paste, typing, Enter or "Cari" moves the map; moving the map writes the point into the field as the
+ * Google Maps link that is saved with the form. There is no "Pakai titik ini": what the map shows is what is saved.
+ *
+ * - The map resting on the store is no pin: the field is empty ("Belum ada titik antar"), and an emptied field puts
+ *   the map back on the store.
+ * - Only a real move of the map counts: a settle within MAP_MOVE_PIXELS of where the map was put (a resize, a zoom
+ *   around the pin) leaves the field as it is, so a saved link is never rewritten by opening the page.
+ * - A Sharelok is read by the server once, with the map covered (`show('loading')`); a late answer changes nothing.
+ *
+ * `show(state, text, point)` paints the card (state: empty | needed | loading | error | ok). `map` (attached once
+ * it exists) is { center(), zoom(), setView(point, zoom), onSettle(callback) }.
+ */
+export function pinCard({ input }, config, texts, { show, readLink, needed = () => false, byCustomer = () => false, pause = 250, timeout = LINK_READ_TIMEOUT }) {
+    let map = null;
+    let timer = null;
+    let silent = false;
+    let state = 'empty';
+    const first = pinFieldState(input.value, config);
+    // `held` is the pin the field holds; `anchor` is where the map was last put or left.
+    let held = first.kind === 'ok' ? first.point : null;
+    let anchor = held ?? config.origin;
+    const reader = latestRead(readLink, { timeout });
+    const paint = (next, text, point = null) => {
+        state = next;
+        show(next, text, point);
+    };
+    const place = (point, zoom) => {
+        anchor = point;
+        if (!map) return;
+        silent = true;
+        try { map.setView(point, zoom); } finally { silent = false; }
+    };
+    const none = () => paint(needed() ? 'needed' : 'empty', needed() ? texts.needed : byCustomer() ? texts.emptyCustomer : texts.empty);
+    const settle = (found, { fromLink = false, fromMap = false } = {}) => {
+        held = found.kind === 'ok' ? found.point : null;
+        switch (found.kind) {
+            case 'ok':
+                paint('ok', texts.ok + pinReadText(found.point, config.origin, config.kecamatan), found.point);
+                if (!fromMap) place(found.point, Math.max(map?.zoom() ?? 0, 17));
+                break;
+            case 'store': paint('error', texts.store); break;
+            case 'outside': paint('error', texts.outside); break;
+            case 'unreadable': paint('error', fromLink ? texts.unreadable : texts.notPoint); break;
+            default:
+                none();
+                if (!fromMap) place(config.origin, 14);
+        }
+    };
+    const readShort = async (value) => {
+        const answer = await reader.read(value);
+        if (!answer || input.value.trim() !== value) return;
+        if (answer.kind !== 'point') {
+            held = null;
+            paint('error', answer.kind === 'failed' ? texts.failed : texts.unreadable);
+
+            return;
+        }
+        // Kept as coordinates, so saving does not depend on reading the link a second time.
+        input.value = MAPS_URL(answer.point);
+        settle(pinFieldState(input.value, config), { fromLink: true });
+    };
+    const stop = () => {
+        clearTimeout(timer);
+        timer = null;
+        reader.cancel();
+    };
+    const evaluate = (wait) => {
+        stop();
+        const value = input.value.trim();
+        const found = pinFieldState(value, config);
+        if (found.kind !== 'short-link') return settle(found, { fromLink: /^https:\/\//.test(value) });
+        held = null;
+        paint('loading', texts.loading);
+        if (!wait) return readShort(value);
+        timer = setTimeout(() => {
+            timer = null;
+            readShort(value);
+        }, wait);
+    };
+    // The map came to rest. A move away from where it was put is the staff's own: that centre is the pin now.
+    const moved = () => {
+        if (silent || !map || state === 'loading') return;
+        const center = map.center();
+        if (pixelsApart(center, anchor, map.zoom()) <= MAP_MOVE_PIXELS) return;
+        anchor = center;
+        const found = pinFieldState(`${center[0].toFixed(6)}, ${center[1].toFixed(6)}`, config);
+        // On the store again: no pin, the field is empty rather than a point nobody may save.
+        if (found.kind === 'store') {
+            input.value = '';
+
+            return settle({ kind: 'empty' }, { fromMap: true });
+        }
+        input.value = MAPS_URL(center);
+        settle(found, { fromMap: true });
+    };
+
+    return {
+        /** Where a map made now should open. */
+        start: () => ({ center: anchor, zoom: held ? 17 : 14 }),
+        attach: (next) => {
+            map = next;
+            map.onSettle(moved);
+            place(anchor, held ? 17 : 14);
+        },
+        /** After the card changed size: the map is put back exactly, so a resize never becomes a new pin. */
+        recentre: () => { if (map && state !== 'loading') place(anchor, map.zoom()); },
+        /** The field changed (typing or a paste). */
+        refresh: () => { evaluate(pause); },
+        /** "Cari" or Enter: read the field now. Answers 'empty', 'busy' or 'read'. */
+        search: () => {
+            if (state === 'loading') return 'busy';
+            if (input.value.trim() === '') {
+                held = null;
+                paint('error', pasteTexts.empty);
+
+                return 'empty';
+            }
+            evaluate(0);
+
+            return 'read';
+        },
+        /** "Cara menerima" changed: the same empty card says whether the pin is required. */
+        markNeeded: () => { if (['empty', 'needed'].includes(state)) none(); },
+        state: () => state,
+        /** The page was rendered with this state (a server error keeps its own line). */
+        adopt: (next) => { state = next; },
+    };
+}

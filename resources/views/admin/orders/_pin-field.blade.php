@@ -1,42 +1,49 @@
 @use('App\Support\DeliveryPin')
 @use('App\Support\MapsLink')
 {{--
-    The delivery pin of an admin form: one field for what the customer sent (Sharelok, Google Maps link, coordinates)
-    and the same map as the customer's (ORD-23/ORD-24). The point is kept as a Google Maps link with coordinates,
-    which Biteship booking reads, and is saved with the surrounding form.
+    The delivery pin of an admin form (ORD-23/ORD-24): one field for what the customer sent (Sharelok, Google Maps
+    link, coordinates) with "Cari", and the map right under it. Field and map are the same point: a paste moves the
+    map, moving the map fills the field (Owner 2026-12-06: no second place to fill in, no dialog, no "Pakai titik
+    ini"). The point is kept as a Google Maps link with coordinates, which Biteship booking reads, and is saved with
+    the surrounding form. Script: resources/js/order-pin-card.js.
 
     Card #209 (Owner 2026-12-06): with Pengiriman Dalam Kota the pin is required, and what was read is shown at once
     ("Titik terbaca: ±6,2 km dari toko · sekitar Palu Selatan") so staff compare it with the written address before
     saving. States (data-pin-state): empty, needed, loading, error, ok.
 
     $urlInputId, $pinValue (the field's value), $strict (this form needs the pin for Dalam Kota), $localNow (Dalam
-    Kota is chosen now), $fulfillmentControl (selector of the form's "cara menerima" control), $withMap,
+    Kota is chosen now), $fulfillmentControl (selector of the form's "cara menerima" control), $withMap (false: the
+    pin was set at checkout and priced the ongkir, so there is no map to move it with; with a map, it shows while
+    Dalam Kota is chosen),
     $customerCourier (Owner 2026-12-06: the customer books the courier, so the pin is optional and the field says why).
 --}}
 @php
     $value = trim((string) ($pinValue ?? ''));
+    $withMap = (bool) ($withMap ?? true);
+    // The map belongs to Pengiriman Dalam Kota; for another way of receiving the card is just the optional field.
+    $mapNow = $withMap && (bool) ($localNow ?? false);
     $point = MapsLink::fromText($value);
     $strict = (bool) ($strict ?? false);
     $needed = $strict && (bool) ($localNow ?? false);
     $customerCourier = (bool) ($customerCourier ?? false);
     $optionalByCustomer = $customerCourier && ! $needed && (bool) ($localNow ?? false);
-    $withMap = (bool) ($withMap ?? true);
     $serverError = $errors->first('location_url');
     $texts = [
-        'needed' => 'Belum ada titik antar. Tempel Sharelok dari customer di kolom ini, atau pasang titik di peta.',
-        'empty' => 'Tempel Sharelok, link Google Maps, atau koordinat dari customer; atau pasang titik di peta.',
+        'needed' => $withMap ? 'Belum ada titik antar. Tempel Sharelok dari customer, atau geser peta ke titik antar.' : 'Belum ada titik antar. Tempel Sharelok dari customer di kolom ini.',
+        'emptyPlain' => 'Tempel Sharelok, link Google Maps, atau koordinat dari customer.',
+        'empty' => 'Tempel Sharelok, link Google Maps, atau koordinat dari customer; atau geser peta ke titik antar.',
         'loading' => 'Membaca link Sharelok…',
         'wait' => 'Link Sharelok masih dibaca. Tunggu sampai titiknya terbaca, lalu simpan lagi.',
         'unreadable' => DeliveryPin::UNREADABLE,
         'notPoint' => 'Belum terbaca sebagai titik. Tempel Sharelok, link Google Maps, atau koordinat seperti -0.8951, 119.8561.',
         'outside' => 'Koordinat harus di Palu dan sekitarnya.',
         'store' => DeliveryPin::AT_STORE_STAFF,
-        'failed' => 'Link belum bisa dibaca sekarang. Coba tempel lagi sebentar lagi, atau pasang titik di peta.',
+        'failed' => 'Link belum bisa dibaca sekarang. Coba tempel lagi sebentar lagi, atau tempel koordinatnya.',
         'ok' => 'Titik terbaca: ',
         'required' => '(wajib untuk Pengiriman Dalam Kota)',
         'optional' => '(opsional)',
         'optionalCustomer' => '(opsional, kurir dipesan customer)',
-        'emptyCustomer' => 'Customer memesan kurir sendiri, jadi titik antar tidak wajib. Bila ada, tempel Sharelok atau koordinat dari customer, atau pasang titik di peta.',
+        'emptyCustomer' => 'Customer memesan kurir sendiri, jadi titik antar tidak wajib. Bila ada, tempel Sharelok atau koordinat dari customer'.($withMap ? ', atau geser peta ke titik antar.' : '.'),
     ];
     [$state, $statusText] = match (true) {
         $serverError !== '' => ['error', $serverError],
@@ -44,7 +51,7 @@
         $point !== null => ['ok', $texts['ok'].DeliveryPin::summary($point)],
         $value !== '' => ['error', MapsLink::isGoogleUrl($value) ? $texts['unreadable'] : $texts['notPoint']],
         $needed => ['needed', $texts['needed']],
-        default => ['empty', $texts[$optionalByCustomer ? 'emptyCustomer' : 'empty']],
+        default => ['empty', $texts[$optionalByCustomer ? 'emptyCustomer' : ($mapNow ? 'empty' : 'emptyPlain')]],
     };
     $showsPoint = $point !== null && $state === 'ok';
     $config = ['origin' => [config('orders.shipping_quotes.origin.latitude'), config('orders.shipping_quotes.origin.longitude')],
@@ -56,28 +63,44 @@
     data-pin-field data-pin-state="{{ $state }}" data-pin-url="{{ $urlInputId }}" data-pin-strict="{{ $strict ? 1 : 0 }}" data-pin-customer-courier="{{ $customerCourier ? 1 : 0 }}" data-pin-fulfillment="{{ $fulfillmentControl ?? '' }}"
     data-pin-read-url="{{ route('admin.orders.pin.read') }}" data-pin-texts='@json($texts)' data-config='@json($config)'>
     <label for="{{ $urlInputId }}" class="block text-sm font-semibold text-gray-900">Titik antar <span class="font-normal text-gray-600" data-pin-mark>{{ $needed ? $texts['required'] : $texts[$optionalByCustomer ? 'optionalCustomer' : 'optional'] }}</span></label>
-    <input id="{{ $urlInputId }}" name="location_url" type="text" inputmode="url" autocomplete="off" value="{{ $value }}" maxlength="500" placeholder="Tempel Sharelok, atau -0.8951, 119.8561"
-        aria-describedby="{{ $urlInputId }}-status" @if ($needed) aria-required="true" @endif @if ($state === 'error') aria-invalid="true" @endif
-        class="mt-1 min-h-12 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-base focus:border-black focus:outline-none focus:ring-2 focus:ring-black/10 aria-[invalid=true]:border-red-500">
+    <div class="mt-1 flex">
+        <input id="{{ $urlInputId }}" name="location_url" type="text" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" value="{{ $value }}" maxlength="500" placeholder="Sharelok atau koordinat"
+            aria-describedby="{{ $urlInputId }}-status" @if ($withMap) enterkeyhint="go" @endif @if ($needed) aria-required="true" @endif @if ($state === 'error') aria-invalid="true" @endif
+            class="min-h-12 w-full min-w-0 flex-1 border border-gray-300 bg-white px-3 py-2.5 text-base focus:relative focus:z-10 focus:border-black focus:outline-none focus:ring-2 focus:ring-black/10 aria-[invalid=true]:border-red-500 {{ $withMap ? 'rounded-l-lg border-r-0' : 'rounded-lg' }}">
+        @if ($withMap)
+            {{-- "Cari" reads the field as Enter does. aria-disabled, not disabled, while a link is read: it keeps the focus it was pressed with. --}}
+            <button type="button" data-pin-search aria-describedby="{{ $urlInputId }}-status" class="min-h-12 shrink-0 rounded-r-lg border border-black bg-black px-3 text-base font-semibold text-white hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black aria-disabled:cursor-not-allowed aria-disabled:border-gray-300 aria-disabled:bg-gray-300 aria-disabled:text-gray-600 sm:px-4 [touch-action:manipulation]">Cari<span class="sr-only"> titik dari link atau koordinat</span></button>
+        @endif
+    </div>
+    @if ($withMap)
+        {{-- The pin stays in the middle and the map moves under it. `isolate` keeps the map's layers under the page's sticky bars. --}}
+        <div data-pin-card-map @unless ($mapNow) hidden @endunless>
+            <div class="relative isolate mt-2 h-72 max-h-[calc(100dvh-13rem)] min-h-56 overflow-hidden rounded-lg border border-gray-300 bg-[#eef0ea] lg:h-[22rem]">
+                <div data-map class="qm-map absolute inset-0" role="application" aria-label="Peta titik antar. Geser peta sampai pin berada di titik antar; kolom Titik antar ikut berubah."></div>
+                <div data-map-pin class="pointer-events-none absolute left-1/2 top-1/2 z-[500] flex -translate-x-1/2 -translate-y-full flex-col items-center">
+                    <span class="mb-1 hidden whitespace-nowrap bg-black px-2.5 py-1 text-xs font-semibold text-white group-data-[pin-state=ok]:block">Antar ke sini</span>
+                    <span class="mb-1 whitespace-nowrap border border-gray-400 bg-white px-2.5 py-1 text-xs font-semibold text-gray-900 group-data-[pin-state=ok]:hidden">Belum ada titik</span>
+                    <svg aria-hidden="true" width="34" height="44" viewBox="0 0 34 44" class="text-gray-300 group-data-[pin-state=ok]:text-[#C5A059]"><path d="M17 43C17 43 33 27.5 33 16.5A16 16 0 0 0 1 16.5C1 27.5 17 43 17 43Z" fill="currentColor" stroke="#1a1a1a" stroke-width="2"/><circle cx="17" cy="16.5" r="6" fill="#fff" stroke="#1a1a1a" stroke-width="2"/></svg>
+                </div>
+                <div class="pointer-events-none absolute left-1/2 top-1/2 z-[499] h-2 w-4 -translate-x-1/2 -translate-y-1/2 rounded-[50%] bg-black/25"></div>
+                <p data-map-loading class="absolute inset-0 z-[400] flex items-center justify-center text-sm text-gray-600">Memuat peta…</p>
+                {{-- While a pasted Sharelok is being read the map is covered, so the pin still on screen is not taken for the answer. --}}
+                <div data-map-reading hidden aria-hidden="true" class="absolute inset-0 z-[600] flex flex-col items-center justify-center gap-3 bg-white/85 px-6 text-center text-gray-900">
+                    <svg class="h-9 w-9 animate-spin motion-reduce:hidden" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-opacity=".2" stroke-width="3"/><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+                    <p class="text-base font-semibold">Mencari titik dari link…</p>
+                </div>
+            </div>
+            {{-- On a touch screen one finger scrolls the page, so the pin is not moved by accident. --}}
+            <p data-map-touch-hint hidden class="mt-1 text-sm leading-5 text-gray-600">Geser peta dengan dua jari, atau pakai tombol + dan −.</p>
+        </div>
+    @endif
     <div class="mt-2 flex items-start gap-2">
         {{-- Busy: only "Membaca link Sharelok…" with a spinner (none under reduced motion), never the previous point. --}}
         <svg aria-hidden="true" class="mt-0.5 hidden h-4 w-4 shrink-0 animate-spin text-gray-700 motion-safe:group-data-[pin-state=loading]:block" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-opacity=".2" stroke-width="3"/><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
         <p id="{{ $urlInputId }}-status" data-pin-status role="status" aria-live="polite" class="text-sm leading-5 text-gray-700 group-data-[pin-state=error]:font-medium group-data-[pin-state=error]:text-red-800 group-data-[pin-state=loading]:font-medium group-data-[pin-state=needed]:font-medium group-data-[pin-state=needed]:text-amber-900 group-data-[pin-state=ok]:font-semibold group-data-[pin-state=ok]:text-gray-900">{{ $statusText }}</p>
     </div>
-    <div class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
-        @if ($withMap)
-            <button type="button" data-open-map class="mt-1 inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-gray-900 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black">
-                <svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
-                <span data-pin-empty @if ($showsPoint) hidden @endif>Pasang titik di peta</span>
-                <span data-pin-chosen @unless ($showsPoint) hidden @endunless>Ubah titik di peta</span>
-            </button>
-        @endif
-        <a href="{{ $showsPoint ? MapsLink::url($point) : '#' }}" target="_blank" rel="noopener noreferrer" data-pin-maps data-pin-chosen @unless ($showsPoint) hidden @endunless class="mt-1 inline-flex min-h-11 items-center text-sm font-semibold text-gray-900 underline underline-offset-2">Cek di Google Maps</a>
-    </div>
+    <a href="{{ $showsPoint ? MapsLink::url($point) : '#' }}" target="_blank" rel="noopener noreferrer" data-pin-maps data-pin-chosen @unless ($showsPoint) hidden @endunless class="mt-1 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-gray-900 underline underline-offset-2"><x-icon name="google-maps" class="text-[1.15rem]" />Cek di Google Maps</a>
 </div>
 @once
-    @push('scripts')
-        @include('cart._map_dialog')
-    @endpush
-    @vite('resources/js/order-pin.js')
+    @vite('resources/js/order-pin-card.js')
 @endonce

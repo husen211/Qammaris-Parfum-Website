@@ -1,6 +1,6 @@
 // Card #209 (Owner 2026-12-06): the pin map's field takes a pasted Google Maps link, Sharelok or coordinates instead
-// of searching places; the map jumps to the point so it is seen before "Pakai titik ini". Shared by the checkout,
-// the order link and the admin forms.
+// of searching places; the map jumps to the point so it is seen before "Pakai titik ini". Shared by the checkout
+// and the order link. The admin forms have the map in the card itself (order-pin-card.js).
 import { pinPaste } from './logic.js';
 
 /**

@@ -388,19 +388,19 @@ class DeliveryPinGuardTest extends TestCase
 
     public function test_the_pin_map_has_a_paste_field_instead_of_the_place_search(): void
     {
-        // Admin: the dialog comes with "Titik antar"; a pasted Sharelok is read by the signed-in endpoint.
+        // Admin: the card has its own field and map; a pasted Sharelok is read by the signed-in endpoint.
         $this->actingAs($this->staff);
-        $this->get(route('admin.orders.create'))->assertOk()->assertSee('data-pin-paste-input', false)->assertSee('placeholder="Tempel link Maps atau koordinat"', false)
-            ->assertSee('id="pin-paste-status"', false)->assertSee('"pinReadUrl":'.json_encode(route('admin.orders.pin.read')), false)
+        $this->get(route('admin.orders.create'))->assertOk()->assertSee('data-pin-read-url="'.route('admin.orders.pin.read').'"', false)
             ->assertDontSee('place-search', false)->assertDontSee('photon.komoot.io', false)->assertDontSee('Cari jalan, gedung, atau tempat')
             // Owner 2026-12-06: while a Sharelok is read the map is covered (hidden until then) and the field's line can say "wait".
             ->assertSee('data-map-reading hidden aria-hidden="true"', false)->assertSee('Mencari titik dari link…')
             ->assertSee('Link Sharelok masih dibaca. Tunggu sampai titiknya terbaca, lalu simpan lagi.');
 
-        // Order link: the same dialog, read through the public endpoint.
+        // Order link: the dialog, read through the public endpoint.
         auth()->logout();
         $order = $this->paidV2Order('local_delivery');
         $this->get(route('orders.customer.show', $order->customer_token_encrypted))->assertOk()->assertSee('data-order-pin', false)->assertSee('data-pin-paste-input', false)
+            ->assertSee('placeholder="Tempel link Maps atau koordinat"', false)->assertSee('id="pin-paste-status"', false)
             ->assertSee('"pinReadUrl":'.json_encode(route('delivery-pin.read')), false)->assertDontSee('place-search', false)->assertDontSee('photon.komoot.io', false)
             ->assertSee('data-map-reading hidden aria-hidden="true"', false)->assertSee('Mencari titik dari link…');
     }
@@ -408,20 +408,52 @@ class DeliveryPinGuardTest extends TestCase
     /** Owner 2026-12-06: no kecamatan row in the dialog; "Cari" beside the paste field reads it as Enter does. */
     public function test_the_pin_map_has_cari_beside_the_paste_field_and_no_kecamatan_row(): void
     {
-        $this->actingAs($this->staff);
-        $admin = $this->get(route('admin.orders.create'))->assertOk();
-        auth()->logout();
-        $customer = $this->get(route('orders.customer.show', $this->paidV2Order('local_delivery')->customer_token_encrypted))->assertOk();
+        $page = $this->get(route('orders.customer.show', $this->paidV2Order('local_delivery')->customer_token_encrypted))->assertOk();
 
-        foreach ([$admin, $customer] as $page) {
-            $page->assertSee('Tempel link Google Maps, atau geser peta sampai pin tepat di titik antar.')
-                ->assertDontSee('data-kecamatan-list', false)->assertDontSee('Lompat ke kecamatan')->assertDontSee('pilih kecamatan')
-                // The kecamatan centres stay in the page's config: "sekitar Palu Selatan" is read from them.
-                ->assertSee('"kecamatan":', false);
-            // A real button that cannot send the surrounding form, labelled "Cari", described by the status line.
-            $this->assertMatchesRegularExpression('/<button type="button" data-pin-paste-search aria-describedby="pin-paste-status"[^>]*>Cari</', $page->getContent());
-            $this->assertMatchesRegularExpression('/<label for="pin-paste" class="sr-only">[^<]+<\/label>/', $page->getContent());
+        $page->assertSee('data-map-dialog', false)->assertSee('Tempel link Google Maps, atau geser peta sampai pin tepat di titik antar.')
+            ->assertDontSee('data-kecamatan-list', false)->assertDontSee('Lompat ke kecamatan')->assertDontSee('pilih kecamatan')
+            // The kecamatan centres stay in the page's config: "sekitar Palu Selatan" is read from them.
+            ->assertSee('"kecamatan":', false)->assertSee('data-use-pin', false);
+        // A real button that cannot send the surrounding form, labelled "Cari", described by the status line.
+        $this->assertMatchesRegularExpression('/<button type="button" data-pin-paste-search aria-describedby="pin-paste-status"[^>]*>Cari</', $page->getContent());
+        $this->assertMatchesRegularExpression('/<label for="pin-paste" class="sr-only">[^<]+<\/label>/', $page->getContent());
+    }
+
+    /** Owner 2026-12-06: the admin's card is the field with "Cari" and the map under it; no second field, button or dialog. */
+    public function test_the_admin_titik_antar_card_has_the_map_in_it_and_no_dialog(): void
+    {
+        $this->actingAs($this->staff);
+        $filled = $this->v2Order('local_delivery', ['location_url' => self::PETOBO]);
+        $pages = ['new-order-location-url' => $this->get(route('admin.orders.create'))->assertOk(), 'location_url' => $this->get(route('admin.orders.show', $filled))->assertOk(),
+            'change-location-url' => $this->get(route('admin.orders.v2.edit', $filled))->assertOk()];
+
+        foreach ($pages as $id => $page) {
+            $html = $page->getContent();
+            $page->assertSee('data-pin-card-map', false)->assertSee('Cek di Google Maps')
+                ->assertDontSee('data-open-map', false)->assertDontSee('data-map-dialog', false)->assertDontSee('data-use-pin', false)->assertDontSee('data-locate-me', false)
+                ->assertDontSee('Pasang titik di peta')->assertDontSee('Ubah titik di peta')->assertDontSee('data-pin-paste-input', false)
+                // The store guard and the kecamatan centres still reach the card's script.
+                ->assertSee('"storeRadius":100', false)->assertSee('"kecamatan":', false);
+            // One visible field for the point: the form's own location_url, with "Cari" (not a submit) joined to it.
+            $this->assertSame(1, preg_match_all('/<(?:input|textarea)[^>]*name="location_url"/', $html), $id);
+            $this->assertSame(1, substr_count($html, 'data-pin-search'), $id);
+            $this->assertMatchesRegularExpression('/<input id="'.$id.'" name="location_url" type="text"[^>]*aria-describedby="'.$id.'-status"/', $html);
+            $this->assertMatchesRegularExpression('/<button type="button" data-pin-search aria-describedby="'.$id.'-status"[^>]*>Cari</', $html);
+            $this->assertMatchesRegularExpression('/<p id="'.$id.'-status" data-pin-status role="status" aria-live="polite"/', $html);
+            // One map per form, labelled for the keyboard.
+            $this->assertSame(1, preg_match_all('/<div data-map class="qm-map[^"]*" role="application" aria-label="[^"]+"/', $html), $id);
+            // The Google Maps check link opens the exact point in a new tab and has a decorative icon.
+            $this->assertMatchesRegularExpression('/<a href="[^"]*" target="_blank" rel="noopener noreferrer" data-pin-maps[^>]*>\s*<svg[^>]*aria-hidden="true"[^>]*>.*?<\/svg>\s*Cek di Google Maps<\/a>/s', $html);
         }
+
+        // With a pin the map is shown and the link is the exact point; the map hides while another way of receiving is chosen.
+        $pages['location_url']->assertSee('href="https://www.google.com/maps?q=-0.938500,119.905500" target="_blank"', false);
+        $this->assertMatchesRegularExpression('/<div data-pin-card-map\s*>/', $pages['location_url']->getContent());
+        $this->assertMatchesRegularExpression('/<div data-pin-card-map\s+hidden\s*>/', $pages['new-order-location-url']->getContent());
+        $pages['new-order-location-url']->assertSee('Tempel Sharelok, link Google Maps, atau koordinat dari customer.');
+        $this->get(route('admin.orders.show', $this->v2Order('pickup')))->assertSee('data-pin-state="empty"', false);
+        $this->assertMatchesRegularExpression('/<div data-pin-card-map\s+hidden\s*>/', $this->get(route('admin.orders.show', $this->v2Order('pickup')))->getContent());
+        $this->get(route('admin.orders.show', $this->v2Order('local_delivery')))->assertSee('Belum ada titik antar. Tempel Sharelok dari customer, atau geser peta ke titik antar.');
     }
 
     public function test_the_admin_forms_show_titik_antar_as_required_and_what_was_read(): void
@@ -452,8 +484,8 @@ class DeliveryPinGuardTest extends TestCase
         $pickup = $this->v2Order('pickup');
         $this->get(route('admin.orders.show', $pickup))->assertSee('data-pin-state="empty"', false)->assertSee('Titik antar')->assertSee('(opsional)');
 
-        // The map dialog of these forms knows the store radius and speaks to staff.
-        $this->get(route('admin.orders.show', $empty))->assertSee('"storeRadius":100', false)->assertSee('data-map-store-hint', false);
+        // The card's map knows the store radius and speaks to staff.
+        $this->get(route('admin.orders.show', $empty))->assertSee('"storeRadius":100', false)->assertSee(DeliveryPin::AT_STORE_STAFF, false);
     }
 
     public function test_the_booking_panel_shows_the_written_address_beside_the_pin(): void
