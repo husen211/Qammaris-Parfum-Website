@@ -14,6 +14,8 @@ Owner: in admin → Pelanggan → a customer, "Alamat tersimpan" could only be a
 - Old orders: an order copies the address fields when it is created or when an address is picked, and never reads the saved address back. Editing the address changes nothing on those orders (tested: fields, revision and `updated_at` identical; the order page still shows the old address).
 - Not built: "Tambah alamat" by hand. It needs its own rule for an address identical to one already saved (`saveAddress` reuses it instead of adding a second); recorded in the backlog row.
 
+- Style (Owner 2026-12-07, relayed by the main session; the order forms follow the same rule): one small gray icon inside each field on the left (Nama alamat: tag, Alamat: house, Kode pos: hash), a bike and a box on the Dalam kota / Luar kota choices, short placeholders ("Rumah / Kantor", "Nama jalan, no. rumah, patokan", "94111"), and one help line in the form ("Pesanan lama tidak ikut berubah."). Icons are Lucide paths inline in this view (`aria-hidden`, no package; the shared `<x-icon>` component is left to the ORD-30 work to avoid a conflict). The "Titik antar" card is the shared partial, unchanged here, so its own look follows ORD-30. This form's two longest errors read "Alamat minimal 15 karakter." and "Nama alamat maksimal 40 karakter.".
+
 UX rationale: the fix sits where staff already look for the address and keeps the archive action next to it. One form at a time, opened in place, so a phone keeps the context of which address is being changed; the pin card is the same one staff know from Buat pesanan and Ubah pesanan.
 
 ## Screenshots
@@ -31,11 +33,12 @@ The 1440 "after-tertutup" shows "Rumah Ibu" because the 390 run had already save
 - `node --test tests/js/*.mjs`: 175 passed. `npm run build`: succeeded.
 - Real browser: headless Edge driven over DevTools against `php artisan serve` with a **copy** of the local SQLite database (the shared local database was not touched), one temporary Super Admin and one synthetic customer "UJI ORD31 Sintetis" with two addresses. At 390×844 and 1440×900, all scripted checks passed:
   - closed: 2 addresses, forms hidden, `aria-expanded="false"`, no horizontal overflow;
-  - Ubah on the Dalam kota address: form open, focus in Nama alamat, map shown and loaded, card "Titik terbaca: ±1,5 km dari toko · sekitar Palu Timur", Kode pos hidden, every field has a label, no overflow;
+  - Ubah on the Dalam kota address: form open, focus in Nama alamat, map shown and loaded, card "Titik terbaca: ±1,5 km dari toko · sekitar Palu Timur", Kode pos hidden, every field has a label, five decorative icons (three fields, two choices), field text starts after the icon (40 px padding, icon ends at 32 px), both choices 44 px tall, no overflow;
   - store coordinates typed in the pin card: refused at once with the card's own message; back to the saved pin → ok;
   - Ubah on the Luar kota address: Kode pos shown, no map; switched to Dalam kota → Kode pos hidden, map shown; Batal → form closed, `aria-expanded="false"`, focus on its Ubah, values and Luar kota restored;
-  - refused save: Simpan read "Menyimpan…" and was disabled; back on the page only that form open, focus in Alamat, `aria-invalid` on Alamat only, "alamat minimal 15 karakter." under it, no error on the other address and no page alert, Luar kota kept;
+  - refused save: Simpan read "Menyimpan…" and was disabled; back on the page only that form open, focus in Alamat, `aria-invalid` on Alamat only, "Alamat minimal 15 karakter." under it, no error on the other address and no page alert, Luar kota kept;
   - valid save: success message "Alamat disimpan. Pesanan lama tetap memakai alamat yang tercatat saat itu.", the page lands on that address (`#alamat-…`), the card shows the new label, address and "Diubah … oleh UJI ORD31 Admin".
+- The screenshots were taken again after the style pass, with the Leaflet map (server started with an empty `GOOGLE_MAPS_BROWSER_KEY`: this laptop's key refuses `127.0.0.1:8031`, and Google then draws its error panel in the map).
 - Console: clean with the Leaflet map. With this laptop's Google Maps browser key the page logs `RefererNotAllowedMapError` for `127.0.0.1:8031` and an `IntersectionObserver` error from Google's own script; reproduced only with that key, not with Leaflet (the key is not allowed for this local origin).
 - Found and fixed during the browser check: with `#alamat-…` in the redirect after a refused save, the browser's jump to the fragment took the focus away from the invalid field. The refused save now returns to the page without a fragment and the focused field scrolls itself into view.
 

@@ -102,6 +102,8 @@ class CustomerAddressUpdateRequest extends FormRequest
             'fulfillment.required' => 'Pilih Dalam kota atau Luar kota.',
             'fulfillment.in' => 'Pilih Dalam kota atau Luar kota.',
             'address.required' => 'Isi alamat.',
+            'address.min' => 'Alamat minimal :min karakter.',
+            'label.max' => 'Nama alamat maksimal :max karakter.',
         ];
     }
 }

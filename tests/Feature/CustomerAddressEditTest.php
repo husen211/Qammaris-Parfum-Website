@@ -107,7 +107,7 @@ class CustomerAddressEditTest extends TestCase
         $this->patch($url, ['editing_address' => $this->home->id, 'label' => 'Kantor', 'fulfillment' => 'intercity', 'address' => 'Jl. Pendek', 'postcode' => '12'])
             ->assertSessionHasErrorsIn('address', ['address', 'postcode']);
         $page = $this->get(route('admin.customers.show', $this->customer));
-        $page->assertSee('Kode pos harus 5 angka.')->assertSee('data-address-refused', false)
+        $page->assertSee('Kode pos harus 5 angka.')->assertSee('Alamat minimal 15 karakter.')->assertSee('data-address-refused', false)
             ->assertDontSee('role="alert"', false); // the page's own alert is for the other forms
 
         // The pin follows the admin forms: a pin on the store is refused, something unreadable too.

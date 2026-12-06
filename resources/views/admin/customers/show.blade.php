@@ -5,6 +5,17 @@
     $input = 'mt-1 min-h-11 w-full rounded-lg border border-gray-300 px-3 py-2.5 text-base focus:border-black focus:outline-none focus:ring-2 focus:ring-black/10 sm:text-sm';
     $local = \App\Support\PhoneNumber::local($customer->phone);
     $addressErrors = $errors->getBag('address');
+    // ORD-31: one small icon per field (Owner 2026-12-07). Lucide paths (docs/licenses/lucide.txt), inline so the shared
+    // icon component is left to the order forms' work.
+    $addressIcons = [
+        'tag' => '<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/>',
+        'home' => '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+        'hash' => '<path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/>',
+        'bike' => '<circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/>',
+        'package' => '<path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="m7.5 4.27 9 5.15"/>',
+    ];
+    $addressIcon = fn (string $name, string $class = 'pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-500') => '<svg class="'.$class.'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'.$addressIcons[$name].'</svg>';
+    $iconInput = str_replace('mt-1 ', '', $input).' pl-10';
 @endphp
 
 @section('content')
@@ -60,7 +71,7 @@
 
             <section class="{{ $card }}" aria-labelledby="address-title">
                 <h2 id="address-title" class="text-lg font-semibold text-gray-900">Alamat tersimpan</h2>
-                <p class="mt-1 text-xs text-gray-500">Tersimpan otomatis saat pesanan diserahkan ke kurir. Mengubah alamat tidak mengubah pesanan lama.</p>
+                <p class="mt-1 text-xs text-gray-500">Tersimpan otomatis saat pesanan diserahkan ke kurir.</p>
                 <ul class="mt-3 space-y-3">
                     @forelse ($addresses as $address)
                         @php
@@ -88,16 +99,19 @@
                                 <input type="hidden" name="editing_address" value="{{ $address->id }}">
                                 <div>
                                     <label for="{{ $key }}-label" class="block text-sm font-medium text-gray-700">Nama alamat</label>
-                                    <input id="{{ $key }}-label" name="label" value="{{ $editing ? old('label') : $address->label }}" required maxlength="40" placeholder="Rumah, Kantor, …" class="{{ $input }} aria-[invalid=true]:border-red-500"
-                                        @if ($fieldError('label')) aria-invalid="true" aria-describedby="{{ $key }}-label-error" @endif>
+                                    <div class="relative mt-1">
+                                        {!! $addressIcon('tag') !!}
+                                        <input id="{{ $key }}-label" name="label" value="{{ $editing ? old('label') : $address->label }}" required maxlength="40" placeholder="Rumah / Kantor" class="{{ $iconInput }} aria-[invalid=true]:border-red-500"
+                                            @if ($fieldError('label')) aria-invalid="true" aria-describedby="{{ $key }}-label-error" @endif>
+                                    </div>
                                     @if ($fieldError('label'))<p id="{{ $key }}-label-error" class="mt-1 text-sm text-red-700">{{ $fieldError('label') }}</p>@endif
                                 </div>
                                 <fieldset @if ($fieldError('fulfillment')) aria-describedby="{{ $key }}-type-error" @endif>
                                     <legend class="text-sm font-medium text-gray-700">Jenis</legend>
                                     <div class="mt-1 grid grid-cols-2 gap-2">
-                                        @foreach (['local_delivery' => 'Dalam kota', 'intercity' => 'Luar kota'] as $value => $text)
-                                            <label class="flex min-h-11 cursor-pointer items-center justify-center rounded-lg border border-gray-300 px-3 text-sm font-semibold text-gray-900 has-[:checked]:border-black has-[:checked]:bg-gray-900 has-[:checked]:text-white has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2">
-                                                <input type="radio" name="fulfillment" value="{{ $value }}" class="sr-only" @checked($type === $value) required data-address-type> {{ $text }}
+                                        @foreach (['local_delivery' => ['Dalam kota', 'bike'], 'intercity' => ['Luar kota', 'package']] as $value => [$text, $icon])
+                                            <label class="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-gray-300 px-3 text-sm font-semibold text-gray-900 has-[:checked]:border-black has-[:checked]:bg-gray-900 has-[:checked]:text-white has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2">
+                                                <input type="radio" name="fulfillment" value="{{ $value }}" class="sr-only" @checked($type === $value) required data-address-type>{!! $addressIcon($icon, 'h-5 w-5 shrink-0 opacity-80') !!}{{ $text }}
                                             </label>
                                         @endforeach
                                     </div>
@@ -105,20 +119,27 @@
                                 </fieldset>
                                 <div>
                                     <label for="{{ $key }}-address" class="block text-sm font-medium text-gray-700">Alamat</label>
-                                    <textarea id="{{ $key }}-address" name="address" rows="3" required maxlength="500" class="{{ $input }} aria-[invalid=true]:border-red-500"
-                                        @if ($fieldError('address')) aria-invalid="true" aria-describedby="{{ $key }}-address-error" @endif>{{ $editing ? old('address') : $address->address }}</textarea>
+                                    <div class="relative mt-1">
+                                        {!! $addressIcon('home', 'pointer-events-none absolute left-3 top-3 h-5 w-5 text-gray-500') !!}
+                                        <textarea id="{{ $key }}-address" name="address" rows="3" required maxlength="500" placeholder="Nama jalan, no. rumah, patokan" class="{{ $iconInput }} block aria-[invalid=true]:border-red-500"
+                                            @if ($fieldError('address')) aria-invalid="true" aria-describedby="{{ $key }}-address-error" @endif>{{ $editing ? old('address') : $address->address }}</textarea>
+                                    </div>
                                     @if ($fieldError('address'))<p id="{{ $key }}-address-error" class="mt-1 text-sm text-red-700">{{ $fieldError('address') }}</p>@endif
                                 </div>
                                 <div data-address-postcode @if ($type !== 'intercity') hidden @endif>
                                     <label for="{{ $key }}-postcode" class="block text-sm font-medium text-gray-700">Kode pos <span class="font-normal text-gray-500">(opsional)</span></label>
-                                    <input id="{{ $key }}-postcode" name="postcode" value="{{ $editing ? old('postcode') : $address->postcode }}" inputmode="numeric" maxlength="5" pattern="[0-9]{5}" autocomplete="off" class="{{ $input }} aria-[invalid=true]:border-red-500"
-                                        @if ($fieldError('postcode')) aria-invalid="true" aria-describedby="{{ $key }}-postcode-error" @endif>
+                                    <div class="relative mt-1">
+                                        {!! $addressIcon('hash') !!}
+                                        <input id="{{ $key }}-postcode" name="postcode" value="{{ $editing ? old('postcode') : $address->postcode }}" inputmode="numeric" maxlength="5" pattern="[0-9]{5}" autocomplete="off" placeholder="94111" class="{{ $iconInput }} aria-[invalid=true]:border-red-500"
+                                            @if ($fieldError('postcode')) aria-invalid="true" aria-describedby="{{ $key }}-postcode-error" @endif>
+                                    </div>
                                     @if ($fieldError('postcode'))<p id="{{ $key }}-postcode-error" class="mt-1 text-sm text-red-700">{{ $fieldError('postcode') }}</p>@endif
                                 </div>
                                 {{-- The admin pin card as is; it reads `$errors`, so only the refused form gets this form's errors. --}}
                                 @include('admin.orders._pin-field', ['urlInputId' => $key.'-location-url', 'pinValue' => $editing ? old('location_url') : $address->location_url,
                                     'strict' => false, 'localNow' => $type === 'local_delivery', 'fulfillmentControl' => '[data-address-type]',
                                     'errors' => $editing ? (new \Illuminate\Support\ViewErrorBag)->put('default', $addressErrors) : new \Illuminate\Support\ViewErrorBag])
+                                <p class="text-xs text-gray-500">Pesanan lama tidak ikut berubah.</p>
                                 <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                                     <button type="button" class="min-h-11 rounded-lg border border-gray-300 px-4 text-sm font-semibold text-gray-900 hover:bg-gray-50" data-address-cancel>Batal</button>
                                     <button type="submit" class="min-h-11 rounded-lg bg-black px-4 text-sm font-semibold text-white hover:bg-gray-800" data-busy-label="Menyimpan…">Simpan</button>
