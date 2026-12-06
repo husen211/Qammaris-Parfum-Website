@@ -427,6 +427,9 @@ Keputusan: [ADR-058](../architecture/decisions/ADR-058-admin-courier-booking-bit
 - Admin bisa dipasang sebagai aplikasi "Qammaris Admin" dan dibuka dari `/admin/login`. Website publik adalah aplikasi terpisah (PWA-01, di bawah).
 - Data pesanan dan customer **tidak disimpan di HP**. Setiap halaman admin diambil langsung dari server; tanpa internet hanya muncul halaman "Tidak ada koneksi".
 - Perubahan hanya bisa dikirim saat online. Satu formulir Buat pesanan menghasilkan paling banyak satu pesanan, walaupun tombol ditekan dua kali atau dikirim ulang.
+- **Buat pesanan dua langkah (ORD-29, kartu #211, Owner 2026-12-06, belum rilis):** langkah 1 produk dan pelanggan, langkah 2 data penerima; tetap satu formulir dan satu kali kirim, dan "Selanjutnya" baru jalan bila sudah ada produk.
+  - **Minta data ke customer:** pesan WhatsApp siap kirim dengan satu baris berlabel per data (Ambil di toko: nama dan nomor; Dalam Kota: nama, nomor, alamat, Sharelok; Luar Kota: nama, nomor, alamat, kode pos). Menyalin pesan atau membuka WhatsApp **tidak dicatat** di pesanan dan bukan bukti pesan terkirim.
+  - **Tempel balasan customer:** balasan dibaca di HP/laptop staf, tidak dikirim ke server. Hanya baris berlabel, link lokasi Google, dan satu nomor HP yang berdiri sendiri yang diisikan; alamat atau nama tidak ditebak dari kalimat bebas. Kolom yang sudah berisi data lain hanya diganti sesudah staf menyetujui, dan cara menerima tidak pernah diubah otomatis. Staf tetap memeriksa isinya sebelum membuat pesanan.
 - HP toko dipakai bersama:
   - nama akun yang sedang masuk selalu terlihat;
   - **Keluar** selalu tersedia;
