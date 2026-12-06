@@ -9,6 +9,7 @@ import './ui/product-publish-check.js';
 import './ui/product-text-paste.js';
 import './ui/compare-price-options.js';
 import './ui/product-size-options.js';
+import './ui/order-create-steps.js';
 
 export const ADMIN_CACHE_PREFIX = 'qammaris-admin-';
 

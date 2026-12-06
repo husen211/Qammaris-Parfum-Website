@@ -1,8 +1,14 @@
 @extends('layouts.admin')
 
 @section('content')
-@php($card = 'rounded-xl border border-gray-200 bg-white p-4 sm:p-5')
-@php($field = 'mt-1 min-h-12 w-full rounded-lg border border-gray-300 px-3 py-2.5 text-base focus:border-black focus:outline-none focus:ring-2 focus:ring-black/10')
+@php
+    $card = 'rounded-xl border border-gray-200 bg-white p-4 sm:p-5';
+    $field = 'mt-1 min-h-12 w-full rounded-lg border border-gray-300 px-3 py-2.5 text-base focus:border-black focus:outline-none focus:ring-2 focus:ring-black/10';
+    $stepTitle = '-mx-1 scroll-mt-4 rounded px-1 text-sm text-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-black/30';
+    // Card #211: after a refused save the step that holds the first error opens. Product and customer picks are step 1.
+    $stepOneError = collect($errors->keys())->contains(fn ($key) => (bool) preg_match('/^(items|customer_id|customer_address_id)(\.|$)/', (string) $key));
+    $initialStep = $errors->any() && ! $stepOneError ? 2 : 1;
+@endphp
 <div class="mx-auto max-w-3xl space-y-4">
     <div>
         @include('admin.orders.partials.back')
@@ -16,14 +22,22 @@
         </div>
     @endif
 
-    {{-- ORD-03: product -> customer -> recipient data -> create. The button sits at the end of the form, never sticky. --}}
-    <form method="POST" action="{{ route('admin.orders.store') }}" class="space-y-4" data-order-create>
+    {{--
+        ORD-03: product -> customer -> recipient data -> create. The button sits at the end of the form, never sticky.
+        Card #211 (Owner 2026-12-06): two steps, still one form and one POST. Step 1 is product and customer, step 2 the
+        recipient data. `ui/order-create-steps.js` sets data-step and only then is a step hidden; without it both steps
+        stay on the page, one under the other, and the controls that move between them are not shown.
+    --}}
+    <form method="POST" action="{{ route('admin.orders.store') }}" class="group/steps space-y-4" data-order-create data-step-initial="{{ $initialStep }}">
         @csrf
         {{-- One token per opened form: a double tap or retry returns the first order instead of creating another. --}}
         <input type="hidden" name="submission_token" value="{{ old('submission_token', (string) \Illuminate\Support\Str::uuid()) }}">
 
+        <div class="space-y-4 group-data-[step=2]/steps:hidden" data-step-panel="1">
+        <h2 id="step-1-title" tabindex="-1" data-step-heading class="{{ $stepTitle }}">Langkah 1 dari 2 · <span class="font-semibold text-gray-900">Produk dan pelanggan</span></h2>
+
         <section class="{{ $card }}" aria-labelledby="products-title">
-            <h2 id="products-title" class="text-base font-semibold text-gray-900">1. Produk</h2>
+            <h3 id="products-title" class="text-base font-semibold text-gray-900">1. Produk</h3>
             <label for="product-search" class="sr-only">Cari produk</label>
             <input id="product-search" type="search" autocomplete="off" enterkeyhint="search" placeholder="Cari nama, brand, atau ukuran" aria-describedby="product-search-status"
                 class="{{ $field }}" data-search-url="{{ route('admin.orders.product-search') }}">
@@ -44,7 +58,7 @@
         </section>
 
         <section class="{{ $card }}" aria-labelledby="customer-title" data-customer-picker data-search-url="{{ route('admin.orders.customer-search') }}">
-            <h2 id="customer-title" class="text-base font-semibold text-gray-900">2. Pelanggan</h2>
+            <h3 id="customer-title" class="text-base font-semibold text-gray-900">2. Pelanggan</h3>
             <input type="hidden" name="customer_id" value="{{ old('customer_id') }}" data-customer-id>
             <div data-customer-chosen @unless (old('customer_id')) hidden @endunless class="mt-2 flex items-center justify-between gap-2 rounded-lg border border-black p-3 text-sm">
                 <span data-customer-label>Pelanggan dipilih</span>
@@ -62,15 +76,32 @@
             </fieldset>
         </section>
 
-        <section class="{{ $card }}" aria-labelledby="recipient-title">
-            <h2 id="recipient-title" class="text-base font-semibold text-gray-900">3. Data penerima</h2>
-            <div class="mt-2 grid grid-cols-2 gap-2" role="radiogroup" aria-labelledby="recipient-title">
+        {{-- Shown once the steps are on. "Selanjutnya" stays pressable without a product and says why. --}}
+        <div class="hidden pt-2 group-data-[step]/steps:block">
+            <p id="step-next-status" data-step-next-status class="mb-2 text-sm font-medium text-red-800 empty:hidden"></p>
+            <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <button type="button" data-step-next aria-describedby="step-next-status" class="min-h-12 w-full rounded-lg bg-black px-6 text-base font-semibold text-white hover:bg-gray-800 sm:w-auto">Selanjutnya</button>
+                <a href="{{ route('admin.orders.index') }}" class="inline-flex min-h-11 items-center justify-center rounded-lg px-5 text-sm font-semibold text-gray-700 hover:bg-gray-100">Batal</a>
+            </div>
+        </div>
+        </div>
+
+        <div class="space-y-4 group-data-[step=1]/steps:hidden" data-step-panel="2">
+        <div>
+            <h2 id="step-2-title" tabindex="-1" data-step-heading class="{{ $stepTitle }}">Langkah 2 dari 2 · <span class="font-semibold text-gray-900">Data penerima</span></h2>
+            {{-- What step 1 holds (number of products, chosen customer), filled when this step opens. --}}
+            <p class="mt-1 text-sm text-gray-600" data-step-summary hidden></p>
+        </div>
+
+        <section class="{{ $card }}" aria-labelledby="step-2-title">
+            <div class="grid grid-cols-2 gap-2" role="radiogroup" aria-labelledby="step-2-title">
                 @foreach (['1' => 'Isi sekarang', '0' => 'Customer isi via link'] as $value => $label)
                     <label class="flex min-h-12 cursor-pointer items-center justify-center rounded-lg border border-gray-300 px-2 text-center text-sm font-semibold has-[:checked]:border-black has-[:checked]:bg-black has-[:checked]:text-white has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-black/30">
                         <input type="radio" name="fill_customer" value="{{ $value }}" class="sr-only" @checked(old('fill_customer', '0') === (string) $value) data-fill-choice> {{ $label }}
                     </label>
                 @endforeach
             </div>
+            <p class="mt-3 text-sm text-gray-600" data-link-hint @if (old('fill_customer') === '1') hidden @endif>Nama, nomor, dan alamat diisi customer lewat link pesanan, yang bisa dikirim sesudah pesanan dibuat.</p>
             <div class="mt-4 space-y-4" data-fill-fields @unless (old('fill_customer') === '1') hidden @endunless>
                 @include('admin.orders._customer-fields')
                 @if (config('orders.shipping_quotes.enabled') && config('orders.v2_enabled'))
@@ -95,7 +126,9 @@
 
         <div class="flex flex-col gap-2 pt-2 sm:flex-row sm:items-center">
             <button type="submit" class="min-h-12 w-full rounded-lg bg-black px-6 text-base font-semibold text-white hover:bg-gray-800 disabled:bg-gray-400 sm:w-auto" data-busy-label="Membuat pesanan…">Buat pesanan</button>
-            <a href="{{ route('admin.orders.index') }}" class="inline-flex min-h-11 items-center justify-center rounded-lg px-5 text-sm font-semibold text-gray-700 hover:bg-gray-100">Batal</a>
+            <button type="button" data-step-back class="hidden min-h-12 w-full items-center justify-center rounded-lg border border-gray-300 bg-white px-5 text-base font-semibold text-gray-900 hover:bg-gray-100 group-data-[step]/steps:inline-flex group-aria-busy/steps:pointer-events-none group-aria-busy/steps:opacity-50 sm:w-auto">Kembali</button>
+            <a href="{{ route('admin.orders.index') }}" class="inline-flex min-h-11 items-center justify-center rounded-lg px-5 text-sm font-semibold text-gray-700 hover:bg-gray-100 group-data-[step]/steps:hidden">Batal</a>
+        </div>
         </div>
     </form>
 </div>
@@ -201,7 +234,8 @@
 
     const fillFields = form.querySelector('[data-fill-fields]');
     const newCustomer = form.querySelector('[data-new-customer]');
-    const showFill = (show) => { fillFields.hidden = !show; };
+    const linkHint = form.querySelector('[data-link-hint]');
+    const showFill = (show) => { fillFields.hidden = !show; linkHint.hidden = show; };
     const fillNow = () => { const radio = form.querySelector('[data-fill-choice][value="1"]'); radio.checked = true; showFill(true); };
     form.querySelectorAll('[data-fill-choice]').forEach((radio) => radio.addEventListener('change', () => showFill(radio.value === '1' && radio.checked)));
 
