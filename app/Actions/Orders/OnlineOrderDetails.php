@@ -64,6 +64,11 @@ class OnlineOrderDetails
                         $order->setDestinationArea($shipping['area_label']);
                     }
                 }
+                if (($place = $shipping['place'] ?? null) && $order->fulfillment !== 'pickup') {
+                    $order->subdistrict = $place['kelurahan'];
+                    $order->district = $place['kecamatan'];
+                    $order->postcode = $place['kodepos'] ?? $order->postcode;
+                }
             } elseif ($setsShippingPayment && $order->fulfillment !== 'pickup') {
                 $order->shipping_payer = OnlineOrder::customerShippingPayer($order->fulfillment, $details['shipping_payment'] ?? null) ?? $order->shipping_payer;
             }

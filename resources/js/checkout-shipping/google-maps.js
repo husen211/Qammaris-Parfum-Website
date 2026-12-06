@@ -48,6 +48,8 @@ export async function googlePinMap(element, { center, zoom, googleKey, inline = 
         onMove: (callback) => map.addListener('center_changed', callback),
         onSettle: (callback) => map.addListener('idle', callback),
         twoFingers: false,
+        // ORD-30: the place search runs on the Google map only.
+        provider: 'google',
     };
 }
 

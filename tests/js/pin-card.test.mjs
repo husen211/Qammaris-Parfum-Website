@@ -1,7 +1,7 @@
 // Card #209 (Owner 2026-12-06): the admin's "Titik antar" card. One field and the map under it are the same point.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { MAP_MOVE_PIXELS, pasteTexts, pinCard, pixelsApart } from '../../resources/js/checkout-shipping/logic.js';
+import { MAP_MOVE_PIXELS, pasteTexts, pinCard, pinTextIntent, pixelsApart } from '../../resources/js/checkout-shipping/logic.js';
 
 const origin = [-0.8981125, 119.8594844];
 const petobo = [-0.9385, 119.9055];
@@ -26,6 +26,7 @@ const texts = {
     ok: 'Titik terbaca: ',
     movedGiven: 'Digeser dari titik yang ditempel; tekan Cari untuk kembali.',
     movedOpened: 'Digeser dari titik tersimpan; tekan Cari untuk kembali.',
+    searchHint: 'Tekan Cari untuk mencari tempat ini di Google Maps.',
 };
 const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -56,7 +57,7 @@ function fakeMap({ center, zoom }) {
 }
 
 /** The card with stand-ins: the field, what `show` painted last, and the reads the server was asked for. */
-function cardUi({ value = '', required = true, answers = {}, pause = 5, withMap = true } = {}) {
+function cardUi({ value = '', required = true, answers = {}, pause = 5, withMap = true, places = false } = {}) {
     const input = { value };
     const shown = [];
     const asked = [];
@@ -66,7 +67,7 @@ function cardUi({ value = '', required = true, answers = {}, pause = 5, withMap 
 
         return typeof answer === 'function' ? answer() : Promise.resolve(answer ?? null);
     };
-    const card = pinCard({ input }, config, texts, { show: (state, text, point) => shown.push({ state, text, point: point ?? null }), readLink, needed: () => required, pause, timeout: 200 });
+    const card = pinCard({ input }, config, texts, { show: (state, text, point) => shown.push({ state, text, point: point ?? null }), readLink, needed: () => required, places, pause, timeout: 200 });
     let map = null;
     if (withMap) {
         map = fakeMap(card.start());
@@ -469,4 +470,51 @@ test('a late Sharelok answer after the map went back to the given point changes 
     assert.equal(ui.input.value, PETOBO_URL);
     assert.deepEqual(ui.map.at, petobo);
     assert.deepEqual(ui.last(), { state: 'ok', text: READ_PETOBO, point: petobo });
+});
+
+test('ORD-30: the admin field tells a paste from words to look up on Google', () => {
+    for (const text of ['-0.9385, 119.9055', '-0.9385,119.9055', PETOBO_URL, SHARELOK, 'https://example.com/x', 'www.google.com/maps']) {
+        assert.equal(pinTextIntent(text), 'paste', text);
+    }
+    assert.equal(pinTextIntent('Masjid Agung Palu'), 'search');
+    assert.equal(pinTextIntent('Jl. Sis Aljufri 12'), 'search');
+    assert.equal(pinTextIntent('  '), 'empty');
+    assert.equal(pinTextIntent('jl'), 'short');
+});
+
+test('ORD-30: with Google places, words in the field ask for "Cari" instead of an error; without, they stay unreadable', () => {
+    const plain = cardUi();
+    plain.input.value = 'Masjid Agung Palu';
+    plain.card.refresh();
+    assert.equal(plain.last().state, 'error');
+    assert.equal(plain.card.search(), 'read');
+
+    const ui = cardUi({ places: true });
+    ui.input.value = 'Masjid Agung Palu';
+    ui.card.refresh();
+    assert.deepEqual(ui.last(), { state: 'empty', text: texts.searchHint, point: null });
+    assert.equal(ui.card.search(), 'places', 'the page then shows Google suggestions');
+    assert.deepEqual(ui.map.views, [[origin, 14]], 'the map waits for a suggestion to be picked');
+    assert.deepEqual(ui.asked, [], 'words are never sent to the Sharelok reader');
+
+    // A paste still reads as before.
+    ui.input.value = '-0.9385, 119.9055';
+    assert.equal(ui.card.search(), 'read');
+    assert.deepEqual(ui.map.at, petobo);
+});
+
+test('ORD-30: a picked suggestion is taken like pasted coordinates, and "Cari" comes back to it after a drag', () => {
+    const ui = cardUi({ places: true });
+    ui.input.value = 'Petobo';
+    ui.card.search();
+    ui.card.choose(petobo);
+    assert.equal(ui.input.value, PETOBO_URL);
+    assert.deepEqual(ui.map.at, petobo);
+    assert.equal(ui.map.level, 17);
+    assert.equal(ui.last().state, 'ok');
+
+    ui.map.dragTo([-0.93, 119.9]);
+    assert.notEqual(ui.input.value, PETOBO_URL);
+    assert.equal(ui.card.search(), 'read');
+    assert.deepEqual(ui.map.at, petobo);
 });

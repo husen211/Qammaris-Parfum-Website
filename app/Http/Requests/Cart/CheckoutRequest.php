@@ -4,6 +4,7 @@ namespace App\Http\Requests\Cart;
 
 use App\Actions\Orders\ShippingQuotes;
 use App\Models\OnlineOrder;
+use App\Support\Wilayah;
 use Illuminate\Foundation\Http\FormRequest;
 
 class CheckoutRequest extends FormRequest
@@ -52,6 +53,8 @@ class CheckoutRequest extends FormRequest
             // ORD-16: the destination the customer searched (Biteship area); kept to show it again and for the order's kecamatan.
             'delivery_area_id' => $priced ? ['exclude_if:delivery,pickup', 'nullable', 'string', 'regex:/^[A-Za-z0-9]{1,64}$/'] : ['exclude'],
             'delivery_area_label' => $priced ? ['exclude_if:delivery,pickup', 'nullable', 'string', 'max:160'] : ['exclude'],
+            // ORD-30: the kelurahan picked from our own list; the server only trusts it with the area it resolved to.
+            'delivery_area_kode' => $priced ? ['exclude_if:delivery,pickup', 'nullable', 'string', 'regex:'.Wilayah::KODE_PATTERN] : ['exclude'],
             'checkout_key' => ['required', 'uuid'],
         ]);
     }
@@ -85,10 +88,21 @@ class CheckoutRequest extends FormRequest
             $value = $this->input($field);
             if (is_string($value)) {
                 $value = trim(preg_replace('/\s+/u', ' ', $value) ?? '');
-                $values[$field] = $field === 'customer_phone' ? preg_replace('/[\s().-]/', '', $value) : $value;
+                $values[$field] = $field === 'customer_phone' ? self::phone($value) : $value;
             }
         }
         $this->merge($values);
+    }
+
+    /**
+     * ORD-30: the field shows "+62" in front, so a number typed without it (812…) is +62812…; 08…, 62… and +62… stay
+     * as typed. Spaces, dots, dashes and brackets are dropped; the regex rule and PhoneNumber do the rest as before.
+     */
+    public static function phone(string $value): string
+    {
+        $digits = preg_replace('/[\s().-]/', '', $value) ?? '';
+
+        return preg_match('/^8[0-9]{7,13}$/', $digits) ? '+62'.$digits : $digits;
     }
 
     public function attributes(): array

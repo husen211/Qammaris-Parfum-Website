@@ -386,7 +386,7 @@ class DeliveryPinGuardTest extends TestCase
         $read('https://maps.app.goo.gl/Unknown999')->assertOk();
     }
 
-    public function test_the_pin_map_has_a_paste_field_instead_of_the_place_search(): void
+    public function test_staff_paste_in_their_card_and_customers_search_in_the_dialog(): void
     {
         // Admin: the card has its own field and map; a pasted Sharelok is read by the signed-in endpoint.
         $this->actingAs($this->staff);
@@ -396,27 +396,28 @@ class DeliveryPinGuardTest extends TestCase
             ->assertSee('data-map-reading hidden aria-hidden="true"', false)->assertSee('Mencari titik dari link…')
             ->assertSee('Link Sharelok masih dibaca. Tunggu sampai titiknya terbaca, lalu simpan lagi.');
 
-        // Order link: the dialog, read through the public endpoint.
+        // ORD-30 (Owner 2026-12-07): the customer's dialog has no paste field; it searches places on the Google map
+        // (hidden until the Google map is up) and keeps locate, the info line, the distance line and "Pakai titik ini".
         auth()->logout();
         $order = $this->paidV2Order('local_delivery');
-        $this->get(route('orders.customer.show', $order->customer_token_encrypted))->assertOk()->assertSee('data-order-pin', false)->assertSee('data-pin-paste-input', false)
-            ->assertSee('placeholder="Tempel link Maps atau koordinat"', false)->assertSee('id="pin-paste-status"', false)
-            ->assertSee('"pinReadUrl":'.json_encode(route('delivery-pin.read')), false)->assertDontSee('place-search', false)->assertDontSee('photon.komoot.io', false)
-            ->assertSee('data-map-reading hidden aria-hidden="true"', false)->assertSee('Mencari titik dari link…');
+        $this->get(route('orders.customer.show', $order->customer_token_encrypted))->assertOk()->assertSee('data-order-pin', false)
+            ->assertDontSee('data-pin-paste-input', false)->assertDontSee('Tempel link Maps atau koordinat')->assertDontSee('pinReadUrl', false)
+            ->assertDontSee('data-map-reading', false)->assertDontSee('photon.komoot.io', false)
+            ->assertSee('data-map-search hidden', false)->assertSee('placeholder="Cari alamat atau nama tempat"', false)
+            ->assertSee('role="combobox"', false)->assertSee('aria-controls="map-search-list"', false)
+            ->assertSee('Pastikan titik sama dengan alamat pengirimanmu.')->assertSee('data-map-distance', false)
+            ->assertSee('data-locate-me', false)->assertSee('Pakai titik ini');
     }
 
-    /** Owner 2026-12-06: no kecamatan row in the dialog; "Cari" beside the paste field reads it as Enter does. */
-    public function test_the_pin_map_has_cari_beside_the_paste_field_and_no_kecamatan_row(): void
+    /** Owner 2026-12-06: no kecamatan row in the dialog; ORD-30: no paste field or "Cari" button for customers either. */
+    public function test_the_customer_pin_map_has_no_kecamatan_row_and_no_paste_button(): void
     {
         $page = $this->get(route('orders.customer.show', $this->paidV2Order('local_delivery')->customer_token_encrypted))->assertOk();
 
-        $page->assertSee('data-map-dialog', false)->assertSee('Tempel link Google Maps, atau geser peta sampai pin tepat di titik antar.')
+        $page->assertSee('data-map-dialog', false)->assertSee('Geser peta sampai pin tepat di titik antar.')
             ->assertDontSee('data-kecamatan-list', false)->assertDontSee('Lompat ke kecamatan')->assertDontSee('pilih kecamatan')
             // The kecamatan centres stay in the page's config: "sekitar Palu Selatan" is read from them.
-            ->assertSee('"kecamatan":', false)->assertSee('data-use-pin', false);
-        // A real button that cannot send the surrounding form, labelled "Cari", described by the status line.
-        $this->assertMatchesRegularExpression('/<button type="button" data-pin-paste-search aria-describedby="pin-paste-status"[^>]*>Cari</', $page->getContent());
-        $this->assertMatchesRegularExpression('/<label for="pin-paste" class="sr-only">[^<]+<\/label>/', $page->getContent());
+            ->assertSee('"kecamatan":', false)->assertSee('data-use-pin', false)->assertDontSee('data-pin-paste-search', false);
     }
 
     /** Owner 2026-12-06: the admin's card is the field with "Cari" and the map under it; no second field, button or dialog. */

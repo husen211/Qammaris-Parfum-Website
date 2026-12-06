@@ -496,10 +496,11 @@ class BiteshipCourierBookingTest extends TestCase
     public function test_a_whatsapp_order_link_asks_the_address_first_and_offers_couriers_with_their_price(): void
     {
         // ORD-26 (Owner 2026-11-16): a WhatsApp order made by staff, filled by the customer on the link like the checkout.
+        // ORD-30: the same address block as the checkout (kelurahan search, written address, optional pin).
         $order = $this->v2Order(null);
         $token = $order->customer_token_encrypted;
         $this->get(route('orders.customer.show', $token))->assertOk()
-            ->assertSeeInOrder(['Alamat pengiriman', 'Kecamatan atau kota tujuan', 'Titik antar', 'Alamat lengkap', 'Pilih pengiriman', 'Ambil di toko', 'Paperbag'])
+            ->assertSeeInOrder(['Alamat pengiriman', 'Kelurahan, Kecamatan, Kota, Provinsi, Kode Pos', 'Detail alamat', 'Pin alamat', 'Pilih pengiriman', 'Ambil di toko', 'Paperbag'])
             ->assertDontSee('Cara menerima pesanan')->assertDontSee('Metode pembayaran ongkir')
             ->assertSee(json_encode(route('orders.customer.shipping', $token)), false);
 

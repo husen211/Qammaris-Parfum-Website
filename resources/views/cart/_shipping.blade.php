@@ -15,8 +15,6 @@
         'areaUrl' => route('cart.checkout.areas'),
         'origin' => [config('orders.shipping_quotes.origin.latitude'), config('orders.shipping_quotes.origin.longitude')],
         'kecamatan' => config('orders.shipping_quotes.kecamatan'),
-        // Card #209: the pin map reads a pasted Sharelok short link here.
-        'pinReadUrl' => route('delivery-pin.read'),
         'serviceArea' => config('orders.shipping_quotes.service_area'),
         'logos' => \App\Support\PartnerLogos::urls(),
         'pinUrl' => route('cart.checkout.pin'),
@@ -31,34 +29,61 @@
     $pickup = $delivery === 'pickup';
     $areaLabel = old('delivery_area_label', $selectedKind === 'jnt' ? ($shippingSelected['area_label'] ?? '') : '');
     $sectionTitle = 'font-mayluxa text-xl text-brand-black';
-    $nearStore = $selectedKind === 'instant' || (bool) preg_match('/\b(palu|sigi|donggala)\b/i', (string) $areaLabel);
+    // On the checkout these are the page's own sections (h2); on the order link they sit under its own h2.
+    $heading = ($contactFields ?? false) ? 'h2' : 'h3';
+    // ORD-30: around the store = Palu, Sigi or Donggala in Sulawesi Tengah (both the kelurahan and Biteship labels name the province).
+    $nearStore = $selectedKind === 'instant' || ((bool) preg_match('/\b(palu|sigi|donggala)\b/i', (string) $areaLabel) && (bool) preg_match('/sulawesi tengah/i', (string) $areaLabel));
     $store = config('store.profile');
 @endphp
 <div data-shipping-quotes data-config='@json($config)' class="space-y-6">
     <input type="hidden" name="delivery" value="{{ $delivery }}" data-delivery-value>
     @error('delivery') <p id="delivery-error" class="text-sm text-red-700">{{ $message }}</p> @enderror
-    {{-- Address first: the destination decides which couriers can go there and what they cost. --}}
-    <section class="{{ $panelClass }}" aria-labelledby="address-title" data-address-section @if ($pickup) hidden @endif>
-        <h3 id="address-title" class="{{ $sectionTitle }}">Alamat pengiriman</h3>
+    {{-- ORD-30 (Owner 2026-12-07, after kliketc.com): one "Alamat pengiriman" block. On the checkout it starts with name
+         and phone; then the kelurahan search, the written address and the optional map pin. Ambil di toko never hides
+         it: the address only becomes optional. --}}
+    <section class="{{ $panelClass }}" aria-labelledby="address-title" data-address-section>
+        <{{ $heading }} id="address-title" class="{{ $sectionTitle }}">Alamat pengiriman</{{ $heading }}>
+        <p data-pickup-note @unless ($pickup) hidden @endunless class="bg-[#FAF8F3] px-3 py-2 text-sm leading-6 text-brand-black">Ambil di toko dipilih, jadi alamat boleh dikosongkan.</p>
+        @if ($contactFields ?? false)
+            @include('cart._recipient_fields')
+        @endif
         <div>
             {{-- ORD-17: our own search screen (full screen on phones), so typing and the keyboard's Search key behave the same everywhere. --}}
-            <p id="delivery-area-title" class="block text-sm font-medium text-brand-black">Kecamatan atau kota tujuan <span aria-hidden="true">*</span></p>
-            <button type="button" id="delivery-area" data-area-open aria-haspopup="dialog" aria-labelledby="delivery-area-title delivery-area" class="mt-2 flex min-h-12 w-full items-center justify-between gap-3 border border-gray-300 bg-white px-3 py-2.5 text-left text-base text-brand-black [touch-action:manipulation] active:bg-gray-50 focus-visible:border-brand-black focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand-black">
-                <span data-area-text class="min-w-0 {{ $areaLabel ? '' : 'text-gray-500' }}">{{ $areaLabel ?: 'Cari kecamatan atau kota' }}</span>
-                <svg aria-hidden="true" class="h-5 w-5 shrink-0 text-gray-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            </button>
-            <p class="mt-2 text-xs leading-5 text-gray-500">Ketik kecamatan, kota, atau kode pos tujuan. Pilihan kurir dan ongkir mengikuti tujuan ini.</p>
+            <p id="delivery-area-title" class="block text-sm font-medium text-brand-black">Kelurahan, Kecamatan, Kota, Provinsi, Kode Pos <span aria-hidden="true" data-delivery-mark @if ($pickup) hidden @endif>*</span></p>
+            <div class="relative mt-2">
+                <button type="button" id="delivery-area" data-area-open aria-haspopup="dialog" aria-labelledby="delivery-area-title delivery-area" @error('delivery_area_id') aria-invalid="true" @enderror class="flex min-h-12 w-full items-center gap-3 border border-gray-300 bg-white py-2.5 pl-3 pr-12 text-left text-base text-brand-black [touch-action:manipulation] active:bg-gray-50 focus-visible:border-brand-black focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand-black aria-[invalid=true]:border-red-700">
+                    <svg aria-hidden="true" class="h-5 w-5 shrink-0 text-gray-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                    <span data-area-text class="min-w-0 {{ $areaLabel ? '' : 'text-gray-500' }}">{{ $areaLabel ?: 'Ketik untuk cari daerah pengiriman' }}</span>
+                </button>
+                <button type="button" data-area-clear @unless ($areaLabel) hidden @endunless aria-label="Hapus daerah pengiriman" class="absolute right-0 top-0 flex h-12 w-12 items-center justify-center text-gray-500 [touch-action:manipulation] active:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-black">
+                    <svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                </button>
+            </div>
             <input type="hidden" name="delivery_area_id" value="{{ old('delivery_area_id') }}" data-area-id>
             <input type="hidden" name="delivery_area_label" value="{{ $areaLabel }}" data-area-label>
+            <input type="hidden" name="delivery_area_kode" value="{{ old('delivery_area_kode') }}" data-area-kode>
         </div>
-        {{-- ORD-26: the map pin only for a destination around Palu (instant couriers); it may still correct the kecamatan. --}}
-        <div data-instant-pin class="space-y-2" @unless ($nearStore) hidden @endunless>
-            <p class="text-sm font-medium text-brand-black">Titik antar</p>
-            <p class="text-xs leading-5 text-gray-500">Tujuan di Palu dan sekitarnya bisa diantar kurir instan (GoSend, GrabExpress). Pasang titik supaya ongkirnya muncul.</p>
-            <button type="button" data-open-location @if ($selectedKind === 'instant') hidden @endif class="flex min-h-12 w-full items-center justify-center gap-2 border border-brand-black bg-white px-4 text-base font-medium text-brand-black [touch-action:manipulation] active:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black">
-                <svg aria-hidden="true" class="h-5 w-5 text-[#8A6A2E]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
-                Tentukan titik di peta
+        <div>
+            <label for="customer_address" class="block text-sm font-medium text-brand-black">Detail alamat <span aria-hidden="true" data-delivery-mark @if ($pickup) hidden @endif>*</span></label>
+            <textarea id="customer_address" name="customer_address" rows="3" @unless ($pickup) required @endunless minlength="10" maxlength="500" autocomplete="street-address" placeholder="Isi dengan nama jalan, nomor rumah, nomor gedung, lantai atau nomor unit" aria-describedby="address-help{{ $errors->has('customer_address') ? ' customer_address-error' : '' }}" aria-invalid="{{ $errors->has('customer_address') ? 'true' : 'false' }}" class="mt-2 w-full resize-y border border-gray-300 bg-white px-3 py-3 text-base leading-6 placeholder:text-gray-400 focus:border-brand-black focus:outline-none focus:ring-1 focus:ring-brand-black aria-[invalid=true]:border-red-700">{{ old('customer_address', $savedAddress ?? null) }}</textarea>
+            <p id="address-help" class="mt-2 text-xs leading-5 text-gray-500">Tambahkan patokan, misalnya warna pagar atau dekat masjid, supaya kurir mudah menemukan alamat.</p>
+            @error('customer_address') <p id="customer_address-error" class="mt-2 text-sm text-red-700">{{ $message }}</p> @enderror
+            @error('address') <p class="mt-2 text-sm text-red-700">{{ $message }}</p> @enderror
+        </div>
+        {{-- ORD-26/ORD-30: the optional map pin, for instant couriers around the store only. Before a destination is
+             chosen the card shows with its button unavailable; a destination far from the store hides it. --}}
+        <div data-instant-pin class="space-y-3 border border-gray-200 p-4" @if ($areaLabel && ! $nearStore) hidden @endif>
+            <div class="flex items-start gap-3">
+                <svg aria-hidden="true" class="mt-0.5 h-6 w-6 shrink-0 text-[#8A6A2E]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+                <div class="min-w-0 flex-1">
+                    <p class="text-sm font-medium text-brand-black">Pin alamat <span class="font-normal text-gray-500">(opsional)</span></p>
+                    <p class="mt-0.5 text-sm leading-5 text-gray-600">Tandai titik alamat untuk menggunakan kurir instan</p>
+                </div>
+            </div>
+            <button type="button" data-open-location @if ($selectedKind === 'instant') hidden @endif @unless ($areaLabel) disabled @endunless aria-describedby="pin-locked" class="flex min-h-12 w-full items-center justify-center gap-2 border border-brand-black bg-white px-4 text-base font-medium text-brand-black [touch-action:manipulation] active:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black disabled:cursor-not-allowed disabled:border-gray-300 disabled:text-gray-500 disabled:active:bg-white">
+                Tandai lokasi
             </button>
+            <p id="pin-locked" data-pin-locked @if ($areaLabel) hidden @endif class="text-xs leading-5 text-gray-500">Pilih daerah pengiriman di atas dulu.</p>
             <div data-pin-summary @if ($selectedKind !== 'instant') hidden @endif class="flex flex-wrap items-center justify-between gap-2 bg-[#FAF8F3] px-3 py-2 text-sm text-brand-black">
                 <span class="flex items-center gap-2"><svg aria-hidden="true" class="h-4 w-4 shrink-0 text-[#8A6A2E]" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a8 8 0 0 0-8 8c0 6 8 12 8 12s8-6 8-12a8 8 0 0 0-8-8Zm0 11a3 3 0 1 1 0-6 3 3 0 0 1 0 6Z"/></svg><span data-pin-text>{{ isset($shippingSelected['distance_km']) ? 'Titik antar dipilih · ±'.number_format($shippingSelected['distance_km'], 1, ',', '.').' km dari toko' : 'Titik antar dipilih' }}</span></span>
                 <button type="button" data-change-pin class="min-h-11 px-2 font-medium underline underline-offset-4">Ubah titik</button>
@@ -69,33 +94,22 @@
                     <svg aria-hidden="true" width="28" height="36" viewBox="0 0 34 44"><path d="M17 43C17 43 33 27.5 33 16.5A16 16 0 0 0 1 16.5C1 27.5 17 43 17 43Z" fill="#C5A059" stroke="#1a1a1a" stroke-width="2"/><circle cx="17" cy="16.5" r="6" fill="#fff" stroke="#1a1a1a" stroke-width="2"/></svg>
                 </div>
             </div>
-            {{-- ORD-19: the pin lies where two kecamatan meet, or its kecamatan could not be read. --}}
-            <div data-pin-areas hidden role="status" class="space-y-2 border border-gray-200 bg-[#FAF8F3] px-3 py-2 text-sm leading-6 text-brand-black">
-                <p data-pin-areas-text></p>
-                <div data-pin-areas-buttons class="flex flex-wrap gap-2"></div>
-            </div>
+            {{-- ORD-17: OpenStreetMap and the nearest kecamatan centre both put the pin in another kecamatan. --}}
             <div data-pin-mismatch hidden role="status" class="space-y-2 border border-amber-200 bg-amber-50 px-3 py-2 text-sm leading-6 text-amber-900">
                 <p data-pin-mismatch-text></p>
                 <button type="button" data-pin-mismatch-fix class="min-h-11 font-semibold underline underline-offset-4"></button>
             </div>
         </div>
-        <div>
-            <label for="customer_address" class="block text-sm font-medium text-brand-black">Alamat lengkap <span aria-hidden="true">*</span></label>
-            <textarea id="customer_address" name="customer_address" rows="3" @unless ($pickup) required @endunless minlength="10" maxlength="500" autocomplete="street-address" aria-describedby="address-help{{ $errors->has('customer_address') ? ' customer_address-error' : '' }}" aria-invalid="{{ $errors->has('customer_address') ? 'true' : 'false' }}" class="mt-2 w-full resize-y border border-gray-300 bg-white px-3 py-3 text-base leading-6 focus:border-brand-black focus:outline-none focus:ring-1 focus:ring-brand-black">{{ old('customer_address', $savedAddress ?? null) }}</textarea>
-            <p id="address-help" class="mt-2 text-xs leading-5 text-gray-500">Nama jalan, nomor rumah, dan patokan supaya kurir mudah menemukan alamat.</p>
-            @error('customer_address') <p id="customer_address-error" class="mt-2 text-sm text-red-700">{{ $message }}</p> @enderror
-            @error('address') <p class="mt-2 text-sm text-red-700">{{ $message }}</p> @enderror
-        </div>
     </section>
 
     {{-- Then every way to receive with its price: Instan, Reguler, Ambil sendiri. --}}
     <section class="{{ $panelClass }}" aria-labelledby="shipping-title" data-shipping-choices>
-        <h3 id="shipping-title" class="{{ $sectionTitle }}">Pilih pengiriman</h3>
-        <p data-shipping-hint class="text-sm leading-6 text-gray-600" @if ($selectedKind) hidden @endif>Isi kecamatan atau kota tujuan di atas, lalu pilihan kurir dan ongkirnya muncul di sini.</p>
+        <{{ $heading }} id="shipping-title" class="{{ $sectionTitle }}">Pilih pengiriman</{{ $heading }}>
+        <p data-shipping-hint class="text-sm leading-6 text-gray-600" @if ($selectedKind || $pickup) hidden @endif>Isi daerah pengiriman di atas, lalu pilihan kurir dan ongkirnya muncul di sini. Ambil di toko selalu bisa dipilih.</p>
         {{-- ORD-15: the couriers the store sends with, before any price is shown. --}}
         <p class="flex flex-wrap items-center gap-3"><x-partner-logo name="gosend" class="h-4" /><x-partner-logo name="grab" class="h-4" /><x-partner-logo name="jnt" class="h-4" /></p>
         <div data-shipping-group="instant" @if ($selectedKind !== 'instant') hidden @endif class="space-y-2">
-            <p class="text-sm font-semibold text-brand-black">Instan <span class="font-normal text-gray-600">· tiba di hari yang sama</span></p>
+            <p class="text-sm font-semibold text-brand-black">Instan <span class="font-normal text-gray-600">· GoSend, GrabExpress</span></p>
             <div data-shipping-options role="radiogroup" aria-label="Kurir instan" class="space-y-2">
                 @if ($selectedKind === 'instant')@include('cart._shipping_option', ['option' => $shippingSelected, 'checked' => true])@endif
             </div>
@@ -132,7 +146,7 @@
     <template data-option-template>@include('cart._shipping_option', ['option' => null, 'checked' => false])</template>
 </div>
 
-{{-- ORD-17/18: kecamatan/kota search, full screen on phones (Owner preferred it over a card), a centred panel on
+{{-- ORD-17/18/30: destination search (kelurahan, kecamatan, kota, kode pos), full screen on phones (Owner preferred it over a card), a centred panel on
      wider screens. On phones its height follows the space above the keyboard (visualViewport), so the results
      scroll inside it and the page behind never jumps. --}}
 <dialog data-area-dialog aria-labelledby="area-dialog-title" class="m-0 h-[var(--area-h,100dvh)] max-h-none w-full max-w-none bg-white p-0 text-brand-black sm:m-auto sm:h-[36rem] sm:max-h-[calc(100dvh-2rem)] sm:max-w-lg sm:shadow-2xl">
@@ -141,19 +155,19 @@
             <button type="button" data-dialog-close aria-label="Kembali" class="flex h-11 w-11 shrink-0 items-center justify-center text-brand-black active:bg-gray-100">
                 <svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
             </button>
-            <h2 id="area-dialog-title" class="font-mayluxa text-xl">Kecamatan atau kota</h2>
+            <h2 id="area-dialog-title" class="font-mayluxa text-xl">Daerah pengiriman</h2>
         </div>
         <div class="px-4 pt-3">
             <div class="relative">
-                <label for="area-search" class="sr-only">Cari kecamatan, kota, atau kode pos</label>
+                <label for="area-search" class="sr-only">Cari kelurahan, kecamatan, kota, atau kode pos</label>
                 <svg aria-hidden="true" class="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
                 <input id="area-search" type="search" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="area-results" autocomplete="off" autocapitalize="words" enterkeyhint="search"
-                    placeholder="Contoh: Palu Barat, Menteng, 94111" class="min-h-12 w-full border border-gray-300 bg-white pl-10 pr-3 text-base text-brand-black focus:border-brand-black focus:outline-none focus:ring-1 focus:ring-brand-black">
+                    placeholder="Contoh: Lere, Palu Barat, 94221" class="min-h-12 w-full border border-gray-300 bg-white pl-10 pr-3 text-base text-brand-black focus:border-brand-black focus:outline-none focus:ring-1 focus:ring-brand-black">
             </div>
             <p data-area-state role="status" aria-live="polite" class="mt-2 min-h-5 text-sm leading-5 text-gray-600"></p>
         </div>
         <ul id="area-results" role="listbox" aria-label="Hasil pencarian" class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 [-webkit-overflow-scrolling:touch]"></ul>
-        <p data-area-more hidden class="border-t border-gray-100 px-4 py-2 text-xs leading-5 text-gray-500">Belum ketemu? Ketik lebih lengkap, misalnya nama kecamatan lalu kota (contoh: "Menteng Jakarta").</p>
+        <p data-area-more hidden class="border-t border-gray-100 px-4 py-2 text-xs leading-5 text-gray-500">Belum ketemu? Ketik lebih lengkap, misalnya kelurahan lalu kota (contoh: "Lere Palu").</p>
     </div>
 </dialog>
 

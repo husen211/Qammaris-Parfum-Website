@@ -3,8 +3,11 @@
 // what is saved with the form. No dialog and no "Pakai titik ini" here; the customer's pages keep theirs (order-pin.js).
 // Card #213: "Cari" and Enter read what staff typed; on a field the map wrote they bring the map back to the point
 // staff gave (logic.js pinCard remembers it).
-import { pinCard } from './checkout-shipping/logic.js';
+// ORD-30 (Owner 2026-12-07): with the Google map, words that are no link or coordinates are looked up as a place:
+// "Cari"/Enter shows Google suggestions under the field and picking one moves the map like a paste.
+import { pinCard, placeTexts } from './checkout-shipping/logic.js';
 import { createPinMap } from './checkout-shipping/pin-map.js';
+import { suggestionList } from './checkout-shipping/suggestion-list.js';
 
 document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) => {
     const input = field.dataset.pinUrl ? document.getElementById(field.dataset.pinUrl) : null;
@@ -50,8 +53,54 @@ document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) =>
     };
     // The map shows while Dalam Kota is chosen; without it the empty card does not speak of moving a map.
     const mapShown = () => Boolean(box) && local();
-    const card = pinCard({ input }, config, { ...texts, get empty() { return mapShown() ? texts.empty : texts.emptyPlain; } }, { show, readLink, needed, byCustomer });
+    // The map under the field, once it is made (below).
+    let map = null;
+    const placesList = field.querySelector('[data-pin-places]');
+    const card = pinCard({ input }, config, { ...texts, get empty() { return mapShown() ? texts.empty : texts.emptyPlain; } }, { show, readLink, needed, byCustomer, places: Boolean(placesList) });
     card.adopt(field.dataset.pinState);
+
+    // ORD-30: Google place suggestions for typed words; nothing is asked until "Cari" or Enter.
+    const list = placesList ? suggestionList({ input, list: placesList, idPrefix: `${input.id}-place` }) : null;
+    let places = null;
+    let asked = 0;
+    const lookUp = async () => {
+        const query = input.value.trim();
+        const run = ++asked;
+        list.show([], placeTexts.loading);
+        try {
+            places ??= await (await import('./checkout-shipping/places.js')).createPlaces(config.googleKey);
+            const rows = await places.suggest(query, map?.center() ?? config.origin);
+            if (run !== asked || input.value.trim() !== query) return;
+            list.show(rows.map((row) => ({ ...row, pick: () => pickPlace(row) })), rows.length ? '' : placeTexts.none);
+        } catch {
+            if (run === asked) list.show([], placeTexts.failed);
+        }
+    };
+    const pickPlace = async (row) => {
+        const run = ++asked;
+        list.close();
+        status.textContent = placeTexts.moving;
+        try {
+            const point = await places.locate(row);
+            if (run !== asked) return;
+            if (!point) throw new Error('no-location');
+            card.choose(point);
+        } catch {
+            if (run === asked) status.textContent = placeTexts.lost;
+        }
+    };
+    if (list) {
+        input.addEventListener('keydown', (event) => {
+            if (!list.key(event)) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        });
+        input.addEventListener('input', () => {
+            asked += 1;
+            list.close();
+        });
+        input.addEventListener('blur', () => list.close());
+    }
 
     const markNeeded = () => {
         if (mark) mark.textContent = needed() ? texts.required : byCustomer() ? texts.optionalCustomer : texts.optional;
@@ -62,7 +111,13 @@ document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) =>
     };
     const find = () => {
         // An empty field takes the focus with the line that says what to paste; otherwise it stays on "Cari".
-        if (card.search() === 'empty') input.focus();
+        const result = card.search();
+        if (result === 'empty') input.focus();
+        // ORD-30: words to look up: the suggestions open under the field, which takes the focus for the arrow keys.
+        if (result === 'places' && list) {
+            input.focus();
+            lookUp();
+        }
     };
     input.addEventListener('input', () => card.refresh());
     if (search) {
@@ -88,7 +143,6 @@ document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) =>
     // right again whenever its box changes size, so a hidden step never leaves a grey or shifted map.
     if (!box) return;
     const element = box.querySelector('[data-map]');
-    let map = null;
     let making = false;
     const sized = async () => {
         if (element.clientWidth === 0 || element.clientHeight === 0) return;

@@ -196,6 +196,11 @@ class CreateOnlineOrder
                 if ($shipping = $details['shipping'] ?? null) {
                     $order->applyShippingQuote($shipping, $details['area_label'] ?? null);
                 }
+                // ORD-30: a kelurahan picked from the list is more precise than the Biteship area's kecamatan and postcode.
+                if (($details['subdistrict'] ?? null) !== null && ($details['district'] ?? null) !== null) {
+                    $order->district = $details['district'];
+                    $order->postcode = $details['postcode'] ?? $order->postcode;
+                }
                 $order->save();
                 $order->code = 'QAM-'.str_pad((string) $order->id, 4, '0', STR_PAD_LEFT);
                 $order->save();

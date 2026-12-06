@@ -3,8 +3,10 @@
 namespace App\Http\Requests\Orders;
 
 use App\Actions\Orders\ShippingQuotes;
+use App\Actions\Orders\WilayahAreas;
 use App\Models\OnlineOrder;
 use App\Support\DeliveryPin;
+use App\Support\Wilayah;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -33,6 +35,7 @@ class CustomerOrderDetailsRequest extends FormRequest
             return array_merge($rules, [
                 'shipping_option' => ['required', 'string', 'regex:/^(manual|pickup|[A-Za-z0-9]{20})$/'],
                 'delivery_area_id' => ['nullable', 'string', 'max:64'],
+                'delivery_area_kode' => ['nullable', 'string', 'regex:'.Wilayah::KODE_PATTERN],
                 'address' => ['nullable', 'string', 'max:500', 'required_unless:fulfillment,pickup', 'min:10'],
             ]);
         }
@@ -79,7 +82,7 @@ class CustomerOrderDetailsRequest extends FormRequest
     /**
      * ORD-26: what the customer chose on the order link, or null when the link does not offer priced options.
      *
-     * @return array{option: string, quote: ?array, area_label: ?string}|null
+     * @return array{option: string, quote: ?array, area_label: ?string, place: ?array}|null
      */
     public function shipping(): ?array
     {
@@ -91,6 +94,8 @@ class CustomerOrderDetailsRequest extends FormRequest
             'option' => (string) $this->input('shipping_option'),
             'quote' => $this->quote,
             'area_label' => ShippingQuotes::areaLabel((string) $this->input('delivery_area_id')),
+            // ORD-30: the kelurahan picked from the list, when this site resolved it to that very area.
+            'place' => WilayahAreas::destination($this->input('delivery_area_kode'), $this->input('delivery_area_id')),
         ];
     }
 

@@ -1,0 +1,35 @@
+# ADR-064 — Kelurahan reference table for the checkout destination, Google place search in the pin map
+
+Status: accepted (ORD-30, Owner 2026-12-07, card #215, relayed by the Website orchestrator). Not released.
+
+## Context
+
+The Owner wants the checkout address block to work like kliketc.com: one field that finds "Kelurahan, Kecamatan, Kota, Provinsi, Kode Pos", then the written address, then an optional pin for instant couriers. Until now the destination search asked Biteship's `/v1/maps/areas`, which only knows kecamatan + city + postcode; a customer could not type their kelurahan. Biteship still needs its own area id to price J&T.
+
+On the pin map, ORD-28 (card #209) removed the OpenStreetMap/Photon place search because it found almost nothing in Palu, and gave customers a paste field instead. Customers rarely have a Sharelok of their own address at hand, and the Google map has been live since 2026-12-07 (ORD-24), with Places API (New) already enabled on the same key.
+
+## Decision
+
+### Kelurahan reference
+
+- New table `wilayah_kelurahan` (additive migration `2026_12_07_100000`): `kode` (Kepmendagri, `72.71.02.1009`, primary), `kelurahan`, `kecamatan`, `kota` ("Palu", "Kab. Sigi"), `provinsi`, `kodepos` (nullable), `search` (lower-case words). 83,762 desa/kelurahan, all with a kode pos.
+- Source data, verified licence: [cahyadsn/wilayah](https://github.com/cahyadsn/wilayah) `db/wilayah.sql` (MIT, © 2017–2025 Cahya DSN; names and codes from Kepmendagri) and [cahyadsn/wilayah_kodepos](https://github.com/cahyadsn/wilayah_kodepos) `db/wilayah_kodepos.sql` (MIT, © 2024 Cahya DSN). MIT allows commercial use with the notice kept; the notice and both copyright lines are in `database/data/wilayah_kelurahan.NOTICE.md`. Government names and codes are not protected works (UU 28/2014 Pasal 42).
+- The data is committed as `database/data/wilayah_kelurahan.tsv.gz` (730 KB), built by `tools/wilayah/build-wilayah-data.php` from those two files (downloaded 2026-12-07). No package is added.
+- **How it reaches production:** the migration itself loads the file (`Wilayah::import()`, upsert by `kode`, transaction, batches of 500), so the existing deploy step `php artisan migrate --force` in `tools/hostinger/deploy-production-release.sh` fills it. `php artisan qammaris:wilayah-import` re-runs the same idempotent import (for example after a data refresh). Tests skip the automatic import and load a small fixture.
+- `GET /checkout/wilayah?q=` (same route, same `shipping-area` throttle) answers up to 20 kelurahan rows: every typed word must match; a name typed in full, then a name typed from its start; within those Kota Palu / Kab. Sigi / Kab. Donggala first, then Sulawesi Tengah, then the rest. When the table finds nothing, Biteship's rows are returned as before.
+- `GET /checkout/wilayah?kode=` resolves a picked kelurahan to Biteship's area: search Biteship for "kecamatan + city", keep areas whose kecamatan and city match, prefer the one with the kelurahan's postcode, else the first of the same kecamatan and city. The pair kode → area id is cached for 30 days (`wilayah-area-v1:{kode}`), like the Biteship area cache. No match: Biteship's rows for that query are offered and nothing is remembered.
+- Orders keep posting `delivery_area_id` / `delivery_area_label` (label now includes the kelurahan) plus `delivery_area_kode`. The order takes kelurahan, kecamatan and postcode from the table **only** when the cached pair says this kode resolved to the posted area id; a forged pair falls back to Biteship's area alone.
+
+### Google place search in the pin map
+
+- Customer dialogs (checkout, order link): the paste field is removed; a combobox "Cari alamat atau nama tempat" sits above the map, only when the Google map is in use. Focus lists "Gunakan lokasi saya sekarang" first (the existing locate flow). From 3 characters, 300 ms after typing stops, `AutocompleteSuggestion.fetchAutocompleteSuggestions` with an `AutocompleteSessionToken`, `includedRegionCodes: ['id']`, `language`/`region` `id`, and `locationBias` a 30 km circle around the map's centre. Picking a row calls `place.fetchFields({ fields: ['location'] })`, centres the map at zoom 17 and starts a new session token. The customer still presses "Pakai titik ini".
+- Staff card "Titik antar": paste stays (Sharelok, link, coordinates). Other text with "Cari" or Enter shows the same Google suggestions under the field; picking one moves the map and writes the point into the field like pasted coordinates.
+- Google SKUs used: Maps JavaScript API Dynamic Maps (already, ORD-24), **Places API (New) Autocomplete Requests** (session) and **Place Details Essentials** (location field only) closing each session. No Geocoding API, no other Places fields.
+- Without a browser key (OpenStreetMap fallback) there is no search box; locate and drag remain.
+
+## Consequences
+
+- The table is reference data: about 84k rows, read-only, searched with `LIKE` on one lower-case column (SQLite locally, MySQL in production; around 20 ms per query locally). A future refresh is a new data file plus `qammaris:wilayah-import`; rows are never deleted by the import.
+- J&T pricing still depends on Biteship's area; a kelurahan whose kecamatan Biteship names differently falls back to Biteship's own rows.
+- The public `POST /titik-antar/baca` (Sharelok reader for customers, ORD-28) is no longer used by any page; it is left in place and recorded as a follow-up.
+- Rollback: revert the release; the table can stay (unused) or be dropped by `migrate:rollback` of this one migration.

@@ -52,22 +52,26 @@ class CheckoutShippingQuoteTest extends TestCase
         Http::fake([self::RATES => Http::response($this->pricing([['gojek', 'instant', 20500, '1 - 2', 'hours'], ['grab', 'instant', 18000, '1 - 3', 'hours']]))]);
         $this->review([$this->variant('Oud Sintetis', 425000)->id => 1, $this->variant('Musk Sintetis', 189000)->id => 2]);
 
-        $this->get(route('cart.checkout.show'))->assertOk()->assertSee('data-shipping-quotes', false)->assertSee('Antar ke lokasimu sekarang?')
+        $page = $this->get(route('cart.checkout.show'))->assertOk()->assertSee('data-shipping-quotes', false)->assertSee('Antar ke lokasimu sekarang?')
             ->assertSee('Kurir instan')->assertSee('Pilih titik sendiri di peta')
             // ORD-15: courier logos beside the delivery names, and the logo map for the script's option cards.
             ->assertSee('data-partner-logo="gosend"', false)->assertSee('data-partner-logo="grab"', false)->assertSee('data-partner-logo="jnt"', false)
             ->assertSee('images\/partners\/gojek.svg', false)
-            // ORD-26 (Owner 2026-11-16): the address first (kecamatan or city, the pin around Palu, the full address),
-            // then every way to receive with its price; no "dikirim atau ambil" question before it.
-            ->assertSeeInOrder(['Alamat pengiriman', 'Kecamatan atau kota tujuan', 'Titik antar', 'Alamat lengkap', 'Pilih pengiriman', 'Instan', 'Reguler', 'Ambil sendiri', 'Ambil di toko', 'Jl. Sis Aljufri', 'Paperbag'])
-            ->assertDontSee('Dikirim ke alamat')->assertDontSee('name="receive"', false)
-            ->assertSee('name="shipping_option" value="pickup"', false)
-            // The pin is asked only once the destination is around Palu.
-            ->assertSee('data-instant-pin class="space-y-2"  hidden', false)
+            // ORD-26/ORD-30 (Owner 2026-12-07): the page starts at "Alamat pengiriman" (name, phone, kelurahan, the
+            // written address, the optional pin), then every way to receive with its price; no contact section first.
+            ->assertSeeInOrder(['Alamat pengiriman', 'Nama penerima', 'Nomor HP', '+62', 'Kelurahan, Kecamatan, Kota, Provinsi, Kode Pos', 'Ketik untuk cari daerah pengiriman',
+                'Detail alamat', 'Isi dengan nama jalan, nomor rumah, nomor gedung, lantai atau nomor unit', 'Pin alamat', 'Tandai titik alamat untuk menggunakan kurir instan', 'Tandai lokasi',
+                'Pilih pengiriman', 'Instan', 'Reguler', 'Ambil sendiri', 'Ambil di toko', 'Jl. Sis Aljufri', 'Paperbag', 'Total tagihan'])
+            ->assertDontSee('Data penerima')->assertDontSee('Dikirim ke alamat')->assertDontSee('name="receive"', false)->assertDontSee('tiba di hari yang sama')
+            ->assertSee('name="shipping_option" value="pickup"', false)->assertSee('name="delivery_area_kode"', false)
+            // The pin card shows before a destination is chosen, its button unavailable until then.
+            ->assertDontSee('data-instant-pin class="space-y-3 border border-gray-200 p-4"  hidden', false)
+            ->assertSee('Pilih daerah pengiriman di atas dulu.')
             ->assertSee('data-delivery-value', false)->assertDontSee('name="delivery" value="local_delivery"', false)
             // ORD-17: the area field opens our own search screen; the pin check has its own endpoint.
             ->assertSee('data-area-open', false)->assertSee('data-area-dialog', false)->assertSee('data-pin-preview', false)
             ->assertSee(json_encode(route('cart.checkout.pin')), false);
+        $this->assertMatchesRegularExpression('/data-open-location[^>]*\sdisabled\s+aria-describedby="pin-locked"/', $page->getContent());
         $response = $this->postJson(route('cart.checkout.shipping'), ['mode' => 'instant', 'latitude' => -0.916, 'longitude' => 119.886])->assertOk();
         $options = collect($response->json('options'))->keyBy('provider');
 

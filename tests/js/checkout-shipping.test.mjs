@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { areaParts, cheapest, deliveryFor, discountText, distanceKm, exactArea, instantArea, kecamatanCenter, locationStep, locationText, nearestKecamatan, pinMismatch, pinSummary, pinWarning, pointFromText, reasonText } from '../../resources/js/checkout-shipping/logic.js';
+import { areaKecamatan, areaListFull, areaParts, cheapest, deliveryFor, discountText, distanceKm, exactArea, instantArea, kecamatanCenter, distanceText, locationStep, locationText, nearestKecamatan, placeSearchState, placeTexts, pinMismatch, pinSummary, pinWarning, pointFromText, reasonText, suggestionRows } from '../../resources/js/checkout-shipping/logic.js';
 
 test('ORD-17: an area label reads in two lines', () => {
     assert.deepEqual(areaParts('Palu Timur, Palu, Sulawesi Tengah. 94111'), { title: 'Palu Timur', detail: 'Palu, Sulawesi Tengah · 94111' });
@@ -29,13 +29,17 @@ test('ORD-16: instant couriers are offered for Palu and its neighbours only', ()
     assert.equal(instantArea('Sigi Biromaru, Sigi, Sulawesi Tengah. 94364'), true);
     assert.equal(instantArea('Makassar, Makassar, Sulawesi Selatan. 90141'), false);
     assert.equal(instantArea(null), false);
+    // ORD-30: kelurahan rows count too, but only in Sulawesi Tengah (a "Palu" elsewhere is not near the store).
+    assert.equal(instantArea('Lere, Palu Barat, Palu, Sulawesi Tengah, 94221'), true);
+    assert.equal(instantArea('Bora, Sigi Biromaru, Kab. Sigi, Sulawesi Tengah, 94367'), true);
+    assert.equal(instantArea('Palu, Pemenang, Kab. Lombok Utara, Nusa Tenggara Barat, 83352'), false);
 });
 
 test('ORD-16: the order delivery type follows the chosen option', () => {
     assert.equal(deliveryFor('pickup', 'instant', 'Palu'), 'pickup');
     assert.equal(deliveryFor('delivery', 'instant', 'Palu'), 'local_delivery');
     assert.equal(deliveryFor('delivery', 'jnt', 'Palu Barat, Palu'), 'intercity');
-    assert.equal(deliveryFor('delivery', 'manual', 'Palu Barat, Palu'), 'local_delivery');
+    assert.equal(deliveryFor('delivery', 'manual', 'Palu Barat, Palu, Sulawesi Tengah. 94221'), 'local_delivery');
     assert.equal(deliveryFor('delivery', 'manual', 'Makassar, Makassar'), 'intercity');
     assert.equal(deliveryFor('delivery', undefined, 'Palu'), '');
     assert.equal(deliveryFor('', 'jnt', 'Palu'), '');
@@ -82,13 +86,18 @@ test('every failure keeps a way to order', () => {
 });
 
 test('every location outcome tells the customer how to still place the pin', () => {
-    assert.match(locationText('denied'), /Geser peta ke titik antar, atau tempel link Google Maps di atas/);
+    assert.match(locationText('denied'), /Geser peta ke titik antar\./);
     assert.match(locationText('denied'), /izinkan Lokasi/);
     assert.match(locationText('unavailable'), /GPS/);
     assert.match(locationText('found'), /Geser peta/);
-    assert.match(locationText(undefined), /^Tempel link Google Maps, atau geser peta sampai pin tepat di titik antar\.$/);
-    // Card #209: the place search and the kecamatan row are gone, so no text sends the customer to them.
-    ['denied', 'unavailable', 'unsupported', 'found', undefined].forEach((outcome) => assert.doesNotMatch(locationText(outcome), /cari alamat|kecamatan/i));
+    assert.equal(locationText(undefined), 'Geser peta sampai pin tepat di titik antar.');
+    // ORD-30: customers no longer paste links; with the Google map they are sent to the search above it.
+    ['denied', 'unavailable', 'unsupported', 'found', undefined].forEach((outcome) => {
+        assert.doesNotMatch(locationText(outcome), /tempel|link|kecamatan/i);
+        assert.doesNotMatch(locationText(outcome), /cari alamat/i, 'no search box without Google');
+    });
+    assert.match(locationText('denied', { search: true }), /Cari alamat di atas, atau geser peta ke titik antar\./);
+    assert.equal(locationText(undefined, { search: true }), 'Cari alamat, atau geser peta sampai pin tepat di titik antar.');
 });
 
 test('ORD-24: a pasted location gives the pin; a short Sharelok waits for the server', () => {
@@ -100,4 +109,48 @@ test('ORD-24: a pasted location gives the pin; a short Sharelok waits for the se
     assert.equal(pointFromText('https://evil.example/maps?q=-0.8951,119.8561'), null, 'coordinates only from Google links');
     assert.equal(pointFromText('Jl. Sis Aljufri 12'), null);
     assert.equal(pointFromText('%E0%A4%A'), null);
+});
+
+test('ORD-30: the kecamatan of a chosen destination, from a kelurahan row or a Biteship row', () => {
+    assert.equal(areaKecamatan({ kode: '72.71.02.1009', label: 'Lere, Palu Barat, Palu, Sulawesi Tengah, 94221' }), 'Palu Barat');
+    assert.equal(areaKecamatan({ kode: '72.71.02.1009', label: 'Lere, Palu Barat, Palu', kecamatan: 'Palu Barat' }), 'Palu Barat');
+    assert.equal(areaKecamatan({ id: 'IDX', label: 'Palu Barat, Palu, Sulawesi Tengah. 94221' }), 'Palu Barat');
+    assert.equal(areaKecamatan(null), '');
+    // "Show more" waits until a page is full: 20 kelurahan rows or 10 Biteship rows.
+    assert.equal(areaListFull(Array.from({ length: 20 }, () => ({ kode: 'k' }))), true);
+    assert.equal(areaListFull(Array.from({ length: 19 }, () => ({ kode: 'k' }))), false);
+    assert.equal(areaListFull(Array.from({ length: 10 }, () => ({ id: 'b' }))), true);
+    assert.equal(areaListFull([]), false);
+});
+
+test('ORD-30: the distance line under the map is rounded to one decimal, and empty without a point', () => {
+    assert.match(distanceText([-0.8981125, 119.8594844], [-0.916, 119.886]), /^±3,\d km dari toko$/);
+    assert.equal(distanceText(null, [-0.916, 119.886]), '');
+});
+
+test('ORD-30: the map search asks Google from three characters and words its states', () => {
+    assert.equal(placeSearchState(''), 'idle');
+    assert.equal(placeSearchState('  jl '), 'idle');
+    assert.equal(placeSearchState('jl.'), 'search');
+    assert.equal(placeTexts.locate, 'Gunakan lokasi saya sekarang');
+    assert.equal(placeTexts.none, 'Alamat belum ketemu. Coba nama jalan atau tempat terdekat, lalu geser peta.');
+});
+
+test('ORD-30: Google suggestions become rows with a bold main text and a secondary line', () => {
+    const prediction = (main, secondary, text) => ({ placePrediction: { mainText: main === null ? null : { text: main }, secondaryText: secondary === null ? null : { text: secondary }, text: { text } } });
+    const rows = suggestionRows([
+        prediction('Jl. Sis Aljufri', 'Siranindi, Palu Barat, Kota Palu', 'Jl. Sis Aljufri, Siranindi'),
+        prediction(null, null, 'Masjid Agung Palu'),
+        prediction('Palu', 'Palu', 'Palu'),
+        { placePrediction: null },
+        prediction('', '', ''),
+    ]);
+    assert.deepEqual(rows.map(({ main, secondary }) => [main, secondary]), [
+        ['Jl. Sis Aljufri', 'Siranindi, Palu Barat, Kota Palu'],
+        ['Masjid Agung Palu', ''],
+        ['Palu', ''],
+    ]);
+    assert.ok(rows[0].prediction.mainText, 'the prediction is kept to fetch its location');
+    assert.equal(suggestionRows(Array.from({ length: 8 }, (_, n) => prediction(`Tempat ${n}`, 'Palu', ''))).length, 5);
+    assert.deepEqual(suggestionRows(undefined), []);
 });
