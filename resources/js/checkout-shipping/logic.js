@@ -112,11 +112,12 @@ export function placeSearchState(text) {
 export const placeTexts = {
     locate: 'Gunakan lokasi saya sekarang',
     loading: 'Mencari alamat…',
-    none: 'Alamat belum ketemu. Coba nama jalan atau tempat terdekat, lalu geser peta.',
-    failed: 'Pencarian alamat sedang tidak bisa dipakai. Geser peta ke titik antar.',
+    // Owner 2026-12-07: error and empty states are one short sentence.
+    none: 'Alamat belum ketemu, coba nama jalan terdekat.',
+    failed: 'Pencarian alamat gagal, geser peta ke titik antar.',
     moving: 'Mencari titiknya…',
-    moved: 'Peta pindah ke alamat itu. Geser sedikit bila pin belum tepat.',
-    lost: 'Titik alamat itu belum bisa dibuka. Coba pilihan lain, atau geser peta.',
+    moved: 'Peta pindah ke alamat itu, geser bila belum tepat.',
+    lost: 'Titik alamat itu gagal dibuka, coba pilihan lain.',
 };
 
 /**
@@ -297,10 +298,15 @@ export function storePinGuard({ button, hint, message }, guard) {
     };
 }
 
+/** Within this distance of the store (km) a pin is described by its nearest Palu kecamatan (DeliveryPin::NEAR_STORE_KM). */
+export const NEAR_STORE_KM = 30;
+
 /** Card #209: what was read from a paste or a map pick, for staff to compare with the written address. */
 export function pinReadText(point, origin, kecamatan) {
-    const km = distanceKm(origin, point).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-    const area = nearestKecamatan(point, kecamatan);
+    const distance = distanceKm(origin, point);
+    const km = distance.toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    // ORD-30: a luar kota pin may be far away; the Palu kecamatan are named only near the store.
+    const area = distance <= NEAR_STORE_KM ? nearestKecamatan(point, kecamatan) : null;
 
     return `±${km} km dari toko` + (area ? ` · sekitar ${area}` : '');
 }

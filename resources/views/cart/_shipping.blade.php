@@ -49,7 +49,7 @@
         @endif
         <div>
             {{-- ORD-17: our own search screen (full screen on phones), so typing and the keyboard's Search key behave the same everywhere. --}}
-            <p id="delivery-area-title" class="block text-sm font-medium text-brand-black">Kelurahan, Kecamatan, Kota, Provinsi, Kode Pos <span aria-hidden="true" data-delivery-mark @if ($pickup) hidden @endif>*</span></p>
+            <p id="delivery-area-title" class="block text-sm font-medium text-brand-black">Daerah pengiriman <span aria-hidden="true" data-delivery-mark @if ($pickup) hidden @endif>*</span></p>
             <div class="relative mt-2">
                 <button type="button" id="delivery-area" data-area-open aria-haspopup="dialog" aria-labelledby="delivery-area-title delivery-area" @error('delivery_area_id') aria-invalid="true" @enderror class="flex min-h-12 w-full items-center gap-3 border border-gray-300 bg-white py-2.5 pl-3 pr-12 text-left text-base text-brand-black [touch-action:manipulation] active:bg-gray-50 focus-visible:border-brand-black focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand-black aria-[invalid=true]:border-red-700">
                     <svg aria-hidden="true" class="h-5 w-5 shrink-0 text-gray-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -65,8 +65,10 @@
         </div>
         <div>
             <label for="customer_address" class="block text-sm font-medium text-brand-black">Detail alamat <span aria-hidden="true" data-delivery-mark @if ($pickup) hidden @endif>*</span></label>
-            <textarea id="customer_address" name="customer_address" rows="3" @unless ($pickup) required @endunless minlength="10" maxlength="500" autocomplete="street-address" placeholder="Isi dengan nama jalan, nomor rumah, nomor gedung, lantai atau nomor unit" aria-describedby="address-help{{ $errors->has('customer_address') ? ' customer_address-error' : '' }}" aria-invalid="{{ $errors->has('customer_address') ? 'true' : 'false' }}" class="mt-2 w-full resize-y border border-gray-300 bg-white px-3 py-3 text-base leading-6 placeholder:text-gray-400 focus:border-brand-black focus:outline-none focus:ring-1 focus:ring-brand-black aria-[invalid=true]:border-red-700">{{ old('customer_address', $savedAddress ?? null) }}</textarea>
-            <p id="address-help" class="mt-2 text-xs leading-5 text-gray-500">Tambahkan patokan, misalnya warna pagar atau dekat masjid, supaya kurir mudah menemukan alamat.</p>
+            <div class="relative mt-2">
+                <x-icon name="house" class="pointer-events-none absolute left-3 top-3.5 h-5 w-5 text-gray-500" />
+                <textarea id="customer_address" name="customer_address" rows="3" @unless ($pickup) required @endunless minlength="10" maxlength="500" autocomplete="street-address" placeholder="Nama jalan, no. rumah, patokan" @error('customer_address') aria-describedby="customer_address-error" @enderror aria-invalid="{{ $errors->has('customer_address') ? 'true' : 'false' }}" class="w-full resize-y border border-gray-300 bg-white py-3 pl-11 pr-3 text-base leading-6 placeholder:text-gray-400 focus:border-brand-black focus:outline-none focus:ring-1 focus:ring-brand-black aria-[invalid=true]:border-red-700">{{ old('customer_address', $savedAddress ?? null) }}</textarea>
+            </div>
             @error('customer_address') <p id="customer_address-error" class="mt-2 text-sm text-red-700">{{ $message }}</p> @enderror
             @error('address') <p class="mt-2 text-sm text-red-700">{{ $message }}</p> @enderror
         </div>
@@ -85,7 +87,7 @@
             </button>
             <p id="pin-locked" data-pin-locked @if ($areaLabel) hidden @endif class="text-xs leading-5 text-gray-500">Pilih daerah pengiriman di atas dulu.</p>
             <div data-pin-summary @if ($selectedKind !== 'instant') hidden @endif class="flex flex-wrap items-center justify-between gap-2 bg-[#FAF8F3] px-3 py-2 text-sm text-brand-black">
-                <span class="flex items-center gap-2"><svg aria-hidden="true" class="h-4 w-4 shrink-0 text-[#8A6A2E]" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a8 8 0 0 0-8 8c0 6 8 12 8 12s8-6 8-12a8 8 0 0 0-8-8Zm0 11a3 3 0 1 1 0-6 3 3 0 0 1 0 6Z"/></svg><span data-pin-text>{{ isset($shippingSelected['distance_km']) ? 'Titik antar dipilih · ±'.number_format($shippingSelected['distance_km'], 1, ',', '.').' km dari toko' : 'Titik antar dipilih' }}</span></span>
+                <span class="flex items-center gap-2"><span data-pin-text>{{ isset($shippingSelected['distance_km']) ? 'Titik antar dipilih · ±'.number_format($shippingSelected['distance_km'], 1, ',', '.').' km dari toko' : 'Titik antar dipilih' }}</span></span>
                 <button type="button" data-change-pin class="min-h-11 px-2 font-medium underline underline-offset-4">Ubah titik</button>
             </div>
             <div data-pin-preview @if (! $pinPoint) hidden @endif @if ($pinPoint) data-point="{{ json_encode($pinPoint) }}" @endif class="relative h-40 w-full overflow-hidden border border-gray-200 bg-[#eef0ea]" role="img" aria-label="Peta kecil titik antar">
@@ -105,7 +107,7 @@
     {{-- Then every way to receive with its price: Instan, Reguler, Ambil sendiri. --}}
     <section class="{{ $panelClass }}" aria-labelledby="shipping-title" data-shipping-choices>
         <{{ $heading }} id="shipping-title" class="{{ $sectionTitle }}">Pilih pengiriman</{{ $heading }}>
-        <p data-shipping-hint class="text-sm leading-6 text-gray-600" @if ($selectedKind || $pickup) hidden @endif>Isi daerah pengiriman di atas, lalu pilihan kurir dan ongkirnya muncul di sini. Ambil di toko selalu bisa dipilih.</p>
+        <p data-shipping-hint class="text-sm leading-6 text-gray-600" @if ($selectedKind || $pickup) hidden @endif>Pilih daerah dulu, ongkir muncul di sini.</p>
         {{-- ORD-15: the couriers the store sends with, before any price is shown. --}}
         <p class="flex flex-wrap items-center gap-3"><x-partner-logo name="gosend" class="h-4" /><x-partner-logo name="grab" class="h-4" /><x-partner-logo name="jnt" class="h-4" /></p>
         <div data-shipping-group="instant" @if ($selectedKind !== 'instant') hidden @endif class="space-y-2">

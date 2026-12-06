@@ -25,6 +25,9 @@ final class DeliveryPin
 
     public const MAP_HINT_CUSTOMER = 'Peta masih di lokasi toko. Geser ke lokasi Anda dulu.';
 
+    /** ORD-30: within this distance of the store (km) a pin is described by its nearest Palu kecamatan (logic.js NEAR_STORE_KM). */
+    public const NEAR_STORE_KM = 30;
+
     /**
      * For the map dialog's config (admin, order link, checkout): the radius, the hint while the map's centre is still
      * on the store, and the message when that centre is picked anyway.
@@ -79,7 +82,7 @@ final class DeliveryPin
     public static function summary(array $point): string
     {
         $km = ShippingQuotes::distanceKm(config('orders.shipping_quotes.origin'), (float) $point['latitude'], (float) $point['longitude']);
-        $area = self::nearestArea($point);
+        $area = $km <= self::NEAR_STORE_KM ? self::nearestArea($point) : null;
 
         return '±'.number_format($km, 1, ',', '.').' km dari toko'.($area ? ' · sekitar '.$area : '');
     }

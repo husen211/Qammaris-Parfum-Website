@@ -170,7 +170,7 @@ class DeliveryPinGuardTest extends TestCase
         // The field says so instead of "wajib": on Data penerima and on Ubah pesanan (the visible label and status
         // line; the same words always sit in the field's text list for the script).
         foreach ([route('admin.orders.show', $order), route('admin.orders.v2.edit', $order)] as $page) {
-            $this->get($page)->assertOk()->assertSee('data-pin-mark>(opsional, kurir dipesan customer)<', false)->assertSee('>Customer memesan kurir sendiri, jadi titik antar tidak wajib.', false)
+            $this->get($page)->assertOk()->assertSee('data-pin-mark>(opsional)<', false)->assertSee('>Kurir dipesan customer, jadi titik antar tidak wajib.', false)
                 ->assertSee('data-pin-state="empty"', false)->assertSee('data-pin-strict="0"', false)->assertSee('data-pin-customer-courier="1"', false)
                 ->assertDontSee('data-pin-state="needed"', false)->assertDontSee('data-biteship-needs-pin', false);
         }
@@ -178,9 +178,9 @@ class DeliveryPinGuardTest extends TestCase
         // Back to "Toko": the pin is required again, the Pengiriman section says what is missing, and nothing is booked.
         $who('store')->assertSessionHas('order_notice.type', 'success');
         $this->assertTrue($order->fresh()->staffFormNeedsPin());
-        $this->get(route('admin.orders.show', $order))->assertSee('data-pin-state="needed"', false)->assertSee('data-pin-mark>(wajib untuk Pengiriman Dalam Kota)<', false)
+        $this->get(route('admin.orders.show', $order))->assertSee('data-pin-state="needed"', false)->assertSee('data-pin-mark>(wajib)<', false)
             ->assertSee('data-pin-customer-courier="0"', false)->assertSee('data-biteship-checklist', false)->assertSee('Titik antar belum')
-            ->assertDontSee('data-biteship-book', false)->assertDontSee('data-pin-mark>(opsional', false)->assertDontSee('>Customer memesan kurir sendiri, jadi titik antar tidak wajib.', false);
+            ->assertDontSee('data-biteship-book', false)->assertDontSee('data-pin-mark>(opsional', false)->assertDontSee('>Kurir dipesan customer, jadi titik antar tidak wajib.', false);
         $this->saveDetails($order, ['customer_note' => 'Pagar biru'])->assertSessionHasErrors(['location_url' => DeliveryPin::REQUIRED]);
         $change([])->assertSessionHasErrors(['location_url' => DeliveryPin::REQUIRED]);
         $this->saveDetails($order, ['location_url' => 'https://maps.app.goo.gl/Unknown999'])->assertSessionHasErrors(['location_url' => DeliveryPin::UNREADABLE]);
@@ -454,7 +454,7 @@ class DeliveryPinGuardTest extends TestCase
         $pages['new-order-location-url']->assertSee('Tempel Sharelok, link Google Maps, atau koordinat dari customer.');
         $this->get(route('admin.orders.show', $this->v2Order('pickup')))->assertSee('data-pin-state="empty"', false);
         $this->assertMatchesRegularExpression('/<div data-pin-card-map\s+hidden\s*>/', $this->get(route('admin.orders.show', $this->v2Order('pickup')))->getContent());
-        $this->get(route('admin.orders.show', $this->v2Order('local_delivery')))->assertSee('Belum ada titik antar. Tempel Sharelok dari customer, atau geser peta ke titik antar.');
+        $this->get(route('admin.orders.show', $this->v2Order('local_delivery')))->assertSee('Belum ada titik antar. Tempel Sharelok dari customer, atau geser peta.');
     }
 
     public function test_the_admin_card_says_how_to_get_back_to_the_given_point_after_the_map_was_moved(): void
@@ -481,7 +481,7 @@ class DeliveryPinGuardTest extends TestCase
 
         // Data penerima of a Dalam Kota order without a pin: required and marked as still missing.
         $empty = $this->v2Order('local_delivery');
-        $this->get(route('admin.orders.show', $empty))->assertSee('data-pin-state="needed"', false)->assertSee('(wajib untuk Pengiriman Dalam Kota)')
+        $this->get(route('admin.orders.show', $empty))->assertSee('data-pin-state="needed"', false)->assertSee('(wajib)')
             ->assertSee('Belum ada titik antar.');
 
         // With a pin: what was read, to compare with the written address, and the Google Maps check link.

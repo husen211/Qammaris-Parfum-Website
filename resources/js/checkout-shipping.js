@@ -434,7 +434,7 @@ function setup(root) {
         areaItems = [];
         areaResults.replaceChildren();
         areaMore.hidden = true;
-        areaState.textContent = error?.reason === 'busy' ? reasonText('busy') : 'Pencarian sedang tidak bisa dipakai. Coba lagi sebentar.';
+        areaState.textContent = error?.reason === 'busy' ? reasonText('busy') : 'Pencarian gagal, coba lagi sebentar.';
     };
     const runAreaSearch = async (query) => {
         try {

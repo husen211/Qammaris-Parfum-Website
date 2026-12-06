@@ -59,8 +59,8 @@ class CheckoutShippingQuoteTest extends TestCase
             ->assertSee('images\/partners\/gojek.svg', false)
             // ORD-26/ORD-30 (Owner 2026-12-07): the page starts at "Alamat pengiriman" (name, phone, kelurahan, the
             // written address, the optional pin), then every way to receive with its price; no contact section first.
-            ->assertSeeInOrder(['Alamat pengiriman', 'Nama penerima', 'Nomor HP', '+62', 'Kelurahan, Kecamatan, Kota, Provinsi, Kode Pos', 'Ketik untuk cari daerah pengiriman',
-                'Detail alamat', 'Isi dengan nama jalan, nomor rumah, nomor gedung, lantai atau nomor unit', 'Pin alamat', 'Tandai titik alamat untuk menggunakan kurir instan', 'Tandai lokasi',
+            ->assertSeeInOrder(['Alamat pengiriman', 'Nama penerima', 'Nomor HP', '+62', 'Daerah pengiriman', 'Ketik untuk cari daerah pengiriman',
+                'Detail alamat', 'Nama jalan, no. rumah, patokan', 'Pin alamat', 'Tandai titik alamat untuk menggunakan kurir instan', 'Tandai lokasi',
                 'Pilih pengiriman', 'Instan', 'Reguler', 'Ambil sendiri', 'Ambil di toko', 'Jl. Sis Aljufri', 'Paperbag', 'Total tagihan'])
             ->assertDontSee('Data penerima')->assertDontSee('Dikirim ke alamat')->assertDontSee('name="receive"', false)->assertDontSee('tiba di hari yang sama')
             ->assertSee('name="shipping_option" value="pickup"', false)->assertSee('name="delivery_area_kode"', false)

@@ -133,7 +133,7 @@ test('ORD-30: the map search asks Google from three characters and words its sta
     assert.equal(placeSearchState('  jl '), 'idle');
     assert.equal(placeSearchState('jl.'), 'search');
     assert.equal(placeTexts.locate, 'Gunakan lokasi saya sekarang');
-    assert.equal(placeTexts.none, 'Alamat belum ketemu. Coba nama jalan atau tempat terdekat, lalu geser peta.');
+    assert.equal(placeTexts.none, 'Alamat belum ketemu, coba nama jalan terdekat.');
 });
 
 test('ORD-30: Google suggestions become rows with a bold main text and a secondary line', () => {

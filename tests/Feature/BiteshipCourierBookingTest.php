@@ -500,7 +500,7 @@ class BiteshipCourierBookingTest extends TestCase
         $order = $this->v2Order(null);
         $token = $order->customer_token_encrypted;
         $this->get(route('orders.customer.show', $token))->assertOk()
-            ->assertSeeInOrder(['Alamat pengiriman', 'Kelurahan, Kecamatan, Kota, Provinsi, Kode Pos', 'Detail alamat', 'Pin alamat', 'Pilih pengiriman', 'Ambil di toko', 'Paperbag'])
+            ->assertSeeInOrder(['Alamat pengiriman', 'Daerah pengiriman', 'Detail alamat', 'Pin alamat', 'Pilih pengiriman', 'Ambil di toko', 'Paperbag'])
             ->assertDontSee('Cara menerima pesanan')->assertDontSee('Metode pembayaran ongkir')
             ->assertSee(json_encode(route('orders.customer.shipping', $token)), false);
 

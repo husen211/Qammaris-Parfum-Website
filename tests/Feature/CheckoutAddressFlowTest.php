@@ -178,7 +178,7 @@ class CheckoutAddressFlowTest extends TestCase
         $this->review([$variant->id => 1]);
 
         // Before any destination: Ambil di toko is there, the pin card waits, the address is required.
-        $page = $this->html($this->get(route('cart.checkout.show'))->assertOk()->assertSee('Ambil di toko selalu bisa dipilih.'));
+        $page = $this->html($this->get(route('cart.checkout.show'))->assertOk()->assertSee('Pilih daerah dulu, ongkir muncul di sini.'));
         $this->assertStringContainsString('name="shipping_option" value="pickup"', $page);
         $this->assertStringContainsString('data-pickup-note hidden', $page);
         $this->assertStringContainsString('<textarea id="customer_address" name="customer_address" rows="3" required', $page);
@@ -238,13 +238,14 @@ class CheckoutAddressFlowTest extends TestCase
         $this->actingAs(User::factory()->create(['role' => User::ROLE_STAFF_ORDER])->fresh());
 
         config(['services.google_maps.browser_key' => null]);
-        $this->get(route('admin.orders.create'))->assertOk()->assertSee('placeholder="Sharelok atau koordinat"', false)
+        $this->get(route('admin.orders.create'))->assertOk()->assertSee('placeholder="Tempel link atau koordinat"', false)
             ->assertDontSee('data-pin-places', false)->assertDontSee('aria-controls="new-order-location-url-places"', false);
 
         config(['services.google_maps.browser_key' => 'synthetic-browser-key']);
-        $this->get(route('admin.orders.create'))->assertOk()->assertSee('placeholder="Sharelok, koordinat, atau nama tempat"', false)
+        $this->get(route('admin.orders.create'))->assertOk()->assertSee('placeholder="Tempel link atau cari alamat"', false)
             ->assertSee('data-pin-places', false)->assertSee('role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="new-order-location-url-places"', false)
-            ->assertSee('Tekan Cari untuk mencari tempat ini di Google Maps.')
+            ->assertSee('Tekan Cari untuk mencari alamat ini.')
+            ->assertSee('Tempel Sharelok, link Google Maps, atau koordinat; atau ketik alamat lalu tekan Cari.')
             // Paste stays: the signed-in Sharelok reader is still on the card.
             ->assertSee('data-pin-read-url="'.route('admin.orders.pin.read').'"', false);
     }

@@ -36,26 +36,30 @@
     $customerCourier = (bool) ($customerCourier ?? false);
     $optionalByCustomer = $customerCourier && ! $needed && (bool) ($localNow ?? false);
     $serverError = $errors->first('location_url');
+    // ORD-30 (Owner 2026-12-07): with the Google map the field also takes an address ("Tempel link atau cari alamat").
+    $searchable = $withMap && (bool) config('services.google_maps.browser_key');
     $texts = [
-        'needed' => $withMap ? 'Belum ada titik antar. Tempel Sharelok dari customer, atau geser peta ke titik antar.' : 'Belum ada titik antar. Tempel Sharelok dari customer di kolom ini.',
+        'needed' => $searchable ? 'Belum ada titik antar. Tempel link atau ketik alamat, lalu tekan Cari.'
+            : ($withMap ? 'Belum ada titik antar. Tempel Sharelok dari customer, atau geser peta.' : 'Belum ada titik antar. Tempel Sharelok dari customer.'),
         'emptyPlain' => 'Tempel Sharelok, link Google Maps, atau koordinat dari customer.',
-        'empty' => 'Tempel Sharelok, link Google Maps, atau koordinat dari customer; atau geser peta ke titik antar.',
+        'empty' => $searchable ? 'Tempel Sharelok, link Google Maps, atau koordinat; atau ketik alamat lalu tekan Cari.'
+            : 'Tempel Sharelok, link Google Maps, atau koordinat; atau geser peta.',
         'loading' => 'Membaca link Sharelok…',
         'wait' => 'Link Sharelok masih dibaca. Tunggu sampai titiknya terbaca, lalu simpan lagi.',
         'unreadable' => DeliveryPin::UNREADABLE,
-        'notPoint' => 'Belum terbaca sebagai titik. Tempel Sharelok, link Google Maps, atau koordinat seperti -0.8951, 119.8561.',
+        'notPoint' => 'Belum terbaca sebagai titik. Tempel link atau koordinat seperti -0.8951, 119.8561.',
         'outside' => 'Koordinat harus di Palu dan sekitarnya.',
         'store' => DeliveryPin::AT_STORE_STAFF,
-        'failed' => 'Link belum bisa dibaca sekarang. Coba tempel lagi sebentar lagi, atau tempel koordinatnya.',
-        'searchHint' => 'Tekan Cari untuk mencari tempat ini di Google Maps.',
+        'failed' => 'Link belum bisa dibaca sekarang. Coba lagi sebentar, atau tempel koordinatnya.',
+        'searchHint' => 'Tekan Cari untuk mencari alamat ini.',
         'ok' => 'Titik terbaca: ',
         'movedGiven' => 'Digeser dari titik yang ditempel; tekan Cari untuk kembali.',
         // The point the page opened with is the saved pin, or what was sent before when the form came back refused.
         'movedOpened' => session()->hasOldInput('location_url') ? 'Digeser dari titik sebelumnya; tekan Cari untuk kembali.' : 'Digeser dari titik tersimpan; tekan Cari untuk kembali.',
-        'required' => '(wajib untuk Pengiriman Dalam Kota)',
+        'required' => '(wajib)',
         'optional' => '(opsional)',
-        'optionalCustomer' => '(opsional, kurir dipesan customer)',
-        'emptyCustomer' => 'Customer memesan kurir sendiri, jadi titik antar tidak wajib. Bila ada, tempel Sharelok atau koordinat dari customer'.($withMap ? ', atau geser peta ke titik antar.' : '.'),
+        'optionalCustomer' => '(opsional)',
+        'emptyCustomer' => 'Kurir dipesan customer, jadi titik antar tidak wajib.',
     ];
     [$state, $statusText] = match (true) {
         $serverError !== '' => ['error', $serverError],
@@ -76,13 +80,16 @@
     data-pin-read-url="{{ route('admin.orders.pin.read') }}" data-pin-texts='@json($texts)' data-config='@json($config)'>
     <label for="{{ $urlInputId }}" class="block text-sm font-semibold text-gray-900">Titik antar <span class="font-normal text-gray-600" data-pin-mark>{{ $needed ? $texts['required'] : $texts[$optionalByCustomer ? 'optionalCustomer' : 'optional'] }}</span></label>
     <div class="mt-1 flex">
-        <input id="{{ $urlInputId }}" name="location_url" type="text" inputmode="{{ $withMap && $config['googleKey'] ? 'text' : 'url' }}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" value="{{ $value }}" maxlength="500" placeholder="{{ $withMap && $config['googleKey'] ? 'Sharelok, koordinat, atau nama tempat' : 'Sharelok atau koordinat' }}"
+        <div class="relative min-w-0 flex-1">
+        <x-icon name="map-pin" class="pointer-events-none absolute left-3.5 top-1/2 z-20 h-5 w-5 -translate-y-1/2 text-gray-500" />
+        <input id="{{ $urlInputId }}" name="location_url" type="text" inputmode="{{ $withMap && $config['googleKey'] ? 'text' : 'url' }}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" value="{{ $value }}" maxlength="500" placeholder="{{ $searchable ? 'Tempel link atau cari alamat' : 'Tempel link atau koordinat' }}"
             aria-describedby="{{ $urlInputId }}-status" @if ($withMap) enterkeyhint="go" @endif @if ($needed) aria-required="true" @endif @if ($state === 'error') aria-invalid="true" @endif
-            class="min-h-12 w-full min-w-0 flex-1 border border-gray-300 bg-white px-3 py-2.5 text-base focus:relative focus:z-10 focus:border-black focus:outline-none focus:ring-2 focus:ring-black/10 aria-[invalid=true]:border-red-500 {{ $withMap ? 'rounded-l-lg border-r-0' : 'rounded-lg' }}"
+            class="min-h-12 w-full min-w-0 border border-gray-300 bg-white py-2.5 pl-11 pr-3 text-base focus:relative focus:z-10 focus:border-black focus:outline-none focus:ring-2 focus:ring-black/10 aria-[invalid=true]:border-red-500 {{ $withMap ? 'rounded-l-lg border-r-0' : 'rounded-lg' }}"
             @if ($withMap && $config['googleKey']) role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="{{ $urlInputId }}-places" @endif>
+        </div>
         @if ($withMap)
             {{-- "Cari" reads the field as Enter does, or brings a moved map back to the point staff gave. aria-disabled, not disabled, while a link is read: it keeps the focus it was pressed with. --}}
-            <button type="button" data-pin-search aria-describedby="{{ $urlInputId }}-status" class="min-h-12 shrink-0 rounded-r-lg border border-black bg-black px-3 text-base font-semibold text-white hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black aria-disabled:cursor-not-allowed aria-disabled:border-gray-300 aria-disabled:bg-gray-300 aria-disabled:text-gray-600 sm:px-4 [touch-action:manipulation]">Cari<span class="sr-only"> titik dari link, koordinat{{ $config['googleKey'] ? ', atau nama tempat' : '' }}</span></button>
+            <button type="button" data-pin-search aria-describedby="{{ $urlInputId }}-status" class="min-h-12 shrink-0 rounded-r-lg border border-black bg-black px-3 text-base font-semibold text-white hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black aria-disabled:cursor-not-allowed aria-disabled:border-gray-300 aria-disabled:bg-gray-300 aria-disabled:text-gray-600 sm:px-4 [touch-action:manipulation]">Cari<span class="sr-only"> titik dari link, koordinat{{ $searchable ? ', atau alamat' : '' }}</span></button>
         @endif
     </div>
     @if ($withMap && $config['googleKey'])
