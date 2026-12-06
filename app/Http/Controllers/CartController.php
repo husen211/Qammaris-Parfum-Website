@@ -14,11 +14,13 @@ use App\Models\OnlineOrder;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\StoreInfo;
+use App\Models\StorePaymentAccount;
 use App\Services\PinKecamatan;
 use App\Support\CatalogAvailability;
 use App\Support\CustomerOrderHistory;
 use App\Support\DeliveryPin;
 use App\Support\InquiryWhatsApp;
+use App\Support\PaymentMethods;
 use App\Support\Rupiah;
 use App\Support\Wilayah;
 use Illuminate\Http\JsonResponse;
@@ -180,8 +182,13 @@ class CartController extends Controller
             $pinPoint = [(float) old('pin_latitude'), (float) old('pin_longitude')];
         }
         $shippingSelected = $shippingSelected ? ShippingQuotes::public($shippingSelected) : null;
+        // ORD-32: step 2 "Pembayaran" offers the ways to pay the store has now (QRIS only with its image).
+        $twoSteps = $savesOrder && $autoShipping;
+        $payMethods = $twoSteps ? PaymentMethods::available() : [];
+        $paymentAccounts = $twoSteps ? StorePaymentAccount::query()->usable()->get() : collect();
+        $transferLabel = PaymentMethods::transferLabel($paymentAccounts);
 
-        return response()->view('cart.checkout', compact('items', 'subtotal', 'checkoutQuote', 'whatsappAvailable', 'savesOrder', 'checkoutKey', 'paperbagFee', 'autoShipping', 'shippingSelected', 'pinPoint'))
+        return response()->view('cart.checkout', compact('items', 'subtotal', 'checkoutQuote', 'whatsappAvailable', 'savesOrder', 'checkoutKey', 'paperbagFee', 'autoShipping', 'shippingSelected', 'pinPoint', 'twoSteps', 'payMethods', 'paymentAccounts', 'transferLabel'))
             ->header('Cache-Control', 'no-store, private')->header('Referrer-Policy', 'no-referrer');
     }
 

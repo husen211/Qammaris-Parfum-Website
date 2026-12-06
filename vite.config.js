@@ -23,6 +23,7 @@ export default defineConfig({
                 'resources/js/about.js',
                 'resources/js/virtual-tour.js',
                 'resources/js/checkout-shipping.js',
+                'resources/js/checkout-steps.js',
                 'resources/js/order-pin.js',
                 'resources/js/order-pin-card.js',
                 'resources/js/blog-editor.js',

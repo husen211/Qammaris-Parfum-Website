@@ -22,6 +22,7 @@ use App\Support\OnlineOrderMoney;
 use App\Support\OnlineOrderStepper;
 use App\Support\OnlineOrderTimeline;
 use App\Support\OrderActor;
+use App\Support\PaymentMethods;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -40,6 +41,9 @@ class OnlineOrderController extends Controller
         // accounts, the store QRIS and the way to send the proof.
         $showPayment = $order->customerCanPay();
         $qrisUrl = $showPayment ? StoreInfo::qrisImageUrl() : null;
+        // ORD-32: a way to pay chosen at checkout (or earlier here) is shown alone; without one the chooser stays.
+        $payMethods = $showPayment ? PaymentMethods::available($qrisUrl) : [];
+        $paymentAccounts = $showPayment ? StorePaymentAccount::query()->usable()->get() : collect();
         $proofMessage = $whatsApp->paymentProofMessage($order, $order->payment_preference ?? 'transfer');
         // ORD-13: why a website order waits for staff before it can be paid (shown with a clock on the page).
         $waitingFor = $order->lifecycle === 'draft' && config('orders.shipping_quotes.enabled') && ! $showPayment
@@ -73,7 +77,10 @@ class OnlineOrderController extends Controller
             'checkoutWhatsappUrl' => $order->lifecycle === 'draft' ? $whatsApp->websiteOrderUrl($this->storeNumber(), $order) : null,
             'checkoutMessage' => $order->lifecycle === 'draft' ? $whatsApp->websiteOrderMessage($order) : null,
             'showPayment' => $showPayment,
-            'paymentAccounts' => $showPayment ? StorePaymentAccount::query()->usable()->get() : collect(),
+            'paymentAccounts' => $paymentAccounts,
+            'payMethods' => $payMethods,
+            'chosenMethod' => in_array($order->payment_preference, $payMethods, true) ? $order->payment_preference : null,
+            'transferLabel' => PaymentMethods::transferLabel($paymentAccounts),
             'qrisUrl' => $qrisUrl,
             // ORD-27: net of what was returned after a change, so a later increase shows what is left to pay.
             'receivedCents' => $showPayment ? (fn ($money) => $money['received'] - $money['refunded'])(OnlineOrderMoney::totals($order)) : 0,
@@ -91,12 +98,7 @@ class OnlineOrderController extends Controller
     {
         $order = $this->usableOrder($token);
         abort_unless($order, 404);
-        $methods = array_keys(config('orders.payment_preferences'));
-        if (! StoreInfo::qrisImageUrl()) {
-            $methods = array_values(array_diff($methods, ['qris']));
-        }
-        $method = $request->validate(['payment_preference' => ['required', 'in:'.implode(',', $methods)]],
-            ['payment_preference.required' => 'Pilih cara bayar dulu.', 'payment_preference.in' => 'Pilih cara bayar yang tersedia.'])['payment_preference'];
+        $method = $this->chosenMethod($request);
 
         try {
             $order = $details->choosePaymentByCustomer($order, $method);
@@ -107,6 +109,30 @@ class OnlineOrderController extends Controller
 
         // ORD-07: without a store number (test environments) the message is shown for copying instead.
         return $this->private($url ? redirect()->away($url) : redirect()->route('orders.customer.show', $token)->with('proof_copy', true));
+    }
+
+    /**
+     * ORD-32: "Ganti metode pembayaran" saves the other way to pay without opening WhatsApp, while the order is unpaid.
+     */
+    public function changePayment(Request $request, string $token, OnlineOrderDetails $details)
+    {
+        $order = $this->usableOrder($token);
+        abort_unless($order, 404);
+        $method = $this->chosenMethod($request);
+        try {
+            $details->choosePaymentByCustomer($order, $method);
+        } catch (InvalidOrderTransition $error) {
+            return $this->private(redirect()->route('orders.customer.show', $token)->with('error', $error->getMessage()));
+        }
+
+        return $this->private(redirect()->route('orders.customer.show', $token)->with('success', 'Cara bayar diganti ke '.($method === 'transfer'
+            ? PaymentMethods::transferLabel(StorePaymentAccount::query()->usable()->get()) : PaymentMethods::label($method)).'.'));
+    }
+
+    private function chosenMethod(Request $request): string
+    {
+        return $request->validate(['payment_preference' => ['required', 'in:'.implode(',', PaymentMethods::available())]],
+            ['payment_preference.required' => 'Pilih cara bayar dulu.', 'payment_preference.in' => 'Pilih cara bayar yang tersedia.'])['payment_preference'];
     }
 
     /** ORD-04 "Pesanan Saya": orders this browser session opened; no login, details still behind their tokens. */

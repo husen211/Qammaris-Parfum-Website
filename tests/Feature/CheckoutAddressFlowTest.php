@@ -239,7 +239,7 @@ class CheckoutAddressFlowTest extends TestCase
         $this->get(route('cart.checkout.show'))->assertOk()
             ->assertSee('Navigasi pesanan')->assertDontSee('<footer', false)
             ->assertSee('data-checkout-bar', false)->assertSee('Total tagihan')->assertSee('aria-controls="checkout-breakdown"', false)
-            ->assertSee('id="checkout-breakdown" data-bar-breakdown hidden', false)->assertSee('Lanjut ke pembayaran');
+            ->assertSee('id="checkout-breakdown" data-bar-breakdown hidden', false)->assertSee('Pilih pembayaran');
     }
 
     public function test_the_admin_pin_card_searches_places_only_with_the_google_key(): void
@@ -479,7 +479,7 @@ class CheckoutAddressFlowTest extends TestCase
     {
         return array_replace([
             'customer_name' => 'E2E Pembeli Sintetis', 'customer_phone' => '080000000101', 'delivery' => $delivery,
-            'customer_address' => 'Jl. Sintetis No. 1, patokan uji', 'packaging' => 'no_paperbag',
+            'customer_address' => 'Jl. Sintetis No. 1, patokan uji', 'packaging' => 'no_paperbag', 'payment_preference' => 'transfer',
             'checkout_quote' => session('checkout_quote'), 'checkout_key' => session('checkout_key'),
         ], $overrides);
     }
