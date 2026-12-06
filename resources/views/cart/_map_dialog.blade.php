@@ -30,7 +30,9 @@
         </div>
         <div class="border-t border-gray-200 px-4 pb-4 pt-3">
             <p data-map-message role="status" aria-live="polite" class="text-sm leading-5 text-gray-700">Cari alamat, pilih kecamatan, atau geser peta sampai pin tepat di titik antar.</p>
-            <button type="button" data-use-pin class="mt-3 flex min-h-14 w-full items-center justify-center bg-brand-black px-4 text-base font-semibold text-white [touch-action:manipulation] active:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black disabled:bg-gray-300 disabled:text-gray-600">Pakai titik ini</button>
+            {{-- Card #209: while the map's centre is on the store the button is unavailable (aria-disabled keeps it focusable) and this line says why. --}}
+            <p id="map-store-hint" data-map-store-hint role="status" aria-live="polite" class="mt-1 text-sm font-semibold leading-5 text-amber-900 empty:hidden"></p>
+            <button type="button" data-use-pin aria-describedby="map-store-hint" class="mt-3 flex min-h-14 w-full items-center justify-center bg-brand-black px-4 text-base font-semibold text-white [touch-action:manipulation] active:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black disabled:bg-gray-300 disabled:text-gray-600 aria-disabled:cursor-not-allowed aria-disabled:bg-gray-300 aria-disabled:text-gray-600 aria-disabled:active:bg-gray-300">Pakai titik ini</button>
         </div>
     </div>
 </dialog>

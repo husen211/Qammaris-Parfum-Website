@@ -41,6 +41,7 @@ export async function googlePinMap(element, { center, zoom, googleKey }) {
             map.setZoom(level ?? Math.max(map.getZoom(), 16));
         },
         refresh: () => {},
+        onMove: (callback) => map.addListener('center_changed', callback),
     };
 }
 

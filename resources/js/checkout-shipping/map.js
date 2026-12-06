@@ -30,5 +30,7 @@ export function createPinMap(element, { center, zoom }) {
         },
         setView: (latlng, level) => map.setView(latlng, level ?? Math.max(map.getZoom(), 16)),
         refresh: () => map.invalidateSize(),
+        // Card #209: the dialog re-checks the centre against the store while the map moves.
+        onMove: (callback) => map.on('move', callback),
     };
 }

@@ -3,7 +3,7 @@
 // a place. "Pakai titik ini" sends the point; the server checks it is in Palu and saves it on the order.
 // ORD-23: a [data-pin-field] fills its form instead (the order link's form, the admin's recipient details and the
 // admin's new order); the point is saved with that form.
-import { locationText, pointFromText } from './checkout-shipping/logic.js';
+import { locationText, pointFromText, storePinGuard } from './checkout-shipping/logic.js';
 import { createPinMap, placeSearch } from './checkout-shipping/pin-map.js';
 import { combobox } from './checkout-shipping/combobox.js';
 
@@ -67,6 +67,8 @@ function setup(root, choose) {
     const dialog = document.querySelector('[data-map-dialog]');
     const message = dialog.querySelector('[data-map-message]');
     const useButton = dialog.querySelector('[data-use-pin]');
+    // Card #209: the centre on the store cannot be used as the delivery pin.
+    const guard = storePinGuard({ button: useButton, hint: dialog.querySelector('[data-map-store-hint]'), message }, config);
     let map = null;
 
     const close = () => {
@@ -84,6 +86,7 @@ function setup(root, choose) {
             const start = pending ?? config.point;
             map = await createPinMap(dialog.querySelector('[data-map]'), { center: start ?? config.origin, zoom: start ? 17 : 14, googleKey: config.googleKey });
             dialog.querySelector('[data-map-loading]')?.remove();
+            guard.watch(map);
         }
         requestAnimationFrame(() => map.refresh());
     };
@@ -141,7 +144,7 @@ function setup(root, choose) {
     });
 
     useButton.addEventListener('click', () => {
-        if (!map) return;
+        if (!map || !guard.allows()) return;
         const [latitude, longitude] = map.center();
         if (latitude < area.south || latitude > area.north || longitude < area.west || longitude > area.east) {
             message.textContent = 'Titik antar harus di Palu dan sekitarnya. Geser peta ke lokasi Anda.';

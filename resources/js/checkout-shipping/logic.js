@@ -188,3 +188,79 @@ export function pointFromText(text) {
 
     return null;
 }
+
+/** Card #209: the point lies on the store (inside the configured radius, metres): the map's opening view, never an address. */
+export function atStore(point, origin, radiusMetres) {
+    return Array.isArray(point) && Array.isArray(origin) && radiusMetres > 0 && distanceKm(point, origin) * 1000 <= radiusMetres;
+}
+
+/**
+ * Card #209: "Pakai titik ini" for the map's centre. While the centre is on the store the button is unavailable and
+ * says why; `guard` is { origin, storeRadius, storeHint } from the page's map config.
+ */
+export function usePinState(center, guard) {
+    const blocked = atStore(center, guard?.origin, guard?.storeRadius ?? 0);
+
+    return { blocked, hint: blocked ? (guard.storeHint ?? '') : '' };
+}
+
+/**
+ * Card #209: keeps the dialog's button in step with the map. The button stays focusable (aria-disabled, not
+ * disabled), so keyboard focus never jumps and a screen reader hears "tidak tersedia" with the hint as its
+ * description. `allows()` is asked on click: it refuses a centre on the store with the page's message.
+ */
+export function storePinGuard({ button, hint, message }, guard) {
+    let map = null;
+    const update = () => {
+        const state = usePinState(map?.center(), guard);
+        if (state.blocked) button.setAttribute('aria-disabled', 'true');
+        else button.removeAttribute('aria-disabled');
+        if (hint && hint.textContent !== state.hint) hint.textContent = state.hint;
+
+        return state;
+    };
+
+    return {
+        watch: (next) => {
+            map = next;
+            map.onMove?.(update);
+            update();
+        },
+        update,
+        allows: () => {
+            if (!update().blocked) return true;
+            message.textContent = guard.storeMessage ?? guard.storeHint ?? '';
+
+            return false;
+        },
+    };
+}
+
+/** Card #209: what was read from a paste or a map pick, for staff to compare with the written address. */
+export function pinReadText(point, origin, kecamatan) {
+    const km = distanceKm(origin, point).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    const area = nearestKecamatan(point, kecamatan);
+
+    return `±${km} km dari toko` + (area ? ` · sekitar ${area}` : '');
+}
+
+/** Card #209: a Sharelok short link carries no coordinates; the server opens it once to read the point. */
+export function isShortMapsLink(text) {
+    return /^https:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps)\/[A-Za-z0-9_-]{4,64}(\?\S*)?$/.test(String(text ?? '').trim());
+}
+
+/**
+ * Card #209: the state of the admin's "Titik antar" field for what is typed or pasted, before anything is saved.
+ * kind: empty | short-link | unreadable | outside | store | ok (with the point).
+ */
+export function pinFieldState(text, config) {
+    const value = String(text ?? '').trim();
+    if (value === '') return { kind: 'empty' };
+    const point = pointFromText(value);
+    if (!point) return { kind: isShortMapsLink(value) ? 'short-link' : 'unreadable' };
+    const area = config.serviceArea;
+    if (area && (point[0] < area.south || point[0] > area.north || point[1] < area.west || point[1] > area.east)) return { kind: 'outside' };
+    if (atStore(point, config.origin, config.storeRadius ?? 0)) return { kind: 'store', point };
+
+    return { kind: 'ok', point };
+}

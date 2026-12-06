@@ -21,7 +21,7 @@
         'logos' => \App\Support\PartnerLogos::urls(),
         'pinUrl' => route('cart.checkout.pin'),
         'googleKey' => config('services.google_maps.browser_key') ?: null,
-    ];
+    ] + \App\Support\DeliveryPin::mapGuard();
 @endphp
 @vite('resources/js/checkout-shipping.js')
 @php

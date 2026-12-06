@@ -2,7 +2,7 @@
 // or city; around Palu also the map pin; then the full address), then picks a priced option grouped as Instan
 // (GoSend, GrabExpress), Reguler (J&T) or Ambil sendiri (pickup). The server prices and keeps every option; the page
 // only shows them, submits the chosen option id and keeps the hidden `delivery` in step with it.
-import { areaParts, deliveryFor, discountText, distanceKm, exactArea, formatRupiah, instantArea, kecamatanCenter, locationStep, locationText, pinSummary, pinWarning, reasonText } from './checkout-shipping/logic.js';
+import { areaParts, deliveryFor, discountText, distanceKm, exactArea, formatRupiah, instantArea, kecamatanCenter, locationStep, locationText, pinSummary, pinWarning, reasonText, storePinGuard } from './checkout-shipping/logic.js';
 import { combobox } from './checkout-shipping/combobox.js';
 import { createPinMap, createPreviewMap, placeSearch } from './checkout-shipping/pin-map.js';
 
@@ -220,6 +220,9 @@ function setup(root) {
         );
     });
 
+    // Card #209: the map's centre on the store cannot be used as the delivery pin.
+    const pinGuard = storePinGuard({ button: mapDialog.querySelector('[data-use-pin]'), hint: mapDialog.querySelector('[data-map-store-hint]'), message: mapMessage }, config);
+
     const openMap = async (message) => {
         openDialog(mapDialog);
         mapMessage.textContent = message ?? locationText('manual');
@@ -228,6 +231,7 @@ function setup(root) {
         if (!map) {
             map = await createPinMap(mapDialog.querySelector('[data-map]'), { center: start ?? config.origin, zoom: pin ? 17 : start ? 15 : 14, googleKey: config.googleKey });
             mapDialog.querySelector('[data-map-loading]')?.remove();
+            pinGuard.watch(map);
         } else if (!pin && start) {
             map.setView(start, 15);
         }
@@ -307,7 +311,7 @@ function setup(root) {
     });
 
     mapDialog.querySelector('[data-use-pin]').addEventListener('click', () => {
-        if (!map) return;
+        if (!map || !pinGuard.allows()) return;
         pin = map.center();
         closeDialog(mapDialog);
         pinBlock.querySelector('[data-open-location]').hidden = true;
