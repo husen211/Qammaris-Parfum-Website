@@ -103,8 +103,8 @@
             </div>
             <p class="mt-3 text-sm text-gray-600" data-link-hint @if (old('fill_customer') === '1') hidden @endif>Nama, nomor, dan alamat diisi customer lewat link pesanan, yang bisa dikirim sesudah pesanan dibuat.</p>
             <div class="mt-4 space-y-4" data-fill-fields @unless (old('fill_customer') === '1') hidden @endunless>
-                {{-- Card #211: ask the customer for the data over WhatsApp, and read the reply back into the fields. --}}
-                @include('admin.orders._recipient-tools')
+                {{-- Card #211: the ready WhatsApp message that asks the customer for this data. --}}
+                @include('admin.orders._recipient-request')
                 @include('admin.orders._customer-fields')
                 @if (config('orders.shipping_quotes.enabled') && config('orders.v2_enabled'))
                     {{-- ORD-23/ORD-24, card #209: the pin for "Pengiriman Dalam Kota" (Sharelok, link, coordinates or the map), required there. --}}
