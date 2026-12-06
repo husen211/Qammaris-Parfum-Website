@@ -4,6 +4,7 @@ namespace App\Http\Requests\Admin;
 
 use App\Actions\Orders\ShippingQuotes;
 use App\Models\OnlineOrder;
+use App\Support\DeliveryPin;
 use App\Support\MapsLink;
 use App\Support\Rupiah;
 use Illuminate\Foundation\Http\FormRequest;
@@ -29,7 +30,8 @@ class ChangeOrderRequest extends FormRequest
             'fulfillment' => ['required', Rule::in(array_keys(OnlineOrder::FULFILLMENTS))],
             'address' => ['nullable', 'string', 'max:500', 'required_if:fulfillment,intercity', 'min:'.($this->input('fulfillment') === 'intercity' ? 15 : 3)],
             'postcode' => ['nullable', 'string', 'regex:/^[0-9]{5}$/'],
-            'location_url' => ['nullable', 'string', 'max:500', MapsLink::rule()],
+            // Card #209: required and readable for Pengiriman Dalam Kota, and never a point on the store.
+            'location_url' => DeliveryPin::staffRules($this->input('fulfillment') === 'local_delivery' && $this->pinStillMatters(), $this->pinStillMatters() ? null : $this->route('order')?->location_url),
             'shipping_fee' => ['nullable', 'numeric', 'min:0', 'max:10000000', 'regex:'.Rupiah::WHOLE_PRICE_PATTERN],
             'shipping_payer' => ['nullable', Rule::in(array_keys(OnlineOrder::SHIPPING_PAYERS))],
             'shipping_option' => ['nullable', 'string', 'regex:/^[A-Za-z0-9]{20}$/'],
@@ -115,9 +117,16 @@ class ChangeOrderRequest extends FormRequest
     {
         return [
             'items.required' => 'Pesanan harus berisi minimal satu produk.',
+            'location_url.required' => DeliveryPin::REQUIRED,
             'address.required_if' => 'Isi alamat lengkap untuk pengiriman ke luar kota.',
             'postcode.regex' => 'Kode pos harus 5 angka.',
             'min' => ':attribute minimal :min karakter.',
         ];
+    }
+
+    /** Card #209: whether a courier can still be sent to this order's pin (not handed over, closed or already booked). */
+    private function pinStillMatters(): bool
+    {
+        return (bool) $this->route('order')?->pinStillMatters();
     }
 }

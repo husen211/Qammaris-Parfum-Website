@@ -5,6 +5,7 @@ namespace App\Actions\Orders;
 use App\Http\Requests\Cart\CheckoutRequest;
 use App\Models\OnlineOrder;
 use App\Services\BiteshipClient;
+use App\Support\DeliveryPin;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -90,6 +91,10 @@ class ShippingQuotes
         if ($data['mode'] === 'instant' && ((float) $data['latitude'] < $area['south'] || (float) $data['latitude'] > $area['north']
             || (float) $data['longitude'] < $area['west'] || (float) $data['longitude'] > $area['east'])) {
             return ['options' => [], 'reason' => 'outside_area'];
+        }
+        // Card #209: a pin on the store is never priced, so it can never become an order's delivery pin.
+        if ($data['mode'] === 'instant' && DeliveryPin::atStore($data)) {
+            return ['options' => [], 'reason' => 'store_pin'];
         }
         try {
             $options = $data['mode'] === 'instant'

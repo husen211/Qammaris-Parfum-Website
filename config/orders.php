@@ -65,6 +65,9 @@ return [
         ],
         // Pins outside this box are refused before Biteship is asked (Palu and its surroundings).
         'service_area' => ['south' => -1.2, 'north' => -0.6, 'west' => 119.6, 'east' => 120.1],
+        // Card #209 (Owner 2026-12-06): a delivery pin this close to the store (metres) is the map's opening view left
+        // untouched, never a customer's address; it is refused wherever a pin is entered and before a courier is booked.
+        'store_pin_radius_metres' => 100,
         // Starting views for the map; approximate centres, the customer still places the pin.
         'kecamatan' => [
             'Palu Barat' => [-0.8950, 119.8560],

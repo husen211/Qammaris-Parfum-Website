@@ -82,6 +82,9 @@
             @endunless
             @if ($order->courier_booking_responsibility === 'store' && ($biteshipActive || ($biteshipReady && $order->courier_status === 'unassigned')))
                 @include('admin.orders.v2._biteship')
+            @elseif ($biteshipEnabled && $order->courier_booking_responsibility === 'store' && $order->courier_status === 'unassigned' && $order->pinAtStore())
+                {{-- Card #209: an older order may still hold a pin on the store; no courier is booked to it. --}}
+                <p class="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert" data-biteship-store-pin><strong class="font-semibold">Titik antar jatuh di lokasi toko</strong>, jadi kurir belum bisa dipesan lewat Biteship. {{ $order->staffCanMovePin() ? 'Buka Data penerima, lalu tempel Sharelok dari customer atau geser peta ke lokasi customer.' : 'Buka Ubah pesanan, lalu tempel Sharelok dari customer atau geser peta ke lokasi customer.' }}</p>
             @elseif ($biteshipEnabled && $order->fulfillment === 'local_delivery' && $order->courier_booking_responsibility === 'store' && $order->courier_status === 'unassigned' && $order->deliveryPin() === null)
                 {{-- ORD-20: the Biteship button needs a pin; the customer places it on the order link. --}}
                 <p class="mt-3 rounded-md bg-gray-50 px-3 py-2 text-sm text-gray-700" data-biteship-needs-pin>Pesan kurir lewat Biteship butuh titik antar. Minta customer memasang titik lewat link pesanan, atau pasang sendiri di Data penerima → Pasang titik di peta.</p>

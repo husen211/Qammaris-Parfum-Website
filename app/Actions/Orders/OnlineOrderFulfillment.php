@@ -17,6 +17,7 @@ use App\Models\OnlineOrderCost;
 use App\Models\OnlineOrderEvent;
 use App\Models\OnlineOrderIssue;
 use App\Models\User;
+use App\Support\DeliveryPin;
 use App\Support\OnlineOrderLabels;
 use App\Support\OnlineOrderMoney;
 use App\Support\OnlineOrderV2State;
@@ -548,6 +549,10 @@ class OnlineOrderFulfillment
             $this->assertActive($order);
             if ($actor->user === null) {
                 throw new OrderActionNotAllowed('Kurir Biteship dipesan dari halaman pesanan Website.');
+            }
+            // Card #209: the last gate before a driver is booked; an older order may still hold a pin on the store.
+            if ($order->pinAtStore()) {
+                throw new InvalidOrderTransition(DeliveryPin::AT_STORE_STAFF);
             }
             if (! $order->biteshipBookable()) {
                 throw new InvalidOrderTransition('Pesan lewat Biteship butuh titik antar di Palu (dari checkout atau link pesanan), sebelum diserahkan.');

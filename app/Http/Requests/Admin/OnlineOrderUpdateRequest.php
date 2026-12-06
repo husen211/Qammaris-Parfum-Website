@@ -4,6 +4,7 @@ namespace App\Http\Requests\Admin;
 
 use App\Http\Requests\Orders\OnlineOrderDetailRules;
 use App\Models\OnlineOrder;
+use App\Support\DeliveryPin;
 use App\Support\MapsLink;
 use App\Support\Rupiah;
 use Illuminate\Foundation\Http\FormRequest;
@@ -23,7 +24,8 @@ class OnlineOrderUpdateRequest extends FormRequest
         return [
             'revision' => ['required', 'integer', 'min:1'],
             // ORD-24: a pasted Sharelok, Google Maps link or coordinates; stored as the pin when it can be read.
-            'location_url' => ['nullable', 'string', 'max:500', MapsLink::rule()],
+            // Card #209: required and readable for Pengiriman Dalam Kota while a courier can still be sent to it.
+            'location_url' => DeliveryPin::staffRules($this->input('fulfillment') === 'local_delivery' && $this->pinStillMatters(), $this->pinStillMatters() ? null : $this->route('order')?->location_url),
             'courier' => ['nullable', Rule::in(array_keys(OnlineOrder::COURIERS))],
             'courier_booked_by' => ['required', Rule::in(array_keys(OnlineOrder::BOOKERS))],
             'tracking_number' => ['nullable', 'string', 'max:40', 'regex:/^[A-Za-z0-9-]+$/'],
@@ -59,7 +61,7 @@ class OnlineOrderUpdateRequest extends FormRequest
     public function attributes(): array
     {
         return $this->customerDetailAttributes() + [
-            'location_url' => 'link lokasi', 'courier' => 'kurir', 'tracking_number' => 'nomor resi',
+            'location_url' => 'titik antar', 'courier' => 'kurir', 'tracking_number' => 'nomor resi',
             'shipping_fee' => 'ongkir', 'shipping_payer' => 'pembayar ongkir', 'driver_funding' => 'dana untuk driver',
             'payment_method' => 'metode pembayaran', 'staff_note' => 'catatan untuk staf',
         ];
@@ -67,10 +69,16 @@ class OnlineOrderUpdateRequest extends FormRequest
 
     public function messages(): array
     {
-        return $this->customerDetailMessages() + [
+        return ['location_url.required' => DeliveryPin::REQUIRED] + $this->customerDetailMessages() + [
             'tracking_number.regex' => 'Nomor resi hanya berisi huruf, angka, atau tanda minus.',
             'shipping_fee.regex' => 'Ongkir harus rupiah bulat, misalnya 11500.',
             'shipping_fee.numeric' => 'Ongkir harus berupa angka, misalnya 11500.',
         ];
+    }
+
+    /** Card #209: whether a courier can still be sent to this order's pin (not handed over, closed or already booked). */
+    private function pinStillMatters(): bool
+    {
+        return (bool) $this->route('order')?->pinStillMatters();
     }
 }

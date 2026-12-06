@@ -33,6 +33,8 @@ export function reasonText(reason, mode) {
                 : 'J&T belum menjangkau tujuan ini. Coba tujuan lain, atau lanjutkan dengan ongkir dikonfirmasi admin.';
         case 'outside_area':
             return 'Titik ini di luar area kurir instan (Palu dan sekitarnya). Pilih J&T, atau lanjutkan dengan ongkir dikonfirmasi admin.';
+        case 'store_pin':
+            return 'Titik antar jatuh di lokasi toko. Geser peta ke lokasi tujuan, lalu hitung ongkir lagi.';
         case 'cart':
             return 'Isi keranjang berubah. Muat ulang halaman ini untuk melihat ringkasan terbaru.';
         case 'busy':

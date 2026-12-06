@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Actions\Orders\ShippingQuotes;
+use App\Support\DeliveryPin;
 use App\Support\OnlineOrderLegacyState;
 use App\Support\OnlineOrderMoney;
 use App\Support\OnlineOrderStepper;
@@ -293,11 +294,38 @@ class OnlineOrder extends Model
             && $this->items->every(fn (OnlineOrderItem $item) => $item->quantity === 1);
     }
 
-    /** ORD-14: a store-booked instant courier with the customer's checkout pin can be booked through Biteship. */
+    /**
+     * ORD-14: a store-booked instant courier with the customer's checkout pin can be booked through Biteship.
+     * Card #209: never to a pin on the store itself (an older order may still hold one).
+     */
     public function biteshipBookable(): bool
     {
         return $this->isV2() && $this->fulfillment === 'local_delivery' && $this->courier_booking_responsibility === 'store'
-            && $this->handover_status === 'pending' && $this->deliveryPin() !== null;
+            && $this->handover_status === 'pending' && $this->deliveryPin() !== null && ! $this->pinAtStore();
+    }
+
+    /** Card #209: the delivery pin lies on the store, so no courier may be priced or booked to it. */
+    public function pinAtStore(): bool
+    {
+        return DeliveryPin::atStore($this->deliveryPin());
+    }
+
+    /**
+     * Card #209 (Owner 2026-12-06): the admin forms require a readable delivery pin for Pengiriman Dalam Kota while a
+     * courier can still be sent to it. Not once a courier is booked or the parcel is handed over, and not for a
+     * closed order, so correcting such an order never fails on its pin.
+     */
+    public function pinStillMatters(): bool
+    {
+        return $this->isV2() && (bool) config('orders.shipping_quotes.enabled') && $this->handover_status === 'pending'
+            && in_array($this->lifecycle, ['draft', 'awaiting_customer', 'active'], true)
+            && in_array($this->courier_status, [null, 'unassigned', 'not_needed'], true) && ! $this->biteshipBusy();
+    }
+
+    /** The delivery pin is part of the order forms: V2 orders with courier prices and Biteship booking switched on. */
+    public static function pinsDeliveries(): bool
+    {
+        return (bool) config('orders.shipping_quotes.enabled') && (bool) config('orders.v2_enabled');
     }
 
     /**

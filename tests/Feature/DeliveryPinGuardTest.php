@@ -1,0 +1,272 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Actions\Orders\OnlineOrderCustomers;
+use App\Models\Customer;
+use App\Models\CustomerAddress;
+use App\Models\OnlineOrder;
+use App\Models\User;
+use App\Support\DeliveryPin;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Testing\TestResponse;
+use Tests\Concerns\BuildsV2Orders;
+use Tests\TestCase;
+
+/**
+ * Card #209 (QAM-0073, 2026-12-06): a delivery pin left on the store sent a Biteship courier to the store itself.
+ * A pin on the store is refused wherever a pin is entered and again before a courier is priced or booked; the admin
+ * forms need a readable pin for Pengiriman Dalam Kota.
+ */
+class DeliveryPinGuardTest extends TestCase
+{
+    use BuildsV2Orders, RefreshDatabase;
+
+    /** The store's own coordinates (the saved pin of QAM-0073 was 2–3 m from here). */
+    private const STORE = 'https://www.google.com/maps?q=-0.898113,119.859484';
+
+    /** Petobo, Palu Selatan: where that parcel should have gone. */
+    private const PETOBO = 'https://www.google.com/maps?q=-0.938500,119.905500';
+
+    private User $staff;
+
+    /** @var list<Request> */
+    private array $sent = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutVite();
+        config([
+            'orders.v2_enabled' => true, 'orders.simple_ux' => true, 'orders.shipping_quotes.enabled' => true,
+            'services.biteship.key' => 'biteship_test.fake', 'services.biteship.base_url' => 'https://api.biteship.com',
+        ]);
+        $this->staff = User::factory()->create(['role' => User::ROLE_STAFF_ORDER])->fresh();
+        // Nothing here may reach Biteship or Google unless a test says so.
+        Http::fake(function (Request $request) {
+            $this->sent[] = $request;
+
+            return Http::response(['success' => false], 500);
+        });
+    }
+
+    public function test_the_store_radius_comes_from_config_and_decides_what_counts_as_a_pin_on_the_store(): void
+    {
+        $this->assertSame(100, config('orders.shipping_quotes.store_pin_radius_metres'));
+        $this->assertTrue(DeliveryPin::atStore(['latitude' => -0.8981125, 'longitude' => 119.8594844]));
+        // About 90 m north of the store, then about 130 m.
+        $this->assertTrue(DeliveryPin::atStore(['latitude' => -0.8973, 'longitude' => 119.8594844]));
+        $this->assertFalse(DeliveryPin::atStore(['latitude' => -0.8969, 'longitude' => 119.8594844]));
+        $this->assertFalse(DeliveryPin::atStore(null));
+        config(['orders.shipping_quotes.store_pin_radius_metres' => 300]);
+        $this->assertTrue(DeliveryPin::atStore(['latitude' => -0.8969, 'longitude' => 119.8594844]));
+
+        $this->assertSame('±6,8 km dari toko · sekitar Palu Selatan', DeliveryPin::summary(['latitude' => -0.9385, 'longitude' => 119.9055]));
+    }
+
+    public function test_staff_cannot_create_a_dalam_kota_order_without_a_readable_pin_away_from_the_store(): void
+    {
+        $this->actingAs($this->staff);
+        $create = fn (array $data) => $this->post(route('admin.orders.store'), $this->newOrder($data));
+
+        // No pin, a pin on the store, a Sharelok Google does not answer: each stops with its own next step.
+        $create([])->assertSessionHasErrors(['location_url' => DeliveryPin::REQUIRED]);
+        $create(['location_url' => self::STORE])->assertSessionHasErrors(['location_url' => DeliveryPin::AT_STORE_STAFF]);
+        $create(['location_url' => '-0.8981, 119.8595'])->assertSessionHasErrors(['location_url' => DeliveryPin::AT_STORE_STAFF]);
+        $create(['location_url' => 'https://maps.app.goo.gl/Unknown999'])->assertSessionHasErrors(['location_url' => DeliveryPin::UNREADABLE]);
+        $this->assertSame(0, OnlineOrder::query()->where('customer_name', 'E2E Uji Titik')->count());
+
+        // A readable pin in Palu is saved as coordinates.
+        $create(['location_url' => self::PETOBO])->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame(['latitude' => -0.9385, 'longitude' => 119.9055], OnlineOrder::query()->where('customer_name', 'E2E Uji Titik')->sole()->deliveryPin());
+
+        // Ambil di toko, luar kota and "Customer isi via link" need no pin.
+        $create(['customer_name' => 'E2E Uji Ambil', 'fulfillment' => 'pickup', 'address' => null])->assertSessionHasNoErrors();
+        $create(['customer_name' => 'E2E Uji Luar', 'fulfillment' => 'intercity', 'address' => 'Jl. Sintetis No. 1, Makassar', 'postcode' => '90111'])->assertSessionHasNoErrors();
+        $this->post(route('admin.orders.store'), ['items' => $this->newOrder([])['items'], 'fill_customer' => '0'])->assertSessionHasNoErrors();
+
+        // Without courier prices and Biteship (the flag off) the form has no pin field, so none is asked.
+        config(['orders.shipping_quotes.enabled' => false]);
+        $create(['customer_name' => 'E2E Uji Tanpa Biteship'])->assertSessionHasNoErrors();
+    }
+
+    public function test_a_readable_sharelok_becomes_the_pin_and_an_unreadable_one_is_never_stored(): void
+    {
+        Http::swap(new Factory);
+        Http::fake(fn (Request $request) => str_contains($request->url(), 'maps.app.goo.gl/Petobo123')
+            ? Http::response('', 302, ['Location' => 'https://www.google.com/maps/place/Kos/@-0.9300,119.9000,17z/data=!3m1!4b1!4m6!3m5!8m2!3d-0.9385!4d119.9055'])
+            : Http::response('', 404));
+        $order = $this->v2Order('local_delivery', ['location_url' => self::PETOBO]);
+
+        $this->saveDetails($order, ['location_url' => 'https://maps.app.goo.gl/Unknown999'])->assertSessionHasErrors(['location_url' => DeliveryPin::UNREADABLE]);
+        // A Google place link without coordinates cannot send a courier either.
+        $this->saveDetails($order, ['location_url' => 'https://www.google.com/maps/place/Petobo'])->assertSessionHasErrors(['location_url' => DeliveryPin::UNREADABLE]);
+        $this->assertSame(self::PETOBO, $order->fresh()->location_url);
+
+        $this->saveDetails($order, ['location_url' => 'https://maps.app.goo.gl/Petobo123'])->assertSessionHasNoErrors();
+        $this->assertSame('https://www.google.com/maps?q=-0.938500,119.905500', $order->fresh()->location_url);
+    }
+
+    public function test_data_penerima_needs_the_pin_only_while_a_courier_can_still_be_sent(): void
+    {
+        $order = $this->v2Order('local_delivery');
+        $this->saveDetails($order, [])->assertSessionHasErrors(['location_url' => DeliveryPin::REQUIRED]);
+        $this->saveDetails($order, ['location_url' => self::STORE])->assertSessionHasErrors(['location_url' => DeliveryPin::AT_STORE_STAFF]);
+        $this->saveDetails($order, ['location_url' => self::PETOBO])->assertSessionHasNoErrors();
+        // Changing to Ambil di toko or luar kota drops the requirement.
+        $this->saveDetails($order, ['fulfillment' => 'pickup', 'address' => null, 'location_url' => null])->assertSessionHasNoErrors();
+
+        // A courier already booked by hand, a parcel already handed over, a closed order: correcting other details
+        // never fails on the pin, even when the stored one is empty, unreadable or on the store.
+        $booked = $this->paidV2Order('local_delivery');
+        $booked->forceFill(['courier_status' => 'requested', 'courier_provider' => 'maxim'])->saveQuietly();
+        $this->assertFalse($booked->fresh()->pinStillMatters());
+        $this->saveDetails($booked, ['customer_note' => 'Pagar hijau'])->assertSessionHasNoErrors();
+
+        $handedOver = $this->paidV2Order('local_delivery');
+        $handedOver->forceFill(['location_url' => 'https://maps.app.goo.gl/Lama123', 'preparation_status' => 'packed', 'handover_status' => 'handed_over', 'handed_to' => 'courier', 'handed_over_at' => now()])->saveQuietly();
+        $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN])->fresh();
+        $this->saveDetails($handedOver, ['location_url' => 'https://maps.app.goo.gl/Lama123', 'staff_note' => 'Koreksi catatan'], $owner)->assertSessionHasNoErrors();
+        $this->assertSame('Koreksi catatan', $handedOver->fresh()->staff_note);
+
+        $closed = $this->v2Order('local_delivery');
+        $closed->forceFill(['location_url' => self::STORE, 'lifecycle' => 'cancelled', 'closed_at' => now()])->saveQuietly();
+        $this->saveDetails($closed, ['location_url' => self::STORE, 'staff_note' => 'Arsip'], $owner)->assertSessionHasNoErrors();
+        // But a new pin on the store is refused even there.
+        $this->saveDetails($handedOver, ['location_url' => self::STORE], $owner)->assertSessionHasErrors(['location_url' => DeliveryPin::AT_STORE_STAFF]);
+    }
+
+    public function test_ubah_pesanan_needs_a_readable_pin_for_dalam_kota(): void
+    {
+        $order = $this->v2Order('pickup');
+        $change = fn (array $data) => $this->actingAs($this->staff)->post(route('admin.orders.v2.change', $order), $data + [
+            'revision' => $order->fresh()->revision, 'fulfillment' => 'local_delivery', 'address' => 'Jl. Dewi Sartika, Petobo',
+            'items' => $order->items->map(fn ($item) => ['line_id' => $item->line_id, 'quantity' => $item->quantity])->all(),
+        ]);
+
+        $change([])->assertSessionHasErrors(['location_url' => DeliveryPin::REQUIRED]);
+        $change(['location_url' => self::STORE])->assertSessionHasErrors(['location_url' => DeliveryPin::AT_STORE_STAFF]);
+        $change(['location_url' => 'https://maps.app.goo.gl/Unknown999'])->assertSessionHasErrors(['location_url' => DeliveryPin::UNREADABLE]);
+        $this->assertSame('pickup', $order->fresh()->fulfillment);
+
+        $change(['location_url' => '-0.9385, 119.9055'])->assertSessionHasNoErrors();
+        $this->assertSame(['local_delivery', self::PETOBO], [$order->fresh()->fulfillment, $order->fresh()->location_url]);
+        // Ambil di toko again: no pin asked.
+        $change(['fulfillment' => 'pickup'])->assertSessionHasNoErrors();
+    }
+
+    public function test_the_customer_cannot_set_a_pin_on_the_store_from_the_order_link(): void
+    {
+        // ORD-20: the pin section of an order staff filled.
+        $order = $this->paidV2Order('local_delivery');
+        $token = $order->customer_token_encrypted;
+        $this->post(route('orders.customer.pin', $token), ['latitude' => -0.898113, 'longitude' => 119.859484])->assertSessionHas('error', DeliveryPin::AT_STORE_CUSTOMER);
+        $this->assertNull($order->fresh()->location_url);
+        $this->post(route('orders.customer.pin', $token), ['latitude' => -0.9385, 'longitude' => 119.9055])->assertSessionHas('success');
+        $this->assertSame(self::PETOBO, $order->fresh()->location_url);
+
+        // ORD-23: the pin inside the order form (ongkir set by staff, so the link asks "Cara menerima" and the pin).
+        $new = $this->v2Order(null);
+        $new->forceFill(['shipping_fee' => '15000.00', 'shipping_payer' => 'added_to_transfer'])->saveQuietly();
+        $form = ['customer_name' => 'E2E Uji Link', 'customer_phone' => '080000000209', 'fulfillment' => 'local_delivery', 'address' => 'Patokan sintetis',
+            'packaging' => 'paperbag', 'payment_preference' => 'qris', 'shipping_payment' => 'added_to_transfer'];
+        $submit = fn (array $pin) => $this->post(route('orders.customer.submit', $new->customer_token_encrypted), $form + $pin);
+        $submit(['pin_latitude' => -0.898113, 'pin_longitude' => 119.859484])->assertSessionHasErrors(['pin_latitude' => DeliveryPin::AT_STORE_CUSTOMER]);
+        // Unchanged (ORD-23): the link's own form still requires the pin for Pengiriman Dalam Kota.
+        $submit([])->assertSessionHasErrors(['pin_latitude' => 'Tentukan titik antar di peta.']);
+        $submit(['pin_latitude' => -0.9385, 'pin_longitude' => 119.9055])->assertSessionHasNoErrors();
+        $this->assertSame(self::PETOBO, $new->fresh()->location_url);
+    }
+
+    public function test_a_pin_on_the_store_is_never_priced_on_the_order_link_or_in_ubah_pesanan(): void
+    {
+        $order = $this->v2Order(null);
+        $this->postJson(route('orders.customer.shipping', $order->customer_token_encrypted), ['mode' => 'instant', 'latitude' => -0.898113, 'longitude' => 119.859484])
+            ->assertOk()->assertExactJson(['options' => [], 'reason' => 'store_pin']);
+
+        $filled = $this->v2Order('local_delivery', ['location_url' => self::PETOBO]);
+        $this->actingAs($this->staff)->postJson(route('admin.orders.v2.change.quotes', $filled), ['mode' => 'instant', 'latitude' => -0.898113, 'longitude' => 119.859484,
+            'items' => $filled->items->map(fn ($item) => ['line_id' => $item->line_id, 'quantity' => $item->quantity])->all()])
+            ->assertOk()->assertExactJson(['options' => [], 'reason' => 'store_pin']);
+        $this->assertSame([], $this->sent, 'Biteship is not asked for a pin on the store');
+    }
+
+    public function test_an_old_order_that_already_holds_a_pin_on_the_store_cannot_be_priced_or_booked(): void
+    {
+        // Saved before the fix (QAM-0073): written address in Petobo, pin on the store, paid and packed.
+        $order = $this->paidV2Order('local_delivery', ['address' => 'Jl. Dewi Sartika, Petobo, Palu Selatan']);
+        $order->forceFill(['location_url' => self::STORE])->saveQuietly();
+        $this->actingAs($this->staff)->post(route('admin.orders.v2.pack', $order), ['revision' => $order->fresh()->revision,
+            'packed' => $order->items->mapWithKeys(fn ($item) => [$item->line_id => $item->quantity])->all()])->assertSessionHas('order_notice.type', 'success');
+        $order = $order->fresh();
+        $this->assertSame(['latitude' => -0.898113, 'longitude' => 119.859484], $order->deliveryPin());
+        $this->assertTrue($order->pinAtStore());
+        $this->assertFalse($order->biteshipBookable());
+
+        $this->actingAs($this->staff)->get(route('admin.orders.show', $order))->assertOk()
+            ->assertDontSee('data-biteship-book', false)->assertSee('data-biteship-store-pin', false)->assertSee('Titik antar jatuh di lokasi toko');
+        $this->post(route('admin.orders.v2.biteship.book', $order), ['revision' => $order->revision, 'courier' => 'grab'])
+            ->assertSessionHas('order_notice.message', DeliveryPin::AT_STORE_STAFF);
+        $this->assertNull($order->fresh()->courier_booking);
+
+        $unpaid = $this->v2Order('local_delivery');
+        $unpaid->forceFill(['location_url' => self::STORE])->saveQuietly();
+        $this->post(route('admin.orders.v2.shipping.quotes', $unpaid), ['revision' => $unpaid->fresh()->revision])
+            ->assertSessionHas('order_notice.message', DeliveryPin::AT_STORE_STAFF);
+        $this->assertSame([], $this->sent, 'no price request and no booking reached Biteship');
+
+        // Once staff move the pin, the booking is offered again.
+        $this->saveDetails($order, ['address' => $order->address, 'location_url' => self::PETOBO])->assertSessionHasNoErrors();
+        $this->assertTrue($order->fresh()->biteshipBookable());
+        $this->get(route('admin.orders.show', $order))->assertSee('data-biteship-book', false)->assertDontSee('data-biteship-store-pin', false);
+    }
+
+    public function test_a_pin_on_the_store_is_not_remembered_or_copied_from_a_saved_address(): void
+    {
+        $this->actingAs($this->staff);
+        // The address QAM-0073 left behind: remembered at handover with the pin on the store.
+        $customer = Customer::create(['name' => 'E2E Uji Langganan', 'phone' => '6280000000210']);
+        $address = new CustomerAddress(['label' => 'Dalam kota · QAM-0073', 'type' => 'local', 'address' => 'Jl. Dewi Sartika, Petobo', 'location_url' => self::STORE]);
+        $address->customer_id = $customer->id;
+        $address->save();
+
+        // Chosen in "Buat pesanan": the saved pin is checked like a pasted one.
+        $payload = $this->newOrder(['customer_id' => $customer->id, 'customer_address_id' => $address->id, 'customer_name' => $customer->name]);
+        $this->post(route('admin.orders.store'), $payload)->assertSessionHasErrors(['location_url' => DeliveryPin::AT_STORE_STAFF]);
+        $this->post(route('admin.orders.store'), $payload + ['location_url' => self::PETOBO])->assertSessionHasNoErrors();
+        $order = OnlineOrder::query()->where('customer_id', $customer->id)->sole();
+        $this->assertSame(self::PETOBO, $order->location_url);
+
+        // "Alamat tersimpan" on an order: the address is used, its pin on the store is not.
+        $order->forceFill(['location_url' => null, 'address' => 'Lain'])->saveQuietly();
+        $used = app(OnlineOrderCustomers::class)->useAddress($order->fresh(), $order->fresh()->revision, $this->staff, $address->id);
+        $this->assertSame(['Jl. Dewi Sartika, Petobo', null], [$used->address, $used->location_url]);
+
+        $this->assertSame(self::PETOBO, DeliveryPin::withoutStorePin(self::PETOBO));
+        $this->assertNull(DeliveryPin::withoutStorePin(self::STORE));
+        $this->assertSame('https://maps.app.goo.gl/Lama123', DeliveryPin::withoutStorePin('https://maps.app.goo.gl/Lama123'), 'an unread link is kept as it was');
+    }
+
+    private function newOrder(array $data): array
+    {
+        $this->v2Order(null); // creates the catalog lines
+
+        return array_filter($data + ['items' => [['variant_id' => array_key_first($this->orderLines), 'quantity' => 1]], 'fill_customer' => '1',
+            'customer_name' => 'E2E Uji Titik', 'customer_phone' => '080000000209', 'fulfillment' => 'local_delivery',
+            'address' => 'Jl. Dewi Sartika, Petobo', 'packaging' => 'paperbag'], fn ($value) => $value !== null);
+    }
+
+    private function saveDetails(OnlineOrder $order, array $data, ?User $by = null): TestResponse
+    {
+        $order = $order->fresh();
+
+        return $this->actingAs($by ?? $this->staff)->patch(route('admin.orders.v2.details', $order), $data + [
+            'revision' => $order->revision, 'customer_name' => $order->customer_name, 'customer_phone' => $order->customer_phone,
+            'fulfillment' => $order->fulfillment, 'address' => $order->address, 'packaging' => $order->packaging, 'location_url' => $order->location_url,
+        ]);
+    }
+}

@@ -23,7 +23,9 @@ use App\Models\OnlineOrder;
 use App\Models\OnlineOrderIssue;
 use App\Models\ProductVariant;
 use App\Models\StorePaymentAccount;
+use App\Support\DeliveryPin;
 use App\Support\InquiryWhatsApp;
+use App\Support\MapsLink;
 use App\Support\OnlineOrderMessages;
 use App\Support\OnlineOrderMoney;
 use App\Support\OnlineOrderState;
@@ -298,6 +300,10 @@ class AdminOnlineOrderV2Controller extends Controller
         return $this->attempt($order, $this->ongkirSection($request), function () use ($request, $order, $quotes) {
             if (! $order->staffPricesShipping() || ! $request->user()->can('orders.charge-shipping', $order)) {
                 throw new InvalidOrderTransition('Ongkir pesanan ini tidak bisa dihitung otomatis (sudah ada pembayaran, kurir dipesan, atau titik/kode pos belum ada).');
+            }
+            // Card #209: an older order may still hold a pin on the store; it is never priced.
+            if ($order->fulfillment === 'local_delivery' && $order->pinAtStore()) {
+                throw new InvalidOrderTransition(DeliveryPin::AT_STORE_STAFF);
             }
             $scoped = $quotes->forOrder($order);
             $items = ShippingQuotes::orderItems($order);

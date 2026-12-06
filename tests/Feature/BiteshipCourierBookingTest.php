@@ -2,10 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Actions\Orders\OnlineOrderFulfillment;
 use App\Models\OnlineOrder;
 use App\Models\StoreInfo;
 use App\Models\User;
 use App\Services\BiteshipClient;
+use App\Support\DeliveryPin;
+use App\Support\OrderActor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
@@ -643,9 +646,9 @@ class BiteshipCourierBookingTest extends TestCase
         $this->assertSame('https://www.google.com/maps?q=-0.887700,119.889900', $order->fresh()->location_url, 'the place, not the map centre');
         $this->assertCount(1, array_filter($this->sent, fn (Request $request) => str_contains($request->url(), 'maps.app.goo.gl/AbCdEf123')));
 
-        // A short link Google does not answer is kept as pasted (as before); staff can still pin it on the map.
-        $save('https://maps.app.goo.gl/Unknown999')->assertSessionHasNoErrors();
-        $this->assertSame(['https://maps.app.goo.gl/Unknown999', null], [$order->fresh()->location_url, $order->fresh()->deliveryPin()]);
+        // Card #209: a short link Google does not answer is no longer kept as pasted; the pin just read stays.
+        $save('https://maps.app.goo.gl/Unknown999')->assertSessionHasErrors(['location_url' => DeliveryPin::UNREADABLE]);
+        $this->assertSame('https://www.google.com/maps?q=-0.887700,119.889900', $order->fresh()->location_url);
 
         // Coordinates outside Palu and plain text are refused.
         $save('-5.1400, 119.4200')->assertSessionHasErrors(['location_url' => 'Koordinat harus di Palu dan sekitarnya.']);
