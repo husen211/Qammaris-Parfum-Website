@@ -251,6 +251,61 @@ class DeliveryPinGuardTest extends TestCase
         $this->assertSame('https://maps.app.goo.gl/Lama123', DeliveryPin::withoutStorePin('https://maps.app.goo.gl/Lama123'), 'an unread link is kept as it was');
     }
 
+    public function test_staff_read_a_pasted_sharelok_at_once_and_only_the_point_comes_back(): void
+    {
+        Http::swap(new Factory);
+        Http::fake(fn (Request $request) => str_contains($request->url(), 'maps.app.goo.gl/Petobo123')
+            ? Http::response('', 302, ['Location' => 'https://www.google.com/maps/place/Kos/@-0.9300,119.9000,17z/data=!3m1!4b1!4m6!3m5!8m2!3d-0.9385!4d119.9055'])
+            : Http::response('', 404));
+        $read = fn (string $text) => $this->postJson(route('admin.orders.pin.read'), ['text' => $text]);
+
+        $read('https://maps.app.goo.gl/Petobo123')->assertUnauthorized();
+        $this->actingAs(User::factory()->create(['role' => User::ROLE_CUSTOMER])->fresh());
+        $read('https://maps.app.goo.gl/Petobo123')->assertForbidden();
+
+        $this->actingAs($this->staff);
+        $read('https://maps.app.goo.gl/Petobo123')->assertOk()->assertExactJson(['readable' => true, 'point' => [-0.9385, 119.9055]]);
+        $read('-0.9385, 119.9055')->assertExactJson(['readable' => true, 'point' => [-0.9385, 119.9055]]);
+        // Not answered by Google, outside Palu, another site, plain text: only "not readable", never the page behind it.
+        foreach (['https://maps.app.goo.gl/Unknown999', '-5.1400, 119.4200', 'https://evil.example/maps?q=-0.8951,119.8561', 'rumah dekat masjid'] as $text) {
+            $read($text)->assertOk()->assertExactJson(['readable' => false]);
+        }
+        $read('')->assertStatus(422);
+        $this->assertContains('throttle:30,1', Route::getRoutes()->getByName('admin.orders.pin.read')->gatherMiddleware());
+    }
+
+    public function test_the_admin_forms_show_titik_antar_as_required_and_what_was_read(): void
+    {
+        $this->actingAs($this->staff);
+        // Buat pesanan: one "Titik antar" field, no "(opsional)" Sharelok field beside it.
+        $this->get(route('admin.orders.create'))->assertOk()->assertSee('data-pin-field', false)->assertSee('data-pin-strict="1"', false)
+            ->assertSee(route('admin.orders.pin.read'), false)->assertDontSee('Sharelok / link Google Maps / koordinat');
+
+        // Data penerima of a Dalam Kota order without a pin: required and marked as still missing.
+        $empty = $this->v2Order('local_delivery');
+        $this->get(route('admin.orders.show', $empty))->assertSee('data-pin-state="needed"', false)->assertSee('(wajib untuk Pengiriman Dalam Kota)')
+            ->assertSee('Belum ada titik antar.');
+
+        // With a pin: what was read, to compare with the written address, and the Google Maps check link.
+        $filled = $this->v2Order('local_delivery', ['location_url' => self::PETOBO]);
+        $this->get(route('admin.orders.show', $filled))->assertSee('data-pin-state="ok"', false)->assertSee('Titik terbaca: ±6,8 km dari toko · sekitar Palu Selatan')
+            ->assertSee('Cek di Google Maps')->assertSee('https://www.google.com/maps?q=-0.938500,119.905500', false);
+        $this->get(route('admin.orders.v2.edit', $filled))->assertSee('data-pin-state="ok"', false)->assertSee('Titik terbaca: ±6,8 km dari toko · sekitar Palu Selatan');
+
+        // An older order with the pin on the store, or a Sharelok that was stored unread: said in the field itself.
+        $filled->forceFill(['location_url' => self::STORE])->saveQuietly();
+        $this->get(route('admin.orders.show', $filled))->assertSee('data-pin-state="error"', false)->assertSee(DeliveryPin::AT_STORE_STAFF);
+        $filled->forceFill(['location_url' => 'https://maps.app.goo.gl/Lama123'])->saveQuietly();
+        $this->get(route('admin.orders.show', $filled))->assertSee('data-pin-state="error"', false)->assertSee(DeliveryPin::UNREADABLE);
+
+        // Ambil di toko: the field stays optional.
+        $pickup = $this->v2Order('pickup');
+        $this->get(route('admin.orders.show', $pickup))->assertSee('data-pin-state="empty"', false)->assertSee('Titik antar')->assertSee('(opsional)');
+
+        // The map dialog of these forms knows the store radius and speaks to staff.
+        $this->get(route('admin.orders.show', $empty))->assertSee('"storeRadius":100', false)->assertSee('data-map-store-hint', false);
+    }
+
     private function newOrder(array $data): array
     {
         $this->v2Order(null); // creates the catalog lines

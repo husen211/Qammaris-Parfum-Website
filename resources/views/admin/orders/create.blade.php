@@ -74,12 +74,9 @@
             <div class="mt-4 space-y-4" data-fill-fields @unless (old('fill_customer') === '1') hidden @endunless>
                 @include('admin.orders._customer-fields')
                 @if (config('orders.shipping_quotes.enabled') && config('orders.v2_enabled'))
-                    {{-- ORD-23: the pin for "Pengiriman Dalam Kota", kept as a Google Maps link with coordinates. --}}
-                    @include('admin.orders._pin-field', ['pinPoint' => \App\Models\OnlineOrder::pinFromUrl(old('location_url')), 'urlInputId' => 'new-order-location-url'])
-                    {{-- ORD-24: or paste what the customer sent; a readable Sharelok / link / coordinates becomes the pin. --}}
-                    <label for="new-order-location-url" class="block text-sm font-medium text-gray-700">Sharelok / link Google Maps / koordinat <span class="font-normal text-gray-500">(opsional)</span></label>
-                    <input id="new-order-location-url" name="location_url" type="text" inputmode="url" autocomplete="off" value="{{ old('location_url') }}" maxlength="500" placeholder="Tempel Sharelok, atau -0.8951, 119.8561" class="mt-1 min-h-12 w-full rounded-lg border border-gray-300 px-3 py-2.5 text-base focus:border-black focus:outline-none focus:ring-2 focus:ring-black/10">
-                    @error('location_url')<p class="mt-1 text-sm text-red-700">{{ $message }}</p>@enderror
+                    {{-- ORD-23/ORD-24, card #209: the pin for "Pengiriman Dalam Kota" (Sharelok, link, coordinates or the map), required there. --}}
+                    @include('admin.orders._pin-field', ['urlInputId' => 'new-order-location-url', 'pinValue' => old('location_url'), 'strict' => true,
+                        'localNow' => old('fulfillment') === 'local_delivery', 'fulfillmentControl' => '#fulfillment'])
                 @endif
                 {{-- ORD-05: no "save as customer" box; a name with a valid number is remembered automatically. --}}
                 <p class="text-xs text-gray-500" data-new-customer @if (old('customer_id')) hidden @endif>Pelanggan baru otomatis tersimpan dari nama dan nomor WhatsApp ini.</p>
@@ -234,6 +231,10 @@
             radio.addEventListener('change', () => {
                 setField('fulfillment', address.type === 'intercity' ? 'intercity' : 'local_delivery');
                 setField('address', address.address); setField('postcode', address.postcode ?? '');
+                // Card #209: the saved pin comes with the address, and "Titik antar" shows at once where it is.
+                setField('location_url', address.location_url ?? '');
+                form.querySelector('[name="fulfillment"]')?.dispatchEvent(new Event('change', { bubbles: true }));
+                form.querySelector('[name="location_url"]')?.dispatchEvent(new Event('input', { bubbles: true }));
             });
             const text = el('span'); text.append(el('span', 'block font-semibold', address.label), el('span', 'block text-gray-600', `${address.address} ${address.postcode ?? ''}`));
             label.append(radio, text);

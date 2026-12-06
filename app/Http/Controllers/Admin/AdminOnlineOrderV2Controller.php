@@ -128,8 +128,22 @@ class AdminOnlineOrderV2Controller extends Controller
             'id' => $customer->id, 'name' => $customer->name, 'phone' => PhoneNumber::local($customer->phone),
             'addresses' => $customer->addresses->map(fn ($address) => [
                 'id' => $address->id, 'label' => $address->label, 'type' => $address->type, 'address' => $address->address, 'postcode' => $address->postcode,
+                // Card #209: the saved pin fills "Titik antar" with the address, so staff see it before saving.
+                'location_url' => DeliveryPin::withoutStorePin($address->location_url),
             ])->values(),
         ])->values()]);
+    }
+
+    /**
+     * Card #209: reads what staff pasted into "Titik antar" (a Sharelok short link is opened once on Google's own
+     * hosts, as on save). Answers only the point, or that it could not be read as a point in Palu.
+     */
+    public function readPin(Request $request): JsonResponse
+    {
+        $data = $request->validate(['text' => ['required', 'string', 'max:500']]);
+        $point = MapsLink::point($data['text']);
+
+        return response()->json($point ? ['readable' => true, 'point' => [$point['latitude'], $point['longitude']]] : ['readable' => false]);
     }
 
     public function updateDetails(OnlineOrderV2DetailsRequest $request, OnlineOrder $order): RedirectResponse

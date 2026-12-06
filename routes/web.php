@@ -211,6 +211,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin', 'cache.head
         Route::post('orders/uat-whatsapp', [AdminStorePaymentAccountController::class, 'uatWhatsapp'])->middleware('can:orders.payment-accounts')->name('orders.uat-whatsapp');
         Route::get('orders/product-search', [AdminOnlineOrderController::class, 'productSearch'])->name('orders.product-search');
         Route::get('orders/customer-search', [AdminOnlineOrderV2Controller::class, 'customerSearch'])->name('orders.customer-search');
+        // Card #209: a pasted Sharelok is read at once, so staff see where the pin is before saving.
+        Route::post('orders/read-pin', [AdminOnlineOrderV2Controller::class, 'readPin'])->middleware('throttle:30,1')->name('orders.pin.read');
         // ORD-05: saved customers (automatic), their orders and addresses; removal is Super Admin only.
         Route::prefix('customers')->name('customers.')->controller(AdminCustomerController::class)->group(function () {
             Route::get('/', 'index')->name('index');

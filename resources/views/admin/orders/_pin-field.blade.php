@@ -1,24 +1,68 @@
+@use('App\Support\DeliveryPin')
+@use('App\Support\MapsLink')
 {{--
-    ORD-23 (Owner 2026-11-15): staff place the delivery pin on the same map as the customer (from a Sharelok the
-    customer sent, for example). The point is written into the "Link Google Maps" field as a Google Maps link with
-    coordinates, which Biteship booking reads, and is saved with the surrounding form.
+    The delivery pin of an admin form: one field for what the customer sent (Sharelok, Google Maps link, coordinates)
+    and the same map as the customer's (ORD-23/ORD-24). The point is kept as a Google Maps link with coordinates,
+    which Biteship booking reads, and is saved with the surrounding form.
+
+    Card #209 (Owner 2026-12-06): with Pengiriman Dalam Kota the pin is required, and what was read is shown at once
+    ("Titik terbaca: ±6,2 km dari toko · sekitar Palu Selatan") so staff compare it with the written address before
+    saving. States (data-pin-state): empty, needed, loading, error, ok.
+
+    $urlInputId, $pinValue (the field's value), $strict (this form needs the pin for Dalam Kota), $localNow (Dalam
+    Kota is chosen now), $fulfillmentControl (selector of the form's "cara menerima" control), $withMap.
 --}}
 @php
-    $pinPoint ??= null;
+    $value = trim((string) ($pinValue ?? ''));
+    $point = MapsLink::fromText($value);
+    $strict = (bool) ($strict ?? false);
+    $needed = $strict && (bool) ($localNow ?? false);
+    $withMap = (bool) ($withMap ?? true);
+    $serverError = $errors->first('location_url');
+    $texts = [
+        'needed' => 'Belum ada titik antar. Tempel Sharelok dari customer di kolom ini, atau pasang titik di peta.',
+        'empty' => 'Tempel Sharelok, link Google Maps, atau koordinat dari customer; atau pasang titik di peta.',
+        'loading' => 'Membaca link Sharelok…',
+        'unreadable' => DeliveryPin::UNREADABLE,
+        'notPoint' => 'Belum terbaca sebagai titik. Tempel Sharelok, link Google Maps, atau koordinat seperti -0.8951, 119.8561.',
+        'outside' => 'Koordinat harus di Palu dan sekitarnya.',
+        'store' => DeliveryPin::AT_STORE_STAFF,
+        'failed' => 'Link belum bisa dibaca sekarang. Coba tempel lagi sebentar lagi, atau pasang titik di peta.',
+        'ok' => 'Titik terbaca: ',
+        'required' => '(wajib untuk Pengiriman Dalam Kota)',
+        'optional' => '(opsional)',
+    ];
+    [$state, $statusText] = match (true) {
+        $serverError !== '' => ['error', $serverError],
+        $point !== null && DeliveryPin::atStore($point) => ['error', $texts['store']],
+        $point !== null => ['ok', $texts['ok'].DeliveryPin::summary($point)],
+        $value !== '' => ['error', MapsLink::isGoogleUrl($value) ? $texts['unreadable'] : $texts['notPoint']],
+        $needed => ['needed', $texts['needed']],
+        default => ['empty', $texts['empty']],
+    };
+    $showsPoint = $point !== null && $state === 'ok';
     $config = ['origin' => [config('orders.shipping_quotes.origin.latitude'), config('orders.shipping_quotes.origin.longitude')],
         'kecamatan' => config('orders.shipping_quotes.kecamatan'), 'serviceArea' => config('orders.shipping_quotes.service_area'),
-        'placeSearchUrl' => 'https://photon.komoot.io/api/', 'googleKey' => config('services.google_maps.browser_key') ?: null, 'point' => $pinPoint ? [$pinPoint['latitude'], $pinPoint['longitude']] : null];
+        'placeSearchUrl' => 'https://photon.komoot.io/api/', 'googleKey' => config('services.google_maps.browser_key') ?: null,
+        'point' => $point ? [$point['latitude'], $point['longitude']] : null] + DeliveryPin::mapGuard(staff: true);
 @endphp
-<div class="rounded-lg border border-gray-200 bg-gray-50 p-3" data-pin-field data-pin-url="{{ $urlInputId }}" data-pin-chosen-text="Titik dipilih. Simpan formulir ini supaya titik tersimpan." data-config='@json($config)'>
-    <p class="text-sm font-medium text-gray-700">Titik antar <span class="font-normal text-gray-500">(Pengiriman Dalam Kota)</span></p>
-    <p class="mt-0.5 text-sm text-gray-600" data-pin-status role="status" aria-live="polite">{{ $pinPoint ? 'Titik antar terpasang. Kurir Biteship menuju titik ini.' : 'Belum ada titik. Pasang di peta, atau tempel Sharelok / koordinat dari customer di kolom di bawah.' }}</p>
-    <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
-        <button type="button" data-open-map class="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-gray-900 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black">
-            <svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
-            <span data-pin-empty @if ($pinPoint) hidden @endif>Pasang titik di peta</span>
-            <span data-pin-chosen @unless ($pinPoint) hidden @endunless>Ubah titik</span>
-        </button>
-        <a href="{{ $pinPoint ? 'https://www.google.com/maps?q='.$pinPoint['latitude'].','.$pinPoint['longitude'] : '#' }}" target="_blank" rel="noopener noreferrer" data-pin-maps data-pin-chosen @unless ($pinPoint) hidden @endunless class="inline-flex min-h-11 items-center text-sm font-semibold text-gray-900 underline underline-offset-2">Lihat di Maps</a>
+<div class="group rounded-lg border border-gray-200 bg-gray-50 p-3 data-[pin-state=error]:border-red-300 data-[pin-state=error]:bg-red-50 data-[pin-state=needed]:border-amber-400 data-[pin-state=needed]:bg-amber-50"
+    data-pin-field data-pin-state="{{ $state }}" data-pin-url="{{ $urlInputId }}" data-pin-strict="{{ $strict ? 1 : 0 }}" data-pin-fulfillment="{{ $fulfillmentControl ?? '' }}"
+    data-pin-read-url="{{ route('admin.orders.pin.read') }}" data-pin-texts='@json($texts)' data-config='@json($config)'>
+    <label for="{{ $urlInputId }}" class="block text-sm font-semibold text-gray-900">Titik antar <span class="font-normal text-gray-600" data-pin-mark>{{ $needed ? $texts['required'] : $texts['optional'] }}</span></label>
+    <input id="{{ $urlInputId }}" name="location_url" type="text" inputmode="url" autocomplete="off" value="{{ $value }}" maxlength="500" placeholder="Tempel Sharelok, atau -0.8951, 119.8561"
+        aria-describedby="{{ $urlInputId }}-status" @if ($needed) aria-required="true" @endif @if ($state === 'error') aria-invalid="true" @endif
+        class="mt-1 min-h-12 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-base focus:border-black focus:outline-none focus:ring-2 focus:ring-black/10 aria-[invalid=true]:border-red-500">
+    <p id="{{ $urlInputId }}-status" data-pin-status role="status" aria-live="polite" class="mt-2 text-sm leading-5 text-gray-700 group-data-[pin-state=error]:font-medium group-data-[pin-state=error]:text-red-800 group-data-[pin-state=needed]:font-medium group-data-[pin-state=needed]:text-amber-900 group-data-[pin-state=ok]:font-semibold group-data-[pin-state=ok]:text-gray-900">{{ $statusText }}</p>
+    <div class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
+        @if ($withMap)
+            <button type="button" data-open-map class="mt-1 inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-gray-900 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black">
+                <svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+                <span data-pin-empty @if ($showsPoint) hidden @endif>Pasang titik di peta</span>
+                <span data-pin-chosen @unless ($showsPoint) hidden @endunless>Ubah titik di peta</span>
+            </button>
+        @endif
+        <a href="{{ $showsPoint ? MapsLink::url($point) : '#' }}" target="_blank" rel="noopener noreferrer" data-pin-maps data-pin-chosen @unless ($showsPoint) hidden @endunless class="mt-1 inline-flex min-h-11 items-center text-sm font-semibold text-gray-900 underline underline-offset-2">Cek di Google Maps</a>
     </div>
 </div>
 @once

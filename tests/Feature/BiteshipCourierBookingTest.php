@@ -531,7 +531,7 @@ class BiteshipCourierBookingTest extends TestCase
 
         // Staff see the pin in Data penerima and can move it on the same map.
         $this->actingAs($this->staff)->get(route('admin.orders.show', $order))->assertOk()
-            ->assertSee('data-pin-field', false)->assertSee('data-pin-url="location_url"', false)->assertSee('Titik antar terpasang')->assertSee('id="location_url"', false);
+            ->assertSee('data-pin-field', false)->assertSee('data-pin-url="location_url"', false)->assertSee('data-open-map', false)->assertSee('Titik terbaca: ±')->assertSee('id="location_url"', false);
 
         // Off without automatic ongkir: the link keeps the Sharelok text and asks no pin.
         config(['orders.shipping_quotes.enabled' => false]);
@@ -615,7 +615,7 @@ class BiteshipCourierBookingTest extends TestCase
         // A website instant order: its checkout pin priced the ongkir, so neither the link nor the admin moves it.
         $instant = $this->instantOrder();
         $this->assertFalse($instant->customerFormAsksPin());
-        $this->get(route('admin.orders.show', $instant))->assertDontSee('data-pin-field', false);
+        $this->get(route('admin.orders.show', $instant))->assertDontSee('data-open-map', false);
     }
 
     public function test_staff_paste_the_customers_sharelok_or_coordinates_as_the_pin(): void
