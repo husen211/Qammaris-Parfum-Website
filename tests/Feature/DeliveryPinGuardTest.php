@@ -392,13 +392,17 @@ class DeliveryPinGuardTest extends TestCase
         $this->actingAs($this->staff);
         $this->get(route('admin.orders.create'))->assertOk()->assertSee('data-pin-paste-input', false)->assertSee('Tempel link Google Maps atau koordinat')
             ->assertSee('id="pin-paste-status"', false)->assertSee('"pinReadUrl":'.json_encode(route('admin.orders.pin.read')), false)
-            ->assertDontSee('place-search', false)->assertDontSee('photon.komoot.io', false)->assertDontSee('Cari jalan, gedung, atau tempat');
+            ->assertDontSee('place-search', false)->assertDontSee('photon.komoot.io', false)->assertDontSee('Cari jalan, gedung, atau tempat')
+            // Owner 2026-12-06: while a Sharelok is read the map is covered (hidden until then) and the field's line can say "wait".
+            ->assertSee('data-map-reading hidden aria-hidden="true"', false)->assertSee('Mencari titik dari link…')
+            ->assertSee('Link Sharelok masih dibaca. Tunggu sampai titiknya terbaca, lalu simpan lagi.');
 
         // Order link: the same dialog, read through the public endpoint.
         auth()->logout();
         $order = $this->paidV2Order('local_delivery');
         $this->get(route('orders.customer.show', $order->customer_token_encrypted))->assertOk()->assertSee('data-order-pin', false)->assertSee('data-pin-paste-input', false)
-            ->assertSee('"pinReadUrl":'.json_encode(route('delivery-pin.read')), false)->assertDontSee('place-search', false)->assertDontSee('photon.komoot.io', false);
+            ->assertSee('"pinReadUrl":'.json_encode(route('delivery-pin.read')), false)->assertDontSee('place-search', false)->assertDontSee('photon.komoot.io', false)
+            ->assertSee('data-map-reading hidden aria-hidden="true"', false)->assertSee('Mencari titik dari link…');
     }
 
     public function test_the_admin_forms_show_titik_antar_as_required_and_what_was_read(): void

@@ -1,7 +1,7 @@
 // Card #209: the map dialog never hands back a pin on the store, and the admin's "Titik antar" field says what it read.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { atStore, isShortMapsLink, pasteTexts, pinFieldState, pinPaste, pinReadText, reasonText, storePinGuard, usePinState } from '../../resources/js/checkout-shipping/logic.js';
+import { atStore, isShortMapsLink, latestRead, LINK_READ_TIMEOUT, pasteTexts, pinFieldState, pinPaste, pinReadText, reasonText, storePinGuard, usePinState } from '../../resources/js/checkout-shipping/logic.js';
 
 const origin = [-0.8981125, 119.8594844];
 const petobo = [-0.9385, 119.9055];
@@ -254,3 +254,173 @@ test('an answer for a link that was replaced meanwhile is ignored; opening the d
     assert.equal(ui.status.textContent, '');
     assert.equal(ui.invalid(), false);
 });
+
+// Owner 2026-12-06: while a pasted Sharelok is being read the map still shows the old pin. It is covered and
+// "Pakai titik ini" waits; the cover always comes off, and a late answer never moves the map.
+const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+const slowLink = () => {
+    const calls = [];
+    const readLink = (text, signal) => new Promise((resolve, reject) => {
+        calls.push({ text, signal, resolve, reject });
+        signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+    });
+
+    return { calls, readLink };
+};
+
+test('a Sharelok read covers the map until the answer: cover off, then the map moves, then the message', async () => {
+    const link = 'https://maps.app.goo.gl/AbCdEf123';
+    const { calls, readLink } = slowLink();
+    const events = [];
+    const ui = pasteUi();
+    ui.status = new Proxy({ dataset: {}, text: '' }, { get: (target, key) => (key === 'textContent' ? target.text : target[key]),
+        set: (target, key, value) => { if (key === 'textContent') { target.text = value; events.push(`say:${value}`); } else target[key] = value; return true; } });
+    ui.paste = pinPaste(ui, config, { readLink, moveTo: (point) => events.push(`move:${point.join()}`), reading: (on) => events.push(`cover:${on}`) });
+    ui.input.value = link;
+    const done = ui.paste.handle({ now: true });
+    await tick();
+    assert.deepEqual(events, ['say:Membaca link…', 'cover:true'], 'nothing moves while the link is read');
+    calls[0].resolve(petobo);
+    assert.equal(await done, true);
+    assert.deepEqual(events.slice(2), ['cover:false', `move:${petobo.join()}`, `say:${pasteTexts.ok}`]);
+});
+
+test('"Pakai titik ini" waits while a link is read and says why; afterwards the store rule decides again', () => {
+    const ui = dialog(petobo);
+    const guard = storePinGuard(ui, config);
+    guard.watch(ui.map);
+    assert.equal(guard.allows(), true);
+
+    guard.reading(true);
+    assert.equal(ui.disabled(), true);
+    assert.equal(ui.hint.textContent, pasteTexts.wait);
+    const before = ui.message.textContent;
+    assert.equal(guard.allows(), false, 'the old pin cannot be picked');
+    assert.equal(ui.message.textContent, before, 'the reason is said once, above the button');
+    // The map moving underneath (a kecamatan chip) does not free the button early.
+    ui.map.moveTo([-0.87, 119.9]);
+    assert.equal(ui.disabled(), true);
+
+    guard.reading(false);
+    assert.equal(ui.disabled(), false);
+    assert.equal(ui.hint.textContent, '');
+    assert.equal(guard.allows(), true);
+
+    // Read onto the store: the wait ends and the store hint takes over.
+    guard.reading(true);
+    ui.map.moveTo(origin);
+    guard.reading(false);
+    assert.equal(ui.disabled(), true);
+    assert.equal(ui.hint.textContent, config.storeHint);
+});
+
+test('an unreadable link, a failed request and a link that takes too long all take the cover off and leave the map', async () => {
+    const covers = [];
+    const moved = [];
+    const make = (readLink, timeout) => {
+        const ui = pasteUi();
+        ui.paste = pinPaste(ui, config, { readLink, timeout, moveTo: (point) => moved.push(point), reading: (on) => covers.push(on) });
+        ui.input.value = 'https://maps.app.goo.gl/Lambat1234';
+
+        return ui;
+    };
+    let ui = make(async () => null);
+    assert.equal(await ui.paste.handle({ now: true }), false);
+    assert.equal(ui.status.textContent, pasteTexts.unreadable);
+
+    ui = make(async () => { throw new TypeError('Failed to fetch'); });
+    assert.equal(await ui.paste.handle({ now: true }), false);
+    assert.equal(ui.status.textContent, pasteTexts.failed);
+
+    // No answer at all: the browser gives up a little after the server would have, and aborts the request.
+    const slow = slowLink();
+    ui = make(slow.readLink, 20);
+    assert.equal(await ui.paste.handle({ now: true }), false);
+    assert.equal(ui.status.textContent, pasteTexts.failed);
+    assert.equal(ui.status.dataset.state, 'error');
+    assert.equal(slow.calls[0].signal.aborted, true);
+    // A reader that ignores the abort is not waited for either, and its late point is dropped.
+    let release;
+    ui = make(() => new Promise((resolve) => { release = resolve; }), 20);
+    assert.equal(await ui.paste.handle({ now: true }), false);
+    release(petobo);
+    await tick(5);
+    assert.equal(ui.status.textContent, pasteTexts.failed);
+
+    assert.deepEqual(covers, [true, false, true, false, true, false, true, false], 'never left covered');
+    assert.deepEqual(moved, []);
+    assert.ok(LINK_READ_TIMEOUT > 10000 && LINK_READ_TIMEOUT <= 15000, 'a little above the server\'s ten seconds');
+});
+
+test('a second paste while the first link is still being read wins; the late answer moves nothing', async () => {
+    const first = 'https://maps.app.goo.gl/Pertama111';
+    const second = 'https://maps.app.goo.gl/Kedua22222';
+    const { calls, readLink } = slowLink();
+    const covers = [];
+    const ui = pasteUi();
+    ui.paste = pinPaste(ui, config, { readLink, moveTo: (point) => ui.moved.push(point), reading: (on) => covers.push(on) });
+    ui.input.value = first;
+    const one = ui.paste.handle({ now: true });
+    await tick();
+    ui.input.value = second;
+    const two = ui.paste.handle({ now: true });
+    await tick();
+    assert.equal(calls[0].signal.aborted, true, 'the first request is cancelled');
+    assert.deepEqual(covers, [true, false, true], 'still covered for the second link');
+    // The first answer arrives late anyway.
+    calls[0].resolve([-0.87, 119.9]);
+    assert.equal(await one, false);
+    assert.deepEqual(ui.moved, []);
+    assert.equal(ui.status.textContent, 'Membaca link…');
+    calls[1].resolve(petobo);
+    assert.equal(await two, true);
+    assert.deepEqual(ui.moved, [petobo]);
+    assert.deepEqual(covers, [true, false, true, false]);
+
+    // Emptying the field or opening the dialog again while reading drops the read and uncovers the map.
+    ui.input.value = first;
+    const three = ui.paste.handle({ now: true });
+    await tick();
+    ui.paste.clear();
+    assert.deepEqual(covers.slice(4), [true, false]);
+    calls[2].resolve(petobo);
+    assert.equal(await three, false);
+    assert.deepEqual(ui.moved, [petobo]);
+    assert.equal(ui.status.textContent, '');
+});
+
+test('the admin field reads one link at a time: busy while it waits, the newest answer only, failure when it ends badly', async () => {
+    const { calls, readLink } = slowLink();
+    const busy = [];
+    const reader = latestRead(readLink, { timeout: 30, onBusy: (on) => busy.push(on) });
+    assert.equal(reader.busy(), false);
+    const one = reader.read('https://maps.app.goo.gl/Pertama111');
+    await tick();
+    assert.equal(reader.busy(), true);
+    const two = reader.read('https://maps.app.goo.gl/Kedua22222');
+    await tick();
+    calls[0].resolve(origin);
+    assert.equal(await one, null, 'superseded: nothing to show');
+    calls[1].resolve(petobo);
+    assert.deepEqual(await two, { kind: 'point', point: petobo });
+    assert.equal(reader.busy(), false);
+
+    const three = reader.read('https://maps.app.goo.gl/Ketiga3333');
+    await tick();
+    calls[2].resolve(null);
+    assert.deepEqual(await three, { kind: 'unreadable' });
+    const four = reader.read('https://maps.app.goo.gl/Keempat444');
+    await tick();
+    calls[3].reject(new Error('read'));
+    assert.deepEqual(await four, { kind: 'failed' });
+    assert.deepEqual(await reader.read('https://maps.app.goo.gl/Kelima5555'), { kind: 'failed' }, 'no answer within the time');
+    assert.equal(calls[4].signal.aborted, true);
+
+    const six = reader.read('https://maps.app.goo.gl/Keenam6666');
+    await tick();
+    reader.cancel();
+    assert.equal(await six, null);
+    assert.equal(reader.busy(), false);
+    assert.deepEqual(busy, [true, false, true, false, true, false, true, false, true, false, true, false]);
+});
+

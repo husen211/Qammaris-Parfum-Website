@@ -18,6 +18,9 @@ final class MapsLink
 
     private const GOOGLE_HOST = '/(^|\.)(google\.[a-z.]{2,8}|goo\.gl)$/';
 
+    /** All hops of one Sharelok together. The pages wait a little longer (`LINK_READ_TIMEOUT` in the browser). */
+    public const READ_SECONDS = 10;
+
     /** @return array{latitude: float, longitude: float}|null */
     public static function point(?string $input): ?array
     {
@@ -77,9 +80,14 @@ final class MapsLink
     /** The link a Sharelok short link leads to, following at most five redirects that stay on Google. */
     private static function resolve(string $url): ?string
     {
+        $deadline = microtime(true) + self::READ_SECONDS;
         try {
             for ($hop = 0; $hop < 5; $hop++) {
-                $response = Http::withOptions(['allow_redirects' => false])->timeout(5)->connectTimeout(3)
+                $left = $deadline - microtime(true);
+                if ($left <= 0.5) {
+                    return null;
+                }
+                $response = Http::withOptions(['allow_redirects' => false])->timeout(min(5, $left))->connectTimeout(min(3, $left))
                     ->withHeaders(['User-Agent' => 'QammarisPerfumes/1.0 (+https://qammarisparfum.id)'])->get($url);
                 $next = $response->header('Location');
                 if (! $response->redirect() || $next === '') {

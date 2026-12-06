@@ -26,6 +26,7 @@
         'needed' => 'Belum ada titik antar. Tempel Sharelok dari customer di kolom ini, atau pasang titik di peta.',
         'empty' => 'Tempel Sharelok, link Google Maps, atau koordinat dari customer; atau pasang titik di peta.',
         'loading' => 'Membaca link Sharelok…',
+        'wait' => 'Link Sharelok masih dibaca. Tunggu sampai titiknya terbaca, lalu simpan lagi.',
         'unreadable' => DeliveryPin::UNREADABLE,
         'notPoint' => 'Belum terbaca sebagai titik. Tempel Sharelok, link Google Maps, atau koordinat seperti -0.8951, 119.8561.',
         'outside' => 'Koordinat harus di Palu dan sekitarnya.',
@@ -58,7 +59,11 @@
     <input id="{{ $urlInputId }}" name="location_url" type="text" inputmode="url" autocomplete="off" value="{{ $value }}" maxlength="500" placeholder="Tempel Sharelok, atau -0.8951, 119.8561"
         aria-describedby="{{ $urlInputId }}-status" @if ($needed) aria-required="true" @endif @if ($state === 'error') aria-invalid="true" @endif
         class="mt-1 min-h-12 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-base focus:border-black focus:outline-none focus:ring-2 focus:ring-black/10 aria-[invalid=true]:border-red-500">
-    <p id="{{ $urlInputId }}-status" data-pin-status role="status" aria-live="polite" class="mt-2 text-sm leading-5 text-gray-700 group-data-[pin-state=error]:font-medium group-data-[pin-state=error]:text-red-800 group-data-[pin-state=needed]:font-medium group-data-[pin-state=needed]:text-amber-900 group-data-[pin-state=ok]:font-semibold group-data-[pin-state=ok]:text-gray-900">{{ $statusText }}</p>
+    <div class="mt-2 flex items-start gap-2">
+        {{-- Busy: only "Membaca link Sharelok…" with a spinner (none under reduced motion), never the previous point. --}}
+        <svg aria-hidden="true" class="mt-0.5 hidden h-4 w-4 shrink-0 animate-spin text-gray-700 motion-safe:group-data-[pin-state=loading]:block" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-opacity=".2" stroke-width="3"/><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+        <p id="{{ $urlInputId }}-status" data-pin-status role="status" aria-live="polite" class="text-sm leading-5 text-gray-700 group-data-[pin-state=error]:font-medium group-data-[pin-state=error]:text-red-800 group-data-[pin-state=loading]:font-medium group-data-[pin-state=needed]:font-medium group-data-[pin-state=needed]:text-amber-900 group-data-[pin-state=ok]:font-semibold group-data-[pin-state=ok]:text-gray-900">{{ $statusText }}</p>
+    </div>
     <div class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
         @if ($withMap)
             <button type="button" data-open-map class="mt-1 inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-gray-900 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black">

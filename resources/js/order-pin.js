@@ -3,7 +3,7 @@
 // Google Maps link (card #209). "Pakai titik ini" sends the point; the server checks it is in Palu and saves it on the order.
 // ORD-23: a [data-pin-field] fills its form instead (the order link's form, the admin's recipient details and the
 // admin's new order); the point is saved with that form.
-import { locationText, pinFieldState, pinReadText, storePinGuard } from './checkout-shipping/logic.js';
+import { latestRead, locationText, pinFieldState, pinReadText, storePinGuard } from './checkout-shipping/logic.js';
 import { createPinMap } from './checkout-shipping/pin-map.js';
 import { pasteField } from './checkout-shipping/pin-paste.js';
 
@@ -61,11 +61,13 @@ function pinField(field, picker) {
     const needed = () => field.dataset.pinStrict === '1' && local();
     // Owner 2026-12-06: the customer books the courier, so the pin is optional for Dalam Kota and the field says why.
     const byCustomer = () => field.dataset.pinCustomerCourier === '1' && !needed() && local();
-    let controller = null;
     let timer = null;
 
     const show = (state, text, point = null) => {
         field.dataset.pinState = state;
+        // While a Sharelok is being read the line says only that: no old point, no Google Maps link.
+        if (state === 'loading') field.setAttribute('aria-busy', 'true');
+        else field.removeAttribute('aria-busy');
         status.textContent = text;
         if (state === 'error') input.setAttribute('aria-invalid', 'true');
         else input.removeAttribute('aria-invalid');
@@ -86,31 +88,32 @@ function pinField(field, picker) {
         }
     };
     // A Sharelok short link carries no coordinates: the server opens it once (as it does on save) and answers the point.
-    const readLink = async (value) => {
-        controller = new AbortController();
-        try {
-            const response = await fetch(field.dataset.pinReadUrl, {
-                method: 'POST', signal: controller.signal, credentials: 'same-origin',
-                headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': input.form?.querySelector('[name="_token"]')?.value ?? '' },
-                body: JSON.stringify({ text: value }),
-            });
-            if (!response.ok) throw new Error('read');
-            const answer = await response.json();
-            if (input.value.trim() !== value) return;
-            if (!answer.readable) {
-                show('error', texts.unreadable);
+    // One read at a time, and it always ends: a slow or failed read says so instead of leaving "Membaca link…" up.
+    const reader = latestRead(async (value, signal) => {
+        const response = await fetch(field.dataset.pinReadUrl, {
+            method: 'POST', signal, credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': input.form?.querySelector('[name="_token"]')?.value ?? '' },
+            body: JSON.stringify({ text: value }),
+        });
+        if (!response.ok) throw new Error('read');
+        const answer = await response.json();
 
-                return;
-            }
-            // Kept as coordinates, so saving does not depend on reading the link a second time.
-            input.value = `https://www.google.com/maps?q=${answer.point[0].toFixed(6)},${answer.point[1].toFixed(6)}`;
-            showState(pinFieldState(input.value, config), true);
-        } catch (error) {
-            if (error.name !== 'AbortError' && input.value.trim() === value) show('error', texts.failed);
+        return answer.readable ? answer.point : null;
+    });
+    const readLink = async (value) => {
+        const answer = await reader.read(value);
+        if (!answer || input.value.trim() !== value) return;
+        if (answer.kind !== 'point') {
+            show('error', answer.kind === 'failed' ? texts.failed : texts.unreadable);
+
+            return;
         }
+        // Kept as coordinates, so saving does not depend on reading the link a second time.
+        input.value = `https://www.google.com/maps?q=${answer.point[0].toFixed(6)},${answer.point[1].toFixed(6)}`;
+        showState(pinFieldState(input.value, config), true);
     };
     const refresh = () => {
-        controller?.abort();
+        reader.cancel();
         clearTimeout(timer);
         const value = input.value.trim();
         const state = pinFieldState(value, config);
@@ -129,6 +132,13 @@ function pinField(field, picker) {
         if (['empty', 'needed'].includes(field.dataset.pinState)) showState({ kind: 'empty' });
     };
     input.addEventListener('input', refresh);
+    // Saving while the link is still being read would save a point nobody has seen: wait for the line to say what it read.
+    input.form?.addEventListener('submit', (event) => {
+        if (field.dataset.pinState !== 'loading' || field.getClientRects().length === 0) return;
+        event.preventDefault();
+        status.textContent = texts.wait;
+        input.focus();
+    });
     controls.forEach((control) => control.addEventListener('change', markNeeded));
     markNeeded();
 
@@ -148,7 +158,7 @@ function setup(root, choose) {
         pending = point;
         map?.setView(point, 17);
     };
-    const paste = pasteField(dialog, config, moveTo);
+    const paste = pasteField(dialog, config, moveTo, guard);
 
     const close = () => {
         if (dialog.open) dialog.close();

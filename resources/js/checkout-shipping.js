@@ -228,7 +228,7 @@ function setup(root) {
     const paste = pasteField(mapDialog, config, (point) => {
         pasted = point;
         map?.setView(point, 17);
-    });
+    }, pinGuard);
 
     const openMap = async (message) => {
         openDialog(mapDialog);

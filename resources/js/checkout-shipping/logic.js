@@ -189,8 +189,10 @@ export function usePinState(center, guard) {
  */
 export function storePinGuard({ button, hint, message }, guard) {
     let map = null;
+    let reading = false;
     const update = () => {
-        const state = usePinState(map?.center(), guard);
+        // While a pasted link is still being read the map shows the old pin: it cannot be picked either.
+        const state = reading ? { blocked: true, hint: pasteTexts.wait } : usePinState(map?.center(), guard);
         if (state.blocked) button.setAttribute('aria-disabled', 'true');
         else button.removeAttribute('aria-disabled');
         if (hint && hint.textContent !== state.hint) hint.textContent = state.hint;
@@ -205,9 +207,14 @@ export function storePinGuard({ button, hint, message }, guard) {
             update();
         },
         update,
+        reading: (on) => {
+            reading = Boolean(on);
+            update();
+        },
         allows: () => {
             if (!update().blocked) return true;
-            message.textContent = guard.storeMessage ?? guard.storeHint ?? '';
+            // While a link is read the reason already stands above the button; saying it twice helps nobody.
+            if (!reading) message.textContent = guard.storeMessage ?? guard.storeHint ?? '';
 
             return false;
         },
@@ -246,6 +253,7 @@ export function pinFieldState(text, config) {
 /** Card #209: what the pin map's paste field says. The store refusal comes from the page (staff or customer wording). */
 export const pasteTexts = {
     loading: 'Membaca link…',
+    wait: 'Titik dari link masih dicari. Tunggu sampai peta pindah.',
     ok: 'Peta pindah ke titik yang ditempel. Periksa pin, geser sedikit bila belum tepat.',
     unreadable: 'Link ini belum bisa dibaca. Buka link-nya di Google Maps lalu salin koordinatnya ke sini, atau geser peta ke titik antar.',
     notPoint: 'Belum terbaca sebagai titik. Tempel link Google Maps atau koordinat seperti -0.8951, 119.8561, atau geser peta.',
@@ -253,15 +261,64 @@ export const pasteTexts = {
     failed: 'Link belum bisa dibaca sekarang. Coba tempel lagi sebentar lagi, atau geser peta ke titik antar.',
 };
 
+/** A little above the server, which gives a Sharelok ten seconds in all (`MapsLink::READ_SECONDS`). */
+export const LINK_READ_TIMEOUT = 12000;
+
+/**
+ * Card #209 (Owner 2026-12-06): one Sharelok read at a time. `read(text)` answers { kind: 'point', point },
+ * { kind: 'unreadable' } or { kind: 'failed' } (network error, refusal, or no answer within `timeout`), and null when
+ * a newer read or `cancel()` came first, so a late answer never moves anything. `onBusy(true|false)` brackets the
+ * wait and always ends: it is what covers the map and holds "Pakai titik ini".
+ */
+export function latestRead(readLink, { timeout = LINK_READ_TIMEOUT, onBusy = () => {} } = {}) {
+    let current = null;
+    const finish = (job) => {
+        if (current !== job) return false;
+        clearTimeout(job.timer);
+        current = null;
+        onBusy(false);
+
+        return true;
+    };
+    const cancel = () => {
+        const job = current;
+        if (!job) return;
+        finish(job);
+        job.controller.abort();
+    };
+
+    return {
+        busy: () => current !== null,
+        cancel,
+        read: async (text) => {
+            cancel();
+            const job = { controller: new AbortController(), timer: null };
+            current = job;
+            onBusy(true);
+            const answer = await new Promise((resolve) => {
+                job.timer = setTimeout(() => {
+                    resolve({ kind: 'failed' });
+                    job.controller.abort();
+                }, timeout);
+                Promise.resolve().then(() => readLink(text, job.controller.signal))
+                    .then((point) => resolve(point ? { kind: 'point', point } : { kind: 'unreadable' }), () => resolve({ kind: 'failed' }));
+            });
+
+            return finish(job) ? answer : null;
+        },
+    };
+}
+
 /**
  * Card #209 (Owner 2026-12-06): the pin map's field takes what was pasted (Google Maps link, Sharelok, coordinates)
  * instead of searching places, and the map jumps there so the result is seen before "Pakai titik ini".
  * `moveTo(point)` moves the map; `readLink(text, signal)` asks the server for a Sharelok's point (null: not readable).
  * `handle({ now })` answers true once the map has moved; typing waits for a pause, a paste or Enter does not.
+ * `reading(true|false)` says a Sharelok is being read: the page covers the map and holds "Pakai titik ini" meanwhile.
  */
-export function pinPaste({ input, status }, config, { moveTo, readLink, pause = 600 }) {
+export function pinPaste({ input, status }, config, { moveTo, readLink, pause = 600, reading = () => {}, timeout = LINK_READ_TIMEOUT }) {
     let timer = null;
-    let controller = null;
+    const reader = latestRead(readLink, { timeout, onBusy: reading });
     const say = (state, text) => {
         status.dataset.state = state;
         if (status.textContent !== text) status.textContent = text;
@@ -285,22 +342,16 @@ export function pinPaste({ input, status }, config, { moveTo, readLink, pause = 
     };
     const read = async (value) => {
         say('loading', pasteTexts.loading);
-        controller = new AbortController();
-        try {
-            const point = await readLink(value, controller.signal);
-            if (input.value.trim() !== value) return false;
-            if (!point) {
-                say('error', pasteTexts.unreadable);
-
-                return false;
-            }
-
-            return settle(pinFieldState(`${Number(point[0]).toFixed(6)}, ${Number(point[1]).toFixed(6)}`, config));
-        } catch (error) {
-            if (error?.name !== 'AbortError' && input.value.trim() === value) say('error', pasteTexts.failed);
+        // The cover is off before the map moves, and the map moves before the message.
+        const answer = await reader.read(value);
+        if (!answer || input.value.trim() !== value) return false;
+        if (answer.kind !== 'point') {
+            say('error', answer.kind === 'failed' ? pasteTexts.failed : pasteTexts.unreadable);
 
             return false;
         }
+
+        return settle(pinFieldState(`${Number(answer.point[0]).toFixed(6)}, ${Number(answer.point[1]).toFixed(6)}`, config));
     };
     const run = () => {
         const value = input.value.trim();
@@ -310,7 +361,7 @@ export function pinPaste({ input, status }, config, { moveTo, readLink, pause = 
     };
     const stop = () => {
         clearTimeout(timer);
-        controller?.abort();
+        reader.cancel();
     };
 
     return {

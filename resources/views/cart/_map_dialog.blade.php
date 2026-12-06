@@ -30,6 +30,12 @@
                 Temukan lokasi saya
             </button>
             <p data-map-loading class="absolute inset-0 z-[400] flex items-center justify-center text-sm text-gray-600">Memuat peta…</p>
+            {{-- Card #209 (Owner 2026-12-06): while a pasted Sharelok is being read the map is covered, so the pin still on
+                 screen is not taken for the answer. The status line above and the button's hint say it for screen readers. --}}
+            <div data-map-reading hidden aria-hidden="true" class="absolute inset-0 z-[600] flex flex-col items-center justify-center gap-3 bg-white/85 px-6 text-center text-brand-black">
+                <svg class="h-9 w-9 animate-spin motion-reduce:hidden" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-opacity=".2" stroke-width="3"/><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+                <p class="text-base font-semibold">Mencari titik dari link…</p>
+            </div>
         </div>
         <div class="border-t border-gray-200 px-4 pb-4 pt-3">
             <p data-map-message role="status" aria-live="polite" class="text-sm leading-5 text-gray-700">Tempel link Google Maps, pilih kecamatan, atau geser peta sampai pin tepat di titik antar.</p>

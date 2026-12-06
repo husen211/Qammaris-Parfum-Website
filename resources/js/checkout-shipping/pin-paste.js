@@ -3,9 +3,18 @@
 // the order link and the admin forms.
 import { pinPaste } from './logic.js';
 
-/** `moveTo(point)` moves the dialog's map. Returns { clear } for when the dialog opens again. */
-export function pasteField(dialog, config, moveTo) {
+/**
+ * `moveTo(point)` moves the dialog's map. Returns { clear } for when the dialog opens again.
+ * While a Sharelok is being read the map is covered ("Mencari titik dari link…") and `guard` (the store guard) holds
+ * "Pakai titik ini", so the pin still on screen is never taken for the answer.
+ */
+export function pasteField(dialog, config, moveTo, guard = null) {
     const input = dialog.querySelector('[data-pin-paste-input]');
+    const cover = dialog.querySelector('[data-map-reading]');
+    const reading = (on) => {
+        if (cover) cover.hidden = !on;
+        guard?.reading(on);
+    };
     const token = () => document.querySelector('meta[name="csrf-token"]')?.content ?? document.querySelector('input[name="_token"]')?.value ?? '';
     // A Sharelok short link carries no coordinates: the server opens it on Google's own hosts and answers the point.
     const readLink = async (text, signal) => {
@@ -19,7 +28,9 @@ export function pasteField(dialog, config, moveTo) {
 
         return answer.readable ? answer.point : null;
     };
-    const paste = pinPaste({ input, status: dialog.querySelector('[data-pin-paste-status]') }, config, { moveTo, readLink });
+    const paste = pinPaste({ input, status: dialog.querySelector('[data-pin-paste-status]') }, config, { moveTo, readLink, reading });
+    // Closed while a link was being read: the read is dropped and nothing is left covered.
+    dialog.addEventListener('close', () => paste.clear());
     // A paste (or Enter) is a finished answer: the keyboard gets out of the map's way. Typing is left alone.
     const handle = async (now) => {
         if (await paste.handle({ now }) && now) input.blur();
