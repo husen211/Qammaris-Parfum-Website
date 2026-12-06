@@ -7,3 +7,10 @@ Pesanan sintetis QAM-0029 dan admin sintetis sementara; keduanya beserta pelangg
 - Belum diuji: peta dan pencarian Google, karena key baru ada setelah billing Google Cloud aktif.
 
 Tes: `MapsLink` lewat form admin (koordinat, link `%2C`, Sharelok pendek yang di-redirect ke `!3d…!4d…`, Sharelok tak terbaca, di luar Palu, teks bebas, host bukan Google, Buat pesanan) dan `pointFromText` di `tests/js/checkout-shipping.test.mjs`.
+
+## Peta Google aktif (2026-12-07)
+
+- Billing akun Qammaris aktif setelah deposit sekali Rp500.000 (Owner). Key "Lokal laptop" di `.env` lokal, key "Website live" di `.env` server; nilai key tidak dicatat.
+- Lokal, checkout, HP 390×844 dan desktop 1440×900: dialog titik antar memakai Google Maps (`.gm-style`, tanpa Leaflet); tempel `-0.9105, 119.8790` → "Pakai titik ini" → "±2,6 km dari toko", peta kecil juga Google; ongkir instan GrabExpress Rp12.000, GoSend Rp15.500. Console tanpa error Google. Tidak ada pesanan dibuat.
+- Batas harian tidak bisa dipasang: kuota "Map loads per day" tertulis Unlimited dan tidak bisa diubah; selama masa uji coba, kredit gratis Google menjadi pengaman.
+- Belum diuji: HP sungguhan.
