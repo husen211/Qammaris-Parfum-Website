@@ -31,8 +31,14 @@
     $sectionTitle = 'font-mayluxa text-xl text-brand-black';
     // On the checkout these are the page's own sections (h2); on the order link they sit under its own h2.
     $heading = ($contactFields ?? false) ? 'h2' : 'h3';
-    // ORD-30: around the store = Palu, Sigi or Donggala in Sulawesi Tengah (both the kelurahan and Biteship labels name the province).
-    $nearStore = $selectedKind === 'instant' || ((bool) preg_match('/\b(palu|sigi|donggala)\b/i', (string) $areaLabel) && (bool) preg_match('/sulawesi tengah/i', (string) $areaLabel));
+    // ORD-30 (Owner 2026-12-07): a kelurahan in config pin_required_areas needs the pin, for every courier. A Biteship
+    // row without a kelurahan (no kode) keeps the optional pin around Palu, Sigi and Donggala, as before.
+    $areaKode = old('delivery_area_kode');
+    $pinRequired = $areaLabel && \App\Support\DeliveryPin::requiredForKode($areaKode);
+    $nearStore = $selectedKind === 'instant' || $pinRequired || (! $areaKode && (bool) preg_match('/(palu|sigi|donggala)/i', (string) $areaLabel) && (bool) preg_match('/sulawesi tengah/i', (string) $areaLabel));
+    $pinLatitude = $pinPoint[0] ?? null;
+    $pinLongitude = $pinPoint[1] ?? null;
+    $pinOutside = $pinPoint && ! \App\Support\MapsLink::inArea(['latitude' => (float) $pinLatitude, 'longitude' => (float) $pinLongitude]);
     $store = config('store.profile');
 @endphp
 <div data-shipping-quotes data-config='@json($config)' class="space-y-6">
@@ -74,22 +80,27 @@
         </div>
         {{-- ORD-26/ORD-30: the optional map pin, for instant couriers around the store only. Before a destination is
              chosen the card shows with its button unavailable; a destination far from the store hides it. --}}
-        <div data-instant-pin class="space-y-3 border border-gray-200 p-4" @if ($areaLabel && ! $nearStore) hidden @endif>
+        <div data-instant-pin data-pin-required="{{ $pinRequired ? 'true' : 'false' }}" class="space-y-3 border border-gray-200 p-4 data-[invalid=true]:border-red-700" @if ($areaLabel && ! $nearStore) hidden @endif @error('pin_latitude') data-invalid="true" @enderror>
+            <input type="hidden" name="pin_latitude" value="{{ $pinLatitude }}" data-pin-latitude>
+            <input type="hidden" name="pin_longitude" value="{{ $pinLongitude }}" data-pin-longitude>
             <div class="flex items-start gap-3">
                 <svg aria-hidden="true" class="mt-0.5 h-6 w-6 shrink-0 text-[#8A6A2E]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
                 <div class="min-w-0 flex-1">
-                    <p class="text-sm font-medium text-brand-black">Pin alamat <span class="font-normal text-gray-500">(opsional)</span></p>
+                    <p class="text-sm font-medium text-brand-black">Pin alamat <span aria-hidden="true" data-pin-required-mark @unless ($pinRequired) hidden @endunless>*</span><span class="font-normal text-gray-500" data-pin-optional-mark @if ($pinRequired) hidden @endif>(opsional)</span></p>
                     <p class="mt-0.5 text-sm leading-5 text-gray-600">Tandai titik alamat untuk menggunakan kurir instan</p>
                 </div>
             </div>
-            <button type="button" data-open-location @if ($selectedKind === 'instant') hidden @endif @unless ($areaLabel) disabled @endunless aria-describedby="pin-locked" class="flex min-h-12 w-full items-center justify-center gap-2 border border-brand-black bg-white px-4 text-base font-medium text-brand-black [touch-action:manipulation] active:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black disabled:cursor-not-allowed disabled:border-gray-300 disabled:text-gray-500 disabled:active:bg-white">
+            <button type="button" data-open-location @if ($selectedKind === 'instant' || $pinPoint) hidden @endif @unless ($areaLabel) disabled @endunless aria-describedby="pin-locked" class="flex min-h-12 w-full items-center justify-center gap-2 border border-brand-black bg-white px-4 text-base font-medium text-brand-black [touch-action:manipulation] active:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black disabled:cursor-not-allowed disabled:border-gray-300 disabled:text-gray-500 disabled:active:bg-white">
                 Tandai lokasi
             </button>
+            <p id="pin-error" data-pin-error role="alert" class="text-sm text-red-700" @unless ($errors->has('pin_latitude') || $errors->has('pin_longitude')) hidden @endunless>{{ $errors->first('pin_latitude') ?: $errors->first('pin_longitude') ?: \App\Support\DeliveryPin::REQUIRED_IN_AREA }}</p>
             <p id="pin-locked" data-pin-locked @if ($areaLabel) hidden @endif class="text-xs leading-5 text-gray-500">Pilih daerah pengiriman di atas dulu.</p>
-            <div data-pin-summary @if ($selectedKind !== 'instant') hidden @endif class="flex flex-wrap items-center justify-between gap-2 bg-[#FAF8F3] px-3 py-2 text-sm text-brand-black">
+            <div data-pin-summary @if ($selectedKind !== 'instant' && ! $pinPoint) hidden @endif class="flex flex-wrap items-center justify-between gap-2 bg-[#FAF8F3] px-3 py-2 text-sm text-brand-black">
                 <span class="flex items-center gap-2"><span data-pin-text>{{ isset($shippingSelected['distance_km']) ? 'Titik antar dipilih · ±'.number_format($shippingSelected['distance_km'], 1, ',', '.').' km dari toko' : 'Titik antar dipilih' }}</span></span>
                 <button type="button" data-change-pin class="min-h-11 px-2 font-medium underline underline-offset-4">Ubah titik</button>
             </div>
+            {{-- ORD-30: a pin outside the instant service area is kept for staff; only J&T can deliver there. --}}
+            <p data-pin-outside class="text-sm text-gray-600" @unless ($pinOutside) hidden @endunless>Di luar jangkauan kurir instan. Pakai J&amp;T.</p>
             <div data-pin-preview @if (! $pinPoint) hidden @endif @if ($pinPoint) data-point="{{ json_encode($pinPoint) }}" @endif class="relative h-40 w-full overflow-hidden border border-gray-200 bg-[#eef0ea]" role="img" aria-label="Peta kecil titik antar">
                 <div data-pin-preview-map class="qm-map absolute inset-0"></div>
                 <div class="pointer-events-none absolute left-1/2 top-1/2 z-[500] -translate-x-1/2 -translate-y-full">

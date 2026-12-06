@@ -50,3 +50,15 @@ Cara: Chrome headless lewat DevTools protocol (skrip sementara di scratchpad, ti
 
 - Before: [390](after-390-checkout-top.jpg) dan [1440](after-1440-checkout.jpg) dari commit pertama.
 - After: ikon kecil di dalam kolom (orang, telepon, kaca pembesar, rumah), placeholder contoh, satu baris bantuan "Nomor WhatsApp, boleh diawali 08.", label "Daerah pengiriman" [390 atas](after-style-390-checkout-top.jpg) / [390 alamat dan Pin alamat](after-style-390-checkout-alamat.jpg) / [1440 atas](after-style-1440-checkout-top.jpg) / [1440 alamat](after-style-1440-checkout-alamat.jpg).
+
+### Pin alamat wajib di Palu, Sigi, Donggala
+
+Chrome headless, server lokal tanpa Google key (peta OpenStreetMap). Nomor HP sengaja "12" supaya server tidak pernah membuat pesanan.
+
+- Before: [390](after-style-390-checkout-alamat.jpg) / [1440](after-style-1440-checkout-alamat.jpg) "Pin alamat (opsional)".
+- After:
+  - Lere, Palu Barat dipilih → "Pin alamat *": [390](after-390-pin-wajib.jpg) / [1440](after-1440-pin-wajib.jpg).
+  - J&T dipilih lalu "Lanjut ke pembayaran" tanpa pin → kartu merah, "Tandai titik alamat di peta.", fokus di "Tandai lokasi", tidak ada request ke server: [390](after-390-pin-wajib-error.jpg) / [1440](after-1440-pin-wajib-error.jpg).
+  - Dalaka, Sindue, Kab. Donggala dengan pin -0.47, 119.79 (di luar kotak layanan instan) dikirim dengan J&T. Server menolak hanya karena nomor HP. Halaman kembali dengan pin tersimpan, "Di luar jangkauan kurir instan. Pakai J&T.", grup Instan tersembunyi, dan J&T tetap ada: [390](after-390-pin-luar-jangkauan.jpg) / [1440](after-1440-pin-luar-jangkauan.jpg). Peta kecil tampil kosong karena ubin OpenStreetMap belum termuat di headless.
+- Sebelum perbaikan, penolakan setelah mencari daerah membuka JSON `/cart/checkout/wilayah`. Kini penolakan kembali ke checkout.
+- Pin di luar kotak dipasang lewat kolom tersembunyi, lalu dicek pada halaman yang kembali sesudah penolakan (alur restore). Memasang pin dengan menggeser peta di luar kotak belum difoto. Kodenya sama (`showPin`), dan peta di headless tidak bisa digeser dari skrip.

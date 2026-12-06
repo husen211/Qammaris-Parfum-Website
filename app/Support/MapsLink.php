@@ -109,7 +109,7 @@ final class MapsLink
         return $url;
     }
 
-    private static function inArea(array $point): bool
+    public static function inArea(array $point): bool
     {
         $area = config('orders.shipping_quotes.service_area');
 

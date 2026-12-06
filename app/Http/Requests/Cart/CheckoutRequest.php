@@ -4,11 +4,18 @@ namespace App\Http\Requests\Cart;
 
 use App\Actions\Orders\ShippingQuotes;
 use App\Models\OnlineOrder;
+use App\Support\DeliveryPin;
 use App\Support\Wilayah;
 use Illuminate\Foundation\Http\FormRequest;
 
 class CheckoutRequest extends FormRequest
 {
+    /**
+     * A refused checkout always returns to the checkout. The "previous URL" can be one of the page's own JSON lookups
+     * (destination search, pin kecamatan), which would show the customer raw JSON instead of the error.
+     */
+    protected $redirectRoute = 'cart.checkout.show';
+
     public function authorize(): bool
     {
         return true;
@@ -56,7 +63,7 @@ class CheckoutRequest extends FormRequest
             // ORD-30: the kelurahan picked from our own list; the server only trusts it with the area it resolved to.
             'delivery_area_kode' => $priced ? ['exclude_if:delivery,pickup', 'nullable', 'string', 'regex:'.Wilayah::KODE_PATTERN] : ['exclude'],
             'checkout_key' => ['required', 'uuid'],
-        ]);
+        ], $priced ? DeliveryPin::deliveryRules('delivery', DeliveryPin::requiredForKode($this->input('delivery_area_kode'))) : []);
     }
 
     /** @return array<string, ?string> order details from the validated form */
@@ -75,6 +82,8 @@ class CheckoutRequest extends FormRequest
             'packaging' => $data['packaging'],
             'customer_note' => $data['customer_note'] ?? null,
             'payment_preference' => $data['payment_preference'] ?? null,
+            // ORD-30: the customer's own pin, for every courier (an instant quote writes the same point again).
+            'location_url' => DeliveryPin::urlFrom($data['pin_latitude'] ?? null, $data['pin_longitude'] ?? null),
             'shipping_payer' => isset($data['shipping_option']) && $data['shipping_option'] !== 'manual'
                 ? 'added_to_transfer'
                 : OnlineOrder::customerShippingPayer($data['delivery'], $data['shipping_payment'] ?? null),
@@ -123,6 +132,8 @@ class CheckoutRequest extends FormRequest
             'shipping_payment' => 'metode pembayaran ongkir',
             'shipping_option' => 'ongkir',
             'checkout_key' => 'sesi checkout',
+            'pin_latitude' => 'titik alamat',
+            'pin_longitude' => 'titik alamat',
         ];
     }
 
@@ -143,6 +154,8 @@ class CheckoutRequest extends FormRequest
             'shipping_option.required' => 'Isi kecamatan atau kota tujuan, lalu pilih pengiriman.',
             'shipping_option.regex' => 'Pilih kurir lagi; ongkir perlu dihitung ulang.',
             'in' => 'Pilih :attribute dari pilihan yang tersedia.',
+            'pin_latitude.required' => DeliveryPin::REQUIRED_IN_AREA,
+            'pin_longitude.required_with' => DeliveryPin::REQUIRED_IN_AREA,
             'checkout_key.uuid' => 'Buka kembali checkout untuk meninjau ringkasan terbaru.',
         ];
     }

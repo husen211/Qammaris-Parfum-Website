@@ -39,6 +39,13 @@ class CheckoutAddressFlowTest extends TestCase
 
     private const TALISE = '72.71.08.1003';
 
+    private const LALOMBI = '72.03.04.2001';
+
+    private const BIMA_LERE = '52.06.10.2005';
+
+    /** A synthetic pin in Palu Barat, away from the store. */
+    private const PIN = ['pin_latitude' => '-0.8951000', 'pin_longitude' => '119.8561000'];
+
     private string $fixture;
 
     protected function setUp(): void
@@ -60,6 +67,7 @@ class CheckoutAddressFlowTest extends TestCase
             [self::KAMONJI, 'Kamonji', 'Palu Barat', 'Palu', 'Sulawesi Tengah', '94223'],
             [self::TALISE, 'Talise', 'Mantikulore', 'Palu', 'Sulawesi Tengah', '94118'],
             ['72.10.05.2001', 'Bora', 'Sigi Biromaru', 'Kab. Sigi', 'Sulawesi Tengah', '94367'],
+            [self::LALOMBI, 'Lalombi', 'Banawa Selatan', 'Kab. Donggala', 'Sulawesi Tengah', '94353'],
             ['52.06.10.2005', 'Lere', 'Parado', 'Kab. Bima', 'Nusa Tenggara Barat', '84170'],
             ['32.15.02.1001', 'Palumbonsari', 'Karawang Timur', 'Kab. Karawang', 'Jawa Barat', '41314'],
             ['11.01.02.2018', "Pasi Kuala Ba'u", 'Kluet Utara', 'Kab. Aceh Selatan', 'Aceh', ''],
@@ -81,9 +89,9 @@ class CheckoutAddressFlowTest extends TestCase
     public function test_the_destination_search_lists_kelurahan_ranked_with_places_around_the_store_first(): void
     {
         Http::fake();
-        $this->assertSame(33, DB::table(Wilayah::TABLE)->count(), 'a malformed line is skipped');
-        $this->assertSame(33, Wilayah::import($this->fixture), 'importing again changes nothing');
-        $this->assertSame(33, DB::table(Wilayah::TABLE)->count());
+        $this->assertSame(34, DB::table(Wilayah::TABLE)->count(), 'a malformed line is skipped');
+        $this->assertSame(34, Wilayah::import($this->fixture), 'importing again changes nothing');
+        $this->assertSame(34, DB::table(Wilayah::TABLE)->count());
 
         $this->getJson(route('cart.checkout.areas', ['q' => 'lere']))->assertOk()->assertExactJson(['areas' => [
             ['kode' => self::LERE, 'label' => 'Lere, Palu Barat, Palu, Sulawesi Tengah, 94221', 'kecamatan' => 'Palu Barat'],
@@ -122,6 +130,7 @@ class CheckoutAddressFlowTest extends TestCase
 
         $this->getJson(route('cart.checkout.areas', ['kode' => self::UJUNA]))->assertOk()->assertExactJson(['area' => [
             'id' => 'IDPALUBARAT94222', 'label' => 'Ujuna, Palu Barat, Palu, Sulawesi Tengah, 94222', 'kode' => self::UJUNA, 'kecamatan' => 'Palu Barat',
+            'pin_required' => true,
         ]]);
         $this->assertSame('IDPALUBARAT94221', $this->getJson(route('cart.checkout.areas', ['kode' => self::LERE]))->json('area.id'));
         // No Biteship area with its postcode: the same kecamatan and city.
@@ -155,7 +164,7 @@ class CheckoutAddressFlowTest extends TestCase
         $option = $this->postJson(route('cart.checkout.shipping'), ['mode' => 'jnt', 'area_id' => $area['id'], 'area_label' => $area['label']])->assertOk()->json('options.0');
 
         $this->post(route('cart.checkout'), $this->form('intercity', ['shipping_option' => $option['id'], 'delivery_area_id' => $area['id'],
-            'delivery_area_label' => $area['label'], 'delivery_area_kode' => self::UJUNA]))->assertRedirect();
+            'delivery_area_label' => $area['label'], 'delivery_area_kode' => self::UJUNA] + self::PIN))->assertRedirect();
         $order = OnlineOrder::latest('id')->first();
         $this->assertSame(['Ujuna', 'Palu Barat', '94222', 'intercity'], [$order->subdistrict, $order->district, $order->postcode, $order->fulfillment]);
         $this->assertSame('Palu Barat, Palu, Sulawesi Tengah. 94222', $order->shipping_quote['destination']['area_label'], 'J&T is priced to Biteship\'s own area');
@@ -163,7 +172,7 @@ class CheckoutAddressFlowTest extends TestCase
         // Another kelurahan's code posted with this area: not the pair this site resolved, so only Biteship's area counts.
         $this->review([$variant->id => 1]);
         $option = $this->postJson(route('cart.checkout.shipping'), ['mode' => 'jnt', 'area_id' => $area['id']])->json('options.0');
-        $this->post(route('cart.checkout'), $this->form('intercity', ['shipping_option' => $option['id'], 'delivery_area_id' => $area['id'], 'delivery_area_kode' => self::LERE]))->assertRedirect();
+        $this->post(route('cart.checkout'), $this->form('intercity', ['shipping_option' => $option['id'], 'delivery_area_id' => $area['id'], 'delivery_area_kode' => self::LERE] + self::PIN))->assertRedirect();
         $order = OnlineOrder::latest('id')->first();
         $this->assertSame([null, 'Palu Barat', '94222'], [$order->subdistrict, $order->district, $order->postcode]);
     }
@@ -197,7 +206,7 @@ class CheckoutAddressFlowTest extends TestCase
         // Back to a courier: J&T is priced and the order is a delivery with its address.
         $area = $this->getJson(route('cart.checkout.areas', ['kode' => self::LERE]))->json('area');
         $option = $this->postJson(route('cart.checkout.shipping'), ['mode' => 'jnt', 'area_id' => $area['id']])->assertOk()->json('options.0');
-        $this->post(route('cart.checkout'), $this->form('intercity', ['shipping_option' => $option['id'], 'delivery_area_id' => $area['id'], 'delivery_area_kode' => self::LERE]))->assertRedirect();
+        $this->post(route('cart.checkout'), $this->form('intercity', ['shipping_option' => $option['id'], 'delivery_area_id' => $area['id'], 'delivery_area_kode' => self::LERE] + self::PIN))->assertRedirect();
         $order = OnlineOrder::latest('id')->first();
         $this->assertSame(['intercity', 'Jl. Sintetis No. 1, patokan uji', 'Lere'], [$order->fulfillment, $order->address, $order->subdistrict]);
 
@@ -251,6 +260,110 @@ class CheckoutAddressFlowTest extends TestCase
     }
 
     /** The page with runs of whitespace made one space (Blade's @if leaves extra spaces inside tags). */
+    public function test_a_palu_delivery_needs_the_pin_for_every_courier_and_keeps_it_with_j_and_t(): void
+    {
+        $this->fakeBiteship();
+        $variant = $this->variant('Oud Sintetis', 425000);
+        $this->review([$variant->id => 1]);
+        $area = $this->getJson(route('cart.checkout.areas', ['kode' => self::LERE]))->assertOk()->assertJsonPath('area.pin_required', true)->json('area');
+        $option = $this->postJson(route('cart.checkout.shipping'), ['mode' => 'jnt', 'area_id' => $area['id']])->assertOk()->json('options.0');
+        $jnt = ['shipping_option' => $option['id'], 'delivery_area_id' => $area['id'], 'delivery_area_label' => $area['label'], 'delivery_area_kode' => self::LERE];
+
+        // No pin: refused with one short line at the card, which comes back marked as required; nothing is created.
+        // The last GET was the destination lookup (JSON): the refusal still returns to the checkout page.
+        $this->post(route('cart.checkout'), $this->form('intercity', $jnt))
+            ->assertRedirect(route('cart.checkout.show'))->assertSessionHasErrors(['pin_latitude' => 'Tandai titik alamat di peta.']);
+        $this->assertSame(0, OnlineOrder::count());
+        $page = $this->html($this->get(route('cart.checkout.show'))->assertOk());
+        $this->assertStringContainsString('data-instant-pin data-pin-required="true"', $page);
+        $this->assertStringContainsString('data-pin-required-mark >*</span>', $page);
+        $this->assertStringContainsString('data-pin-optional-mark hidden >(opsional)</span>', $page);
+        $this->assertStringContainsString('data-invalid="true"', $page);
+        $this->assertMatchesRegularExpression('/data-pin-error role="alert" class="text-sm text-red-700" >Tandai titik alamat di peta\.<\/p>/', $page);
+        $this->assertStringContainsString('Tandai titik alamat untuk menggunakan kurir instan', $page);
+
+        // With the pin and J&T: accepted, and staff get the customer's point.
+        $option = $this->postJson(route('cart.checkout.shipping'), ['mode' => 'jnt', 'area_id' => $area['id']])->assertOk()->json('options.0');
+        $this->post(route('cart.checkout'), $this->form('intercity', ['shipping_option' => $option['id']] + $jnt + self::PIN))->assertSessionHasNoErrors()->assertRedirect();
+        $order = OnlineOrder::sole();
+        $this->assertSame(['intercity', 'jnt', 'https://www.google.com/maps?q=-0.895100,119.856100'], [$order->fulfillment, $order->shipping_quote['kind'], $order->location_url]);
+
+        // A pin on the store is still refused.
+        $this->review([$variant->id => 1]);
+        $option = $this->postJson(route('cart.checkout.shipping'), ['mode' => 'jnt', 'area_id' => $area['id']])->json('options.0');
+        $store = ['pin_latitude' => (string) config('orders.shipping_quotes.origin.latitude'), 'pin_longitude' => (string) config('orders.shipping_quotes.origin.longitude')];
+        $this->post(route('cart.checkout'), $this->form('intercity', ['shipping_option' => $option['id']] + $jnt + $store))->assertSessionHasErrors('pin_latitude');
+    }
+
+    public function test_a_donggala_pin_outside_the_instant_area_is_kept_with_j_and_t_only(): void
+    {
+        $this->fakeBiteship();
+        $variant = $this->variant('Oud Sintetis', 425000);
+        $this->review([$variant->id => 1]);
+        $area = $this->getJson(route('cart.checkout.areas', ['kode' => self::LALOMBI]))->assertOk()->assertJsonPath('area.pin_required', true)->json('area');
+        $outside = ['pin_latitude' => '-0.4500000', 'pin_longitude' => '119.8000000'];
+
+        // Instant pricing refuses the point exactly as before; J&T still prices the area.
+        $this->postJson(route('cart.checkout.shipping'), ['mode' => 'instant', 'latitude' => -0.45, 'longitude' => 119.8])->assertOk()->assertExactJson(['options' => [], 'reason' => 'outside_area']);
+        $option = $this->postJson(route('cart.checkout.shipping'), ['mode' => 'jnt', 'area_id' => $area['id']])->assertOk()->json('options.0');
+        $this->post(route('cart.checkout'), $this->form('intercity', ['shipping_option' => $option['id'], 'delivery_area_id' => $area['id'],
+            'delivery_area_label' => $area['label'], 'delivery_area_kode' => self::LALOMBI] + $outside))->assertSessionHasNoErrors()->assertRedirect();
+        $order = OnlineOrder::sole();
+        $this->assertSame(['intercity', 'jnt', 'https://www.google.com/maps?q=-0.450000,119.800000', 'Lalombi'],
+            [$order->fulfillment, $order->shipping_quote['kind'], $order->location_url, $order->subdistrict]);
+
+        // Refused for another reason: the point comes back with the line under it.
+        $this->review([$variant->id => 1]);
+        $this->from(route('cart.checkout.show'))->post(route('cart.checkout'), $this->form('intercity', ['customer_name' => 'X', 'shipping_option' => $option['id'],
+            'delivery_area_id' => $area['id'], 'delivery_area_label' => $area['label'], 'delivery_area_kode' => self::LALOMBI] + $outside))->assertSessionHasErrors('customer_name');
+        $page = $this->html($this->get(route('cart.checkout.show'))->assertOk());
+        $this->assertStringContainsString('name="pin_latitude" value="-0.45"', $page);
+        $this->assertStringContainsString('<p data-pin-outside class="text-sm text-gray-600" >Di luar jangkauan kurir instan. Pakai J&amp;T.</p>', $page);
+    }
+
+    public function test_outside_the_three_areas_and_for_pickup_no_pin_is_needed(): void
+    {
+        $this->fakeBiteship();
+        $variant = $this->variant('Oud Sintetis', 425000);
+        $this->review([$variant->id => 1]);
+        $this->assertFalse($this->getJson(route('cart.checkout.areas', ['kode' => self::BIMA_LERE]))->assertOk()->json('area.pin_required'));
+        $area = $this->getJson(route('cart.checkout.areas', ['kode' => self::BIMA_LERE]))->json('area');
+        $option = $this->postJson(route('cart.checkout.shipping'), ['mode' => 'jnt', 'area_id' => $area['id']])->assertOk()->json('options.0');
+        $this->post(route('cart.checkout'), $this->form('intercity', ['shipping_option' => $option['id'], 'delivery_area_id' => $area['id'], 'delivery_area_kode' => self::BIMA_LERE]))
+            ->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertNull(OnlineOrder::sole()->location_url);
+
+        // Ambil di toko in Palu: no pin, and a stray pin is not kept.
+        $this->review([$variant->id => 1]);
+        $this->post(route('cart.checkout'), $this->form('pickup', ['shipping_option' => 'pickup', 'customer_address' => '', 'delivery_area_kode' => self::LERE]))
+            ->assertSessionHasNoErrors()->assertRedirect();
+        $this->review([$variant->id => 1]);
+        $this->post(route('cart.checkout'), $this->form('pickup', ['shipping_option' => 'pickup', 'customer_address' => '', 'delivery_area_kode' => self::LERE] + self::PIN))
+            ->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame([['pickup', null], ['pickup', null]], OnlineOrder::query()->where('fulfillment', 'pickup')->get()->map(fn ($order) => [$order->fulfillment, $order->location_url])->all());
+
+        // The area list in config decides: widen it and Bima needs a pin too.
+        config(['orders.shipping_quotes.pin_required_areas' => [['kota' => 'Kab. Bima', 'provinsi' => 'Nusa Tenggara Barat']]]);
+        $this->assertTrue($this->getJson(route('cart.checkout.areas', ['kode' => self::BIMA_LERE]))->json('area.pin_required'));
+        $this->assertFalse($this->getJson(route('cart.checkout.areas', ['kode' => self::LERE]))->json('area.pin_required'));
+    }
+
+    private function fakeBiteship(): void
+    {
+        Http::fake([
+            self::AREAS => function (HttpRequest $request) {
+                $input = urldecode($request->url());
+
+                return Http::response(['success' => true, 'areas' => match (true) {
+                    str_contains($input, 'banawa selatan') => [['id' => 'IDBANAWASEL94353', 'name' => 'Banawa Selatan, Donggala, Sulawesi Tengah. 94353']],
+                    str_contains($input, 'parado') => [['id' => 'IDPARADO84170', 'name' => 'Parado, Bima, Nusa Tenggara Barat. 84170']],
+                    default => [['id' => 'IDPALUBARAT94221', 'name' => 'Palu Barat, Palu, Sulawesi Tengah. 94221']],
+                }]);
+            },
+            self::RATES => Http::response(['success' => true, 'pricing' => [['courier_code' => 'jnt', 'courier_service_code' => 'ez', 'price' => 12000, 'shipment_duration_range' => '1 - 2', 'shipment_duration_unit' => 'days']]]),
+        ]);
+    }
+
     private function html($response): string
     {
         return preg_replace('/\s+/', ' ', $response->getContent());

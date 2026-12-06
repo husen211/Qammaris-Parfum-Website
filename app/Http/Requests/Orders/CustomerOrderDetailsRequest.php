@@ -37,13 +37,19 @@ class CustomerOrderDetailsRequest extends FormRequest
                 'delivery_area_id' => ['nullable', 'string', 'max:64'],
                 'delivery_area_kode' => ['nullable', 'string', 'regex:'.Wilayah::KODE_PATTERN],
                 'address' => ['nullable', 'string', 'max:500', 'required_unless:fulfillment,pickup', 'min:10'],
-            ]);
+            ], DeliveryPin::deliveryRules('fulfillment', DeliveryPin::requiredForKode($this->input('delivery_area_kode'))));
         }
 
         // ORD-10: asked only for a local courier, and only while the link may still set it.
         return $rules + ['shipping_payment' => ['exclude_unless:fulfillment,local_delivery', $this->asksShippingPayment() ? 'required' : 'nullable',
             Rule::in(array_keys(OnlineOrder::CUSTOMER_SHIPPING_PAYMENTS))]]
             + $this->pinRules();
+    }
+
+    /** Like the checkout: a refused form goes back to the order page, never to a JSON lookup it made meanwhile. */
+    protected function getRedirectUrl(): string
+    {
+        return route('orders.customer.show', (string) $this->route('token'));
     }
 
     /** ORD-23 (Owner 2026-11-15): the delivery pin is required with "Pengiriman Dalam Kota" while the link asks for it. */
@@ -130,7 +136,8 @@ class CustomerOrderDetailsRequest extends FormRequest
         return $this->customerDetailMessages() + [
             'payment_preference.required' => 'Pilih metode pembayaran.',
             'shipping_payment.required' => 'Pilih metode pembayaran ongkir.',
-            'pin_latitude.required' => 'Tentukan titik antar di peta.',
+            'pin_latitude.required' => $this->picksShipping() ? DeliveryPin::REQUIRED_IN_AREA : 'Tentukan titik antar di peta.',
+            'pin_longitude.required_with' => DeliveryPin::REQUIRED_IN_AREA,
             'pin_latitude.between' => 'Titik antar harus di Palu dan sekitarnya.',
             'pin_longitude.between' => 'Titik antar harus di Palu dan sekitarnya.',
             'shipping_option.required' => 'Isi kecamatan atau kota tujuan, lalu pilih pengiriman.',

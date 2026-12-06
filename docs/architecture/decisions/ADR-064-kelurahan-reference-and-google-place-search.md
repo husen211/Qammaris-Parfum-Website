@@ -28,6 +28,14 @@ On the pin map, ORD-28 (card #209) removed the OpenStreetMap/Photon place search
 - Without a browser key (OpenStreetMap fallback) there is no search box; locate and drag remain.
 - Wording (Owner style rule, 2026-12-07): the staff field's placeholder is "Tempel link atau cari alamat" ("Tempel link atau koordinat" without a key); search states are one short sentence each (`placeTexts` in `checkout-shipping/logic.js`). A kecamatan is named only for a point within 30 km of the store (`NEAR_STORE_KM` in JS and `DeliveryPin`).
 
+### Pin required inside the instant-courier areas (Owner 2026-12-07)
+
+- `orders.shipping_quotes.pin_required_areas` lists `{kota, provinsi}` pairs (Palu, Kab. Sigi, Kab. Donggala in Sulawesi Tengah). `DeliveryPin::requiredFor()` compares a kelurahan row's own `kota` and `provinsi` exactly; no label regex. The service-area box cannot decide this (it is lat/lng, and kelurahan rows have no coordinates).
+- The checkout and the order link's shared address block post `pin_latitude`/`pin_longitude` with every courier. `DeliveryPin::deliveryRules()` makes them required when the posted `delivery_area_kode` is covered, excluded for pickup, any readable point otherwise, never on the store. The pin becomes `location_url` also with J&T; an instant quote writes the same point.
+- The area lookup answers `pin_required` for a resolved kelurahan, so the card shows "Pin alamat *" and the browser stops a submit without a pin (capture listener before the page's own busy state). A pin outside `service_area` is kept: instant options are not requested (and `ShippingQuotes::answer` still refuses them), J&T stays.
+- A Biteship row without a kelurahan (`kode`) keeps the earlier optional card around Palu/Sigi/Donggala; it is not covered by the rule.
+- A refused checkout or order-link form now always returns to its page (`$redirectRoute`, `getRedirectUrl()`): the session's previous URL could be one of the page's JSON lookups, which showed raw JSON instead of the error (present on `main` since the area lookup existed).
+
 ### Staff "Cara menerima" and the pin outside Palu
 
 - The staff forms (Buat pesanan → Isi sekarang, Data penerima, Ubah pesanan) show three radios with the existing `fulfillment` values instead of a select. Elements marked `data-show-for` (address, kode pos, Titik antar card) appear only for their choices; `resources/js/ui/order-fulfillment-choice.js` also blocks "Buat pesanan" in the browser while nothing is chosen. Server validation is unchanged (fulfillment is still required when staff fill in now, not on the link path).

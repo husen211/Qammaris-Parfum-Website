@@ -3,7 +3,9 @@
 // kode pos and the Titik antar card stay hidden; "Buat pesanan" with nothing chosen stops at the group. After a choice
 // the pin's point is checked against the instant-courier service area (config `orders.shipping_quotes.service_area`)
 // and a notice offers the other choice when they disagree. It never switches by itself: one tap on "Ganti" does.
-import { pointFromText } from '../checkout-shipping/logic.js';
+import { inServiceArea, pointFromText } from '../checkout-shipping/logic.js';
+
+export { inServiceArea };
 
 export const DELIVERIES = ['local_delivery', 'intercity'];
 
@@ -20,11 +22,6 @@ export function fieldsFor(choice) {
 /** Whether an element marked data-show-for="local_delivery intercity" shows for this choice. */
 export function showsFor(list, choice) {
     return Boolean(choice) && String(list ?? '').split(/\s+/).includes(choice);
-}
-
-export function inServiceArea(point, area) {
-    return Boolean(point && area)
-        && point[0] >= area.south && point[0] <= area.north && point[1] >= area.west && point[1] <= area.east;
 }
 
 /**

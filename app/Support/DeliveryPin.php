@@ -25,6 +25,9 @@ final class DeliveryPin
 
     public const MAP_HINT_CUSTOMER = 'Peta masih di lokasi toko. Geser ke lokasi Anda dulu.';
 
+    /** ORD-30: a delivery to a covered kelurahan (config pin_required_areas) has no pin. */
+    public const REQUIRED_IN_AREA = 'Tandai titik alamat di peta.';
+
     /** ORD-30: within this distance of the store (km) a pin is described by its nearest Palu kecamatan (logic.js NEAR_STORE_KM). */
     public const NEAR_STORE_KM = 30;
 
@@ -134,6 +137,50 @@ final class DeliveryPin
                 $fail(self::AT_STORE_CUSTOMER);
             }
         };
+    }
+
+    /**
+     * ORD-30 (Owner 2026-12-07): whether a delivery to this kelurahan needs a pin: its kota and provinsi are one of
+     * `orders.shipping_quotes.pin_required_areas`, matched exactly on the table's own fields.
+     *
+     * @param  array{kota?: ?string, provinsi?: ?string}|null  $place  a row from Wilayah::find
+     */
+    public static function requiredFor(?array $place): bool
+    {
+        if (! $place) {
+            return false;
+        }
+        foreach ((array) config('orders.shipping_quotes.pin_required_areas', []) as $area) {
+            if (($place['kota'] ?? null) === ($area['kota'] ?? false) && ($place['provinsi'] ?? null) === ($area['provinsi'] ?? false)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static function requiredForKode(mixed $kode): bool
+    {
+        return is_string($kode) && self::requiredFor(Wilayah::find($kode));
+    }
+
+    /**
+     * ORD-30: the pin the checkout and the order link send with a delivery. Required for a covered kelurahan; any
+     * readable point is kept (also outside the instant area: staff and J&T still use it), never one on the store.
+     * Instant pricing keeps its own service-area check (ShippingQuotes::answer).
+     */
+    public static function deliveryRules(string $deliveryField, bool $required): array
+    {
+        return [
+            'pin_latitude' => ['exclude_if:'.$deliveryField.',pickup', $required ? 'required' : 'nullable', 'numeric', 'between:-90,90', self::customerRule('pin_longitude')],
+            'pin_longitude' => ['exclude_if:'.$deliveryField.',pickup', 'required_with:pin_latitude', 'nullable', 'numeric', 'between:-180,180'],
+        ];
+    }
+
+    /** The posted pin as the order's Google Maps link (the same form as an instant quote's pin), or null. */
+    public static function urlFrom(mixed $latitude, mixed $longitude): ?string
+    {
+        return is_numeric($latitude) && is_numeric($longitude) ? sprintf('https://www.google.com/maps?q=%.6F,%.6F', $latitude, $longitude) : null;
     }
 
     /** A saved link is kept or copied into another order only when it is not a pin on the store. */

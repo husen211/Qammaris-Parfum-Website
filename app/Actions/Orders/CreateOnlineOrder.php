@@ -192,6 +192,10 @@ class CreateOnlineOrder
                 $order->subdistrict = $details['subdistrict'] ?? null;
                 $order->payment_preference = $details['payment_preference'] ?? null;
                 $order->shipping_payer = $details['shipping_payer'] ?? null;
+                // ORD-30: the pin the customer placed, also with J&T (staff see it; an instant quote sets the same point).
+                if (($details['location_url'] ?? null) && $order->fulfillment !== 'pickup') {
+                    $order->location_url = $details['location_url'];
+                }
                 // ORD-13: a courier option priced at checkout becomes the locked ongkir, part of the transfer.
                 if ($shipping = $details['shipping'] ?? null) {
                     $order->applyShippingQuote($shipping, $details['area_label'] ?? null);

@@ -17,6 +17,7 @@ use App\Models\StoreInfo;
 use App\Services\PinKecamatan;
 use App\Support\CatalogAvailability;
 use App\Support\CustomerOrderHistory;
+use App\Support\DeliveryPin;
 use App\Support\InquiryWhatsApp;
 use App\Support\Rupiah;
 use App\Support\Wilayah;
@@ -174,6 +175,10 @@ class CartController extends Controller
         // ORD-17: the customer's own pin, to show it again on the small map after a failed submit.
         $pinPoint = ($shippingSelected['kind'] ?? null) === 'instant' && isset($shippingSelected['destination']['latitude'])
             ? [$shippingSelected['destination']['latitude'], $shippingSelected['destination']['longitude']] : null;
+        // ORD-30: a pin sent with J&T (or outside the instant area) comes back as well.
+        if (! $pinPoint && is_numeric(old('pin_latitude')) && is_numeric(old('pin_longitude'))) {
+            $pinPoint = [(float) old('pin_latitude'), (float) old('pin_longitude')];
+        }
         $shippingSelected = $shippingSelected ? ShippingQuotes::public($shippingSelected) : null;
 
         return response()->view('cart.checkout', compact('items', 'subtotal', 'checkoutQuote', 'whatsappAvailable', 'savesOrder', 'checkoutKey', 'paperbagFee', 'autoShipping', 'shippingSelected', 'pinPoint'))
@@ -369,7 +374,9 @@ class CartController extends Controller
         try {
             if ($place) {
                 $found = $areas->resolve($place);
-                $answer = $found ? ['area' => ['id' => $found['id'], 'label' => Wilayah::label($place), 'kode' => $place['kode'], 'kecamatan' => $place['kecamatan']]]
+                $answer = $found ? ['area' => ['id' => $found['id'], 'label' => Wilayah::label($place), 'kode' => $place['kode'], 'kecamatan' => $place['kecamatan'],
+                    // ORD-30: a delivery here needs the map pin (config pin_required_areas).
+                    'pin_required' => DeliveryPin::requiredFor($place)]]
                     : ['area' => null, 'areas' => $areas->search(WilayahAreas::query($place))];
             } else {
                 $places = Wilayah::search($data['q']);

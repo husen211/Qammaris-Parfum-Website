@@ -83,6 +83,28 @@ export function instantArea(label) {
     return /\b(palu|sigi|donggala)\b/i.test(label ?? '') && /sulawesi tengah/i.test(label ?? '');
 }
 
+/** Whether a point lies in the instant couriers' service area (config `orders.shipping_quotes.service_area`), edges included. */
+export function inServiceArea(point, area) {
+    return Boolean(point && area)
+        && point[0] >= area.south && point[0] <= area.north && point[1] >= area.west && point[1] <= area.east;
+}
+
+/**
+ * ORD-30 (Owner 2026-12-07): whether a chosen destination shows the Pin alamat card. A kelurahan from our list
+ * (with `kode`) shows it when the server says its area needs a pin (config `pin_required_areas`); a Biteship row
+ * without a kelurahan keeps the optional card around Palu, Sigi and Donggala.
+ */
+export function pinCardFor(area) {
+    if (!area) return false;
+
+    return area.kode ? Boolean(area.pinRequired) : instantArea(area.label);
+}
+
+/** ORD-30: a delivery to a covered kelurahan cannot be sent without a pin; Ambil di toko never needs one. */
+export function pinMissing(receive, area, pin) {
+    return receive === 'delivery' && Boolean(area?.kode && area.pinRequired) && !pin;
+}
+
 /**
  * ORD-30: the kecamatan of a chosen destination. A kelurahan row ("Lere, Palu Barat, Palu, …", with `kode`) names it
  * second; a Biteship row ("Palu Barat, Palu, Sulawesi Tengah. 94221") first.
