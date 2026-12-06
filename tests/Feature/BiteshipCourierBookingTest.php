@@ -116,8 +116,8 @@ class BiteshipCourierBookingTest extends TestCase
         $this->assertSame(['handed_over', 'system', 'Biteship (otomatis)'], [$event->kind, $event->actor_type, $event->actorLabel()]);
         $this->assertStringContainsString('Diambil driver GoSend · ongkir kurir Rp21.000 · saldo Biteship (otomatis)', $event->note);
         $this->get(route('admin.orders.show', $order))->assertSee('saldo Biteship (Owner)')->assertSee('Paket diambil driver')->assertDontSee('Batalkan kurir')
-            // Received comes from Biteship; "Tandai diterima customer" stays as the fallback when its status lags (live 2026-11-12).
-            ->assertSee('data-delivery-form', false)->assertSee('Saat paket sampai, pesanan otomatis tercatat diterima customer.');
+            // Card #209: received comes from Biteship only; no "Tandai diterima customer" while its driver is on the order.
+            ->assertDontSee('data-delivery-form', false)->assertSee('Saat paket sampai, pesanan otomatis tercatat diterima customer.');
 
         $this->answer('GET /v1/orders/bs_order_1', $this->biteshipOrder('delivered'));
         $this->webhook(['order_id' => 'bs_order_1', 'status' => 'delivered'])->assertOk();
@@ -139,36 +139,75 @@ class BiteshipCourierBookingTest extends TestCase
         $this->assertSame('confirmed', $this->biteshipStatusOf($this->biteshipOrder('confirmed')));
     }
 
-    public function test_staff_record_the_pickup_and_delivery_themselves_when_biteships_status_lags(): void
+    public function test_pickup_and_receipt_of_a_biteship_courier_are_recorded_by_biteship_only(): void
     {
-        // Live 2026-11-12: Biteship stayed "confirmed" while the driver was on the way; nothing may wait on it forever.
+        // Card #209 (Owner 2026-12-06, after QAM-0073): the manual "Driver sudah ambil paket" let an order close while the
+        // driver stood at the wrong address. With a Biteship driver, only Biteship's own status moves the order.
         $order = $this->packed($this->instantOrder());
-        $this->answer('POST /v1/orders', $this->biteshipOrder('confirmed'));
+        $this->answer('POST /v1/orders', $this->biteshipOrder('allocated', ['driver_name' => 'Budi Kurir', 'link' => 'https://track.example.test/1']));
         $this->actingAs($this->staff);
         $this->bookCourier($order, 'gojek');
-        // No driver yet: no manual pickup.
-        $this->get(route('admin.orders.show', $order))->assertDontSee('data-biteship-manual-pickup', false);
+        $this->assertTrue($order->fresh()->biteshipTracksDelivery());
+        $this->get(route('admin.orders.show', $order))->assertSee('Driver ditemukan')
+            ->assertDontSee('data-biteship-manual-pickup', false)->assertDontSee('Driver sudah ambil paket')->assertDontSee('data-handover-form', false)
+            ->assertSee('data-biteship-refresh', false)->assertSee('Batalkan kurir')->assertSee('Status belum berubah? Tekan Perbarui status.');
 
-        $this->answer('GET /v1/orders/bs_order_1', $this->biteshipOrder('confirmed', ['driver_name' => 'Budi Kurir', 'link' => 'https://track.example.test/1']));
-        $this->post(route('admin.orders.v2.biteship.refresh', $order), ['_section' => 'pengiriman']);
-        $this->get(route('admin.orders.show', $order))->assertSee('data-biteship-manual-pickup', false)->assertSee('Driver sudah ambil paket');
+        // The server refuses the manual handover too (an old tab, a hand-made request).
+        $this->post(route('admin.orders.v2.handover', $order), ['revision' => $order->fresh()->revision, 'handed_to' => 'courier'])
+            ->assertSessionHas('order_notice.message', OnlineOrderFulfillment::BITESHIP_AUTOMATIC);
+        $this->assertSame('pending', $order->fresh()->handover_status);
 
-        $this->post(route('admin.orders.v2.handover', $order), ['revision' => $order->fresh()->revision, 'handed_to' => 'courier'])->assertSessionHasNoErrors();
-        $order->refresh();
-        $this->assertSame(['handed_over', 'courier', 'active'], [$order->handover_status, $order->handed_to, $order->courier_booking['state']]);
-        $this->get(route('admin.orders.show', $order))->assertSee('Paket diambil driver')->assertDontSee('Batalkan kurir')
-            ->assertDontSee('data-biteship-manual-pickup', false)->assertSee('data-delivery-form', false);
-        $this->get(route('orders.customer.show', $order->customer_token_encrypted))->assertSee('Pesanan dalam perjalanan ke alamat Anda');
-
-        // Biteship catches up later: no second handover, and the courier cost is still recorded once.
+        // Biteship reports the pickup: handed over by itself. "Tandai diterima customer" is not offered and refused.
         $this->answer('GET /v1/orders/bs_order_1', $this->biteshipOrder('picked', ['driver_name' => 'Budi Kurir']));
         $this->webhook(['event' => 'order.status', 'order_id' => 'bs_order_1', 'status' => 'picked'])->assertOk();
-        $this->assertSame(1, $order->events()->where('kind', 'handed_over')->count());
-        $this->assertSame(1, $order->costs()->where('origin', 'website')->count());
+        $order->refresh();
+        $this->assertSame(['handed_over', 'courier'], [$order->handover_status, $order->handed_to]);
+        $this->assertNotSame('delivered', $order->delivery_status);
+        $this->get(route('admin.orders.show', $order))->assertSee('Paket diambil driver')->assertDontSee('data-delivery-form', false)->assertDontSee('Tandai diterima customer')
+            ->assertSee('data-biteship-refresh', false)->assertDontSee('Batalkan kurir');
+        $this->post(route('admin.orders.v2.delivery', $order), ['revision' => $order->fresh()->revision])
+            ->assertSessionHas('order_notice.message', OnlineOrderFulfillment::BITESHIP_AUTOMATIC);
+        $this->assertNotSame('delivered', $order->fresh()->delivery_status);
 
-        // Delivery Biteship never reports: staff mark it received.
-        $this->post(route('admin.orders.v2.delivery', $order), ['revision' => $order->fresh()->revision])->assertSessionHasNoErrors();
+        // The customer may still say the parcel arrived, and Biteship's "delivered" closes it by itself.
+        $other = $this->packed($this->instantOrder());
+        $this->answer('POST /v1/orders', $this->biteshipOrder('allocated', ['id' => 'bs_order_2', 'driver_name' => 'Sari Kurir']));
+        $this->bookCourier($other, 'gojek');
+        $this->answer('GET /v1/orders/bs_order_2', $this->biteshipOrder('picked', ['id' => 'bs_order_2']));
+        $this->webhook(['event' => 'order.status', 'order_id' => 'bs_order_2', 'status' => 'picked'])->assertOk();
+        app(OnlineOrderFulfillment::class)->confirmDelivery($other->fresh(), $other->fresh()->revision, OrderActor::customer());
+        $this->assertSame(['delivered', 'customer'], [$other->fresh()->delivery_status, $other->fresh()->delivery_confirmed_by]);
+
+        $this->answer('GET /v1/orders/bs_order_1', $this->biteshipOrder('delivered'));
+        $this->webhook(['event' => 'order.status', 'order_id' => 'bs_order_1', 'status' => 'delivered'])->assertOk();
         $this->assertSame('delivered', $order->fresh()->delivery_status);
+    }
+
+    public function test_a_courier_booked_by_hand_keeps_its_manual_buttons_and_a_biteship_delivery_that_ended_frees_them(): void
+    {
+        // Booked by hand in the courier's own app (Maxim, or GoSend/Grab outside Biteship): nothing automatic exists.
+        $order = $this->packed($this->instantOrder());
+        $this->actingAs($this->staff);
+        $this->post(route('admin.orders.v2.courier', $order), ['revision' => $order->fresh()->revision, 'provider' => 'maxim', 'status' => 'requested',
+            'cost_amount' => '15000', 'cost_payer' => 'cashier'])->assertSessionHas('order_notice.type', 'success');
+        $this->assertFalse($order->fresh()->biteshipTracksDelivery());
+        $this->get(route('admin.orders.show', $order))->assertSee('data-handover-form', false)->assertSee('Sudah diserahkan ke kurir');
+        $this->post(route('admin.orders.v2.handover', $order), ['revision' => $order->fresh()->revision, 'handed_to' => 'courier'])->assertSessionHas('order_notice.type', 'success');
+        $this->get(route('admin.orders.show', $order))->assertSee('data-delivery-form', false)->assertSee('Tandai diterima customer');
+        $this->post(route('admin.orders.v2.delivery', $order), ['revision' => $order->fresh()->revision])->assertSessionHas('order_notice.type', 'success');
+        $this->assertSame('delivered', $order->fresh()->delivery_status);
+
+        // Biteship itself gave up after the pickup (returned): nothing automatic follows, so staff may close it by hand.
+        $returned = $this->packed($this->instantOrder());
+        $this->answer('POST /v1/orders', $this->biteshipOrder('allocated', ['id' => 'bs_order_3', 'driver_name' => 'Budi Kurir']));
+        $this->bookCourier($returned, 'gojek');
+        foreach (['picked', 'returned'] as $status) {
+            $this->answer('GET /v1/orders/bs_order_3', $this->biteshipOrder($status, ['id' => 'bs_order_3']));
+            $this->webhook(['event' => 'order.status', 'order_id' => 'bs_order_3', 'status' => $status])->assertOk();
+        }
+        $this->assertFalse($returned->fresh()->biteshipTracksDelivery());
+        $this->get(route('admin.orders.show', $returned))->assertSee('data-delivery-form', false);
+        $this->post(route('admin.orders.v2.delivery', $returned), ['revision' => $returned->fresh()->revision])->assertSessionHas('order_notice.type', 'success');
     }
 
     public function test_biteships_english_refusals_read_in_indonesian_and_no_courier_is_a_refusal_not_unsure(): void

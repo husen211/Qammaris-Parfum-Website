@@ -10,8 +10,8 @@
     $chosen = old('courier', $customerCourier);
     $stale = $state === 'booking' && now()->getTimestamp() - (int) ($booking['started_at'] ?? 0) >= 120;
     $carrying = in_array($booking['status'] ?? null, OnlineOrderFulfillment::BITESHIP_CARRYING, true);
-    // Live 2026-11-12: Biteship's order status can lag behind the driver. Once the parcel is handed over (by hand or by
-    // Biteship), a status from before pickup reads as picked up.
+    // Live 2026-11-12: Biteship's order status can lag behind the driver. Once the parcel is handed over, a status from
+    // before pickup reads as picked up.
     $shownStatus = ! $pending && in_array($booking['status'] ?? null, ['confirmed', 'scheduled', 'allocated', 'picking_up'], true) ? 'picked' : ($booking['status'] ?? '');
     // ORD-14 (Owner 2026-11-11): no chat in the courier app for staff, so WhatsApp/phone from here once a driver is assigned.
     $whatsApp = app(\App\Support\InquiryWhatsApp::class);
@@ -45,7 +45,8 @@
         @else
             <p class="mt-2 text-sm text-gray-600">Driver belum ditemukan. Status berubah sendiri saat Biteship mengabari.</p>
         @endif
-        <p class="mt-1 text-xs text-gray-500" data-biteship-handover-note>{{ $pending ? 'Saat driver mengambil paket, pesanan otomatis tercatat sudah diserahkan.' : 'Saat paket sampai, pesanan otomatis tercatat diterima customer.' }}</p>
+        {{-- Card #209 (Owner 2026-12-06): pickup and receipt come from Biteship only; no manual button while the driver is on the order. --}}
+        <p class="mt-1 text-xs text-gray-500" data-biteship-handover-note>{{ $pending ? 'Saat driver mengambil paket, pesanan otomatis tercatat sudah diserahkan.' : 'Saat paket sampai, pesanan otomatis tercatat diterima customer.' }} Status belum berubah? Tekan Perbarui status.</p>
         <div class="mt-3 flex flex-wrap gap-2">
             @if (! empty($booking['link']))<a href="{{ $booking['link'] }}" target="_blank" rel="noopener noreferrer" class="{{ $secondary }}" data-biteship-track>Lacak driver</a>@endif
             <form method="POST" action="{{ route('admin.orders.v2.biteship.refresh', $order) }}">
@@ -53,14 +54,6 @@
                 <button class="{{ $secondary }}" data-busy-label="Memperbarui…" data-biteship-refresh>Perbarui status</button>
             </form>
         </div>
-        {{-- Live 2026-11-12: Biteship's status can lag or its webhook can fail; staff record the pickup themselves. --}}
-        @if ($pending && $active && ! $carrying && ! empty($booking['driver_name']))
-            <form method="POST" action="{{ route('admin.orders.v2.handover', $order) }}" class="mt-3" data-confirm="Driver sudah mengambil paket? Ini mencatat pesanan sudah diserahkan." data-biteship-manual-pickup>
-                @csrf {!! $hidden('pengiriman') !!} <input type="hidden" name="handed_to" value="courier">
-                <button class="{{ $secondary }}" data-busy-label="Menyimpan…">Driver sudah ambil paket</button>
-                <p class="mt-1 text-xs text-gray-500">Pakai bila status di atas belum berubah setelah driver datang.</p>
-            </form>
-        @endif
         @if ($pending && ! $carrying && $active)
             <details class="mt-3 border-t border-gray-100 pt-2" @if (old('_section') === 'pengiriman' && old('reason') !== null) open @endif>
                 <summary class="{{ $quiet }} -ml-3 cursor-pointer text-red-700">Batalkan kurir…</summary>

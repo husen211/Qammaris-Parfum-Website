@@ -44,8 +44,8 @@
                 <button class="{{ $secondary }}" data-busy-label="Menyimpan…">Simpan resi</button>
             </form>
         @endif
-        {{-- ORD-14: Biteship marks a delivery received by itself; the button stays as a fallback when its status lags. --}}
-        @if ($order->fulfillment !== 'pickup' && $order->delivery_status !== 'delivered' && $order->lifecycle !== 'cancelled')
+        {{-- Card #209 (Owner 2026-12-06): with a Biteship driver the receipt comes from Biteship only; the button is for couriers booked by hand. --}}
+        @if ($order->fulfillment !== 'pickup' && $order->delivery_status !== 'delivered' && $order->lifecycle !== 'cancelled' && ! $order->biteshipTracksDelivery())
             <form method="POST" action="{{ route('admin.orders.v2.delivery', $order) }}" class="mt-3" data-delivery-form>
                 @csrf {!! $hidden('pengiriman') !!}
                 <button class="{{ $secondary }} w-full sm:w-auto" data-busy-label="Menyimpan…">Tandai diterima customer</button>

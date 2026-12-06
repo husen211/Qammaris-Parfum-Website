@@ -475,6 +475,17 @@ class OnlineOrder extends Model
             || (($booking['state'] ?? null) === 'booking' && now()->getTimestamp() - (int) ($booking['started_at'] ?? 0) < 120);
     }
 
+    /**
+     * Card #209 (Owner 2026-12-06): while a Biteship driver is on the order, pickup and receipt are recorded only by
+     * Biteship's own status (webhook or "Perbarui status"), never by hand. Over once Biteship itself gave up on the
+     * delivery (returned, cancelled, ...): nothing automatic follows then.
+     */
+    public function biteshipTracksDelivery(): bool
+    {
+        return $this->biteshipBusy()
+            && ! in_array($this->courier_booking['status'] ?? null, ['returned', 'disposed', 'cancelled', 'rejected', 'courier_not_found'], true);
+    }
+
     /** ORD-04/ORD-13: the customer page shows how to pay: final total, unpaid, and confirmed or payable before confirmation. */
     public function customerCanPay(): bool
     {
