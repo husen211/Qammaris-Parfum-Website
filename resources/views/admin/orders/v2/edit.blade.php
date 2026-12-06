@@ -100,7 +100,7 @@
                     <textarea name="address" rows="2" maxlength="500" class="{{ $field }}">{{ old('address', $order->address) }}</textarea>
                 </label>
                 <div class="space-y-3" data-local-fields @if ($fulfillment !== 'local_delivery') hidden @endif>
-                    @include('admin.orders._pin-field', ['urlInputId' => 'change-location-url', 'strict' => $order->pinStillMatters(), 'localNow' => $fulfillment === 'local_delivery', 'fulfillmentControl' => '[data-fulfillment]',
+                    @include('admin.orders._pin-field', ['urlInputId' => 'change-location-url', 'strict' => $order->staffFormNeedsPin(), 'customerCourier' => $order->customerBooksCourier(), 'localNow' => $fulfillment === 'local_delivery', 'fulfillmentControl' => '[data-fulfillment]',
                         'pinValue' => old('location_url', $order->location_url ?: (($pin = $order->deliveryPin()) ? 'https://www.google.com/maps?q='.$pin['latitude'].','.$pin['longitude'] : ''))])
                 </div>
                 <label class="block text-sm font-medium text-gray-700" data-intercity-fields @if ($fulfillment !== 'intercity') hidden @endif>Kode pos

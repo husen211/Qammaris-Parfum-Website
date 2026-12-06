@@ -31,7 +31,7 @@ class ChangeOrderRequest extends FormRequest
             'address' => ['nullable', 'string', 'max:500', 'required_if:fulfillment,intercity', 'min:'.($this->input('fulfillment') === 'intercity' ? 15 : 3)],
             'postcode' => ['nullable', 'string', 'regex:/^[0-9]{5}$/'],
             // Card #209: required and readable for Pengiriman Dalam Kota, and never a point on the store.
-            'location_url' => DeliveryPin::staffRules($this->input('fulfillment') === 'local_delivery' && $this->pinStillMatters(), $this->pinStillMatters() ? null : $this->route('order')?->location_url),
+            'location_url' => DeliveryPin::staffRules($this->input('fulfillment') === 'local_delivery' && $this->pinRequired(), $this->pinStillMatters() ? null : $this->route('order')?->location_url),
             'shipping_fee' => ['nullable', 'numeric', 'min:0', 'max:10000000', 'regex:'.Rupiah::WHOLE_PRICE_PATTERN],
             'shipping_payer' => ['nullable', Rule::in(array_keys(OnlineOrder::SHIPPING_PAYERS))],
             'shipping_option' => ['nullable', 'string', 'regex:/^[A-Za-z0-9]{20}$/'],
@@ -128,5 +128,11 @@ class ChangeOrderRequest extends FormRequest
     private function pinStillMatters(): bool
     {
         return (bool) $this->route('order')?->pinStillMatters();
+    }
+
+    /** Owner 2026-12-06: not required while the customer books their own courier; a pin that is given is still checked. */
+    private function pinRequired(): bool
+    {
+        return (bool) $this->route('order')?->staffFormNeedsPin();
     }
 }

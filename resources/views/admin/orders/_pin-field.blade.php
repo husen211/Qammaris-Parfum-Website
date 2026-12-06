@@ -10,13 +10,16 @@
     saving. States (data-pin-state): empty, needed, loading, error, ok.
 
     $urlInputId, $pinValue (the field's value), $strict (this form needs the pin for Dalam Kota), $localNow (Dalam
-    Kota is chosen now), $fulfillmentControl (selector of the form's "cara menerima" control), $withMap.
+    Kota is chosen now), $fulfillmentControl (selector of the form's "cara menerima" control), $withMap,
+    $customerCourier (Owner 2026-12-06: the customer books the courier, so the pin is optional and the field says why).
 --}}
 @php
     $value = trim((string) ($pinValue ?? ''));
     $point = MapsLink::fromText($value);
     $strict = (bool) ($strict ?? false);
     $needed = $strict && (bool) ($localNow ?? false);
+    $customerCourier = (bool) ($customerCourier ?? false);
+    $optionalByCustomer = $customerCourier && ! $needed && (bool) ($localNow ?? false);
     $withMap = (bool) ($withMap ?? true);
     $serverError = $errors->first('location_url');
     $texts = [
@@ -31,6 +34,8 @@
         'ok' => 'Titik terbaca: ',
         'required' => '(wajib untuk Pengiriman Dalam Kota)',
         'optional' => '(opsional)',
+        'optionalCustomer' => '(opsional, kurir dipesan customer)',
+        'emptyCustomer' => 'Customer memesan kurir sendiri, jadi titik antar tidak wajib. Bila ada, tempel Sharelok atau koordinat dari customer, atau pasang titik di peta.',
     ];
     [$state, $statusText] = match (true) {
         $serverError !== '' => ['error', $serverError],
@@ -38,7 +43,7 @@
         $point !== null => ['ok', $texts['ok'].DeliveryPin::summary($point)],
         $value !== '' => ['error', MapsLink::isGoogleUrl($value) ? $texts['unreadable'] : $texts['notPoint']],
         $needed => ['needed', $texts['needed']],
-        default => ['empty', $texts['empty']],
+        default => ['empty', $texts[$optionalByCustomer ? 'emptyCustomer' : 'empty']],
     };
     $showsPoint = $point !== null && $state === 'ok';
     $config = ['origin' => [config('orders.shipping_quotes.origin.latitude'), config('orders.shipping_quotes.origin.longitude')],
@@ -47,9 +52,9 @@
         'point' => $point ? [$point['latitude'], $point['longitude']] : null] + DeliveryPin::mapGuard(staff: true);
 @endphp
 <div class="group rounded-lg border border-gray-200 bg-gray-50 p-3 data-[pin-state=error]:border-red-300 data-[pin-state=error]:bg-red-50 data-[pin-state=needed]:border-amber-400 data-[pin-state=needed]:bg-amber-50"
-    data-pin-field data-pin-state="{{ $state }}" data-pin-url="{{ $urlInputId }}" data-pin-strict="{{ $strict ? 1 : 0 }}" data-pin-fulfillment="{{ $fulfillmentControl ?? '' }}"
+    data-pin-field data-pin-state="{{ $state }}" data-pin-url="{{ $urlInputId }}" data-pin-strict="{{ $strict ? 1 : 0 }}" data-pin-customer-courier="{{ $customerCourier ? 1 : 0 }}" data-pin-fulfillment="{{ $fulfillmentControl ?? '' }}"
     data-pin-read-url="{{ route('admin.orders.pin.read') }}" data-pin-texts='@json($texts)' data-config='@json($config)'>
-    <label for="{{ $urlInputId }}" class="block text-sm font-semibold text-gray-900">Titik antar <span class="font-normal text-gray-600" data-pin-mark>{{ $needed ? $texts['required'] : $texts['optional'] }}</span></label>
+    <label for="{{ $urlInputId }}" class="block text-sm font-semibold text-gray-900">Titik antar <span class="font-normal text-gray-600" data-pin-mark>{{ $needed ? $texts['required'] : $texts[$optionalByCustomer ? 'optionalCustomer' : 'optional'] }}</span></label>
     <input id="{{ $urlInputId }}" name="location_url" type="text" inputmode="url" autocomplete="off" value="{{ $value }}" maxlength="500" placeholder="Tempel Sharelok, atau -0.8951, 119.8561"
         aria-describedby="{{ $urlInputId }}-status" @if ($needed) aria-required="true" @endif @if ($state === 'error') aria-invalid="true" @endif
         class="mt-1 min-h-12 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-base focus:border-black focus:outline-none focus:ring-2 focus:ring-black/10 aria-[invalid=true]:border-red-500">

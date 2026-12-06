@@ -140,6 +140,78 @@ class DeliveryPinGuardTest extends TestCase
         $this->saveDetails($handedOver, ['location_url' => self::STORE], $owner)->assertSessionHasErrors(['location_url' => DeliveryPin::AT_STORE_STAFF]);
     }
 
+    public function test_the_pin_is_optional_while_the_customer_books_the_courier_and_required_again_for_the_store(): void
+    {
+        // Owner 2026-12-06: the customer orders their own driver, so the store sends none and needs no pin.
+        $order = $this->v2Order('local_delivery');
+        $who = fn (string $responsibility) => $this->actingAs($this->staff)->post(route('admin.orders.v2.courier-responsibility', $order), ['revision' => $order->fresh()->revision, 'responsibility' => $responsibility]);
+        $change = fn (array $data) => $this->actingAs($this->staff)->post(route('admin.orders.v2.change', $order), $data + [
+            'revision' => $order->fresh()->revision, 'fulfillment' => 'local_delivery', 'address' => 'Jl. Dewi Sartika, Petobo',
+            'items' => $order->items->map(fn ($item) => ['line_id' => $item->line_id, 'quantity' => $item->quantity])->all(),
+        ]);
+        $who('customer')->assertSessionHas('order_notice.type', 'success');
+        $this->assertTrue($order->fresh()->customerBooksCourier());
+        $this->assertFalse($order->fresh()->staffFormNeedsPin());
+
+        // Data penerima and Ubah pesanan save without a pin, and a Sharelok Google did not answer is kept as pasted.
+        $this->saveDetails($order, ['customer_note' => 'Pagar hijau'])->assertSessionHasNoErrors();
+        $this->assertSame([null, 'Pagar hijau'], [$order->fresh()->location_url, $order->fresh()->customer_note]);
+        $change(['note' => 'Tanpa titik'])->assertSessionHasNoErrors();
+        $this->saveDetails($order, ['location_url' => 'https://maps.app.goo.gl/Unknown999'])->assertSessionHasNoErrors();
+        $this->assertSame('https://maps.app.goo.gl/Unknown999', $order->fresh()->location_url);
+        // A pin that is given is checked as always: not on the store, not outside Palu, not plain words.
+        $this->saveDetails($order, ['location_url' => self::STORE])->assertSessionHasErrors(['location_url' => DeliveryPin::AT_STORE_STAFF]);
+        $change(['location_url' => self::STORE])->assertSessionHasErrors(['location_url' => DeliveryPin::AT_STORE_STAFF]);
+        $this->saveDetails($order, ['location_url' => '-5.1400, 119.4200'])->assertSessionHasErrors(['location_url' => 'Koordinat harus di Palu dan sekitarnya.']);
+        $this->saveDetails($order, ['location_url' => 'rumah dekat masjid'])->assertSessionHasErrors('location_url');
+        $this->saveDetails($order, ['location_url' => null])->assertSessionHasNoErrors();
+        $this->assertNull($order->fresh()->location_url);
+
+        // The field says so instead of "wajib": on Data penerima and on Ubah pesanan (the visible label and status
+        // line; the same words always sit in the field's text list for the script).
+        foreach ([route('admin.orders.show', $order), route('admin.orders.v2.edit', $order)] as $page) {
+            $this->get($page)->assertOk()->assertSee('data-pin-mark>(opsional, kurir dipesan customer)<', false)->assertSee('>Customer memesan kurir sendiri, jadi titik antar tidak wajib.', false)
+                ->assertSee('data-pin-state="empty"', false)->assertSee('data-pin-strict="0"', false)->assertSee('data-pin-customer-courier="1"', false)
+                ->assertDontSee('data-pin-state="needed"', false)->assertDontSee('data-biteship-needs-pin', false);
+        }
+
+        // Back to "Toko": the pin is required again, the Pengiriman section says what is missing, and nothing is booked.
+        $who('store')->assertSessionHas('order_notice.type', 'success');
+        $this->assertTrue($order->fresh()->staffFormNeedsPin());
+        $this->get(route('admin.orders.show', $order))->assertSee('data-pin-state="needed"', false)->assertSee('data-pin-mark>(wajib untuk Pengiriman Dalam Kota)<', false)
+            ->assertSee('data-pin-customer-courier="0"', false)->assertSee('data-biteship-checklist', false)->assertSee('Titik antar belum')
+            ->assertDontSee('data-biteship-book', false)->assertDontSee('data-pin-mark>(opsional', false)->assertDontSee('>Customer memesan kurir sendiri, jadi titik antar tidak wajib.', false);
+        $this->saveDetails($order, ['customer_note' => 'Pagar biru'])->assertSessionHasErrors(['location_url' => DeliveryPin::REQUIRED]);
+        $change([])->assertSessionHasErrors(['location_url' => DeliveryPin::REQUIRED]);
+        $this->saveDetails($order, ['location_url' => 'https://maps.app.goo.gl/Unknown999'])->assertSessionHasErrors(['location_url' => DeliveryPin::UNREADABLE]);
+        $this->assertFalse($order->fresh()->biteshipBookable());
+        $this->saveDetails($order, ['location_url' => self::PETOBO])->assertSessionHasNoErrors();
+        $this->assertSame(self::PETOBO, $order->fresh()->location_url);
+        $this->get(route('admin.orders.show', $order))->assertSee('data-pin-state="ok"', false)->assertDontSee('Titik antar belum');
+    }
+
+    public function test_a_paid_packed_order_switched_back_to_the_store_cannot_book_biteship_without_a_pin(): void
+    {
+        $order = $this->paidV2Order('local_delivery');
+        $who = fn (string $responsibility) => $this->actingAs($this->staff)->post(route('admin.orders.v2.courier-responsibility', $order), ['revision' => $order->fresh()->revision, 'responsibility' => $responsibility]);
+        $who('customer')->assertSessionHas('order_notice.type', 'success');
+        $this->saveDetails($order, ['staff_note' => 'Customer pesan Maxim sendiri'])->assertSessionHasNoErrors();
+        $this->post(route('admin.orders.v2.pack', $order), ['revision' => $order->fresh()->revision,
+            'packed' => $order->items->mapWithKeys(fn ($item) => [$item->line_id => $item->quantity])->all()])->assertSessionHas('order_notice.type', 'success');
+        // Ready to hand to the customer's driver: no pin asked anywhere.
+        $this->get(route('admin.orders.show', $order))->assertDontSee('data-biteship-needs-pin', false)->assertDontSee('data-biteship-book', false);
+
+        $who('store')->assertSessionHas('order_notice.type', 'success');
+        $this->assertNull($order->fresh()->deliveryPin());
+        $this->assertFalse($order->fresh()->biteshipBookable());
+        // The moment the store has to send a driver, Pengiriman says what is missing and where to fix it.
+        $this->get(route('admin.orders.show', $order))->assertSee('data-biteship-needs-pin', false)->assertSee('Belum ada titik antar')
+            ->assertSee('jadi kurir belum bisa dipesan lewat Biteship')->assertDontSee('data-biteship-book', false);
+        $this->actingAs($this->staff)->post(route('admin.orders.v2.biteship.book', $order), ['revision' => $order->fresh()->revision, 'courier' => 'grab'])->assertSessionHas('order_notice.type', 'error');
+        $this->assertNull($order->fresh()->courier_booking);
+        $this->assertSame([], $this->sent, 'nothing went to Biteship');
+    }
+
     public function test_ubah_pesanan_needs_a_readable_pin_for_dalam_kota(): void
     {
         $order = $this->v2Order('pickup');

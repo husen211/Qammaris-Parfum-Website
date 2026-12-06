@@ -25,7 +25,7 @@ class OnlineOrderUpdateRequest extends FormRequest
             'revision' => ['required', 'integer', 'min:1'],
             // ORD-24: a pasted Sharelok, Google Maps link or coordinates; stored as the pin when it can be read.
             // Card #209: required and readable for Pengiriman Dalam Kota while a courier can still be sent to it.
-            'location_url' => DeliveryPin::staffRules($this->input('fulfillment') === 'local_delivery' && $this->pinStillMatters(), $this->pinStillMatters() ? null : $this->route('order')?->location_url),
+            'location_url' => DeliveryPin::staffRules($this->input('fulfillment') === 'local_delivery' && $this->pinRequired(), $this->pinStillMatters() ? null : $this->route('order')?->location_url),
             'courier' => ['nullable', Rule::in(array_keys(OnlineOrder::COURIERS))],
             'courier_booked_by' => ['required', Rule::in(array_keys(OnlineOrder::BOOKERS))],
             'tracking_number' => ['nullable', 'string', 'max:40', 'regex:/^[A-Za-z0-9-]+$/'],
@@ -80,5 +80,11 @@ class OnlineOrderUpdateRequest extends FormRequest
     private function pinStillMatters(): bool
     {
         return (bool) $this->route('order')?->pinStillMatters();
+    }
+
+    /** Owner 2026-12-06: not required while the customer books their own courier; a pin that is given is still checked. */
+    private function pinRequired(): bool
+    {
+        return (bool) $this->route('order')?->staffFormNeedsPin();
     }
 }

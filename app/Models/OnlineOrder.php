@@ -322,6 +322,20 @@ class OnlineOrder extends Model
             && in_array($this->courier_status, [null, 'unassigned', 'not_needed'], true) && ! $this->biteshipBusy();
     }
 
+    /**
+     * Owner 2026-12-06 (PR #210): when the customer books their own courier the store sends no driver, so the admin
+     * forms leave the pin optional. Back to "Toko", it is required again, and Biteship booking keeps its own gate.
+     */
+    public function staffFormNeedsPin(): bool
+    {
+        return $this->pinStillMatters() && ! $this->customerBooksCourier();
+    }
+
+    public function customerBooksCourier(): bool
+    {
+        return $this->fulfillment === 'local_delivery' && $this->courier_booking_responsibility === 'customer';
+    }
+
     /** The delivery pin is part of the order forms: V2 orders with courier prices and Biteship booking switched on. */
     public static function pinsDeliveries(): bool
     {

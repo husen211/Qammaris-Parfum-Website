@@ -57,8 +57,10 @@ function pinField(field, picker) {
     const link = field.querySelector('[data-pin-maps]');
     const mark = field.querySelector('[data-pin-mark]');
     const controls = field.dataset.pinFulfillment ? [...(input.form ?? document).querySelectorAll(field.dataset.pinFulfillment)] : [];
-    const needed = () => field.dataset.pinStrict === '1'
-        && (controls.find((control) => control.type !== 'radio' || control.checked)?.value ?? '') === 'local_delivery';
+    const local = () => (controls.find((control) => control.type !== 'radio' || control.checked)?.value ?? '') === 'local_delivery';
+    const needed = () => field.dataset.pinStrict === '1' && local();
+    // Owner 2026-12-06: the customer books the courier, so the pin is optional for Dalam Kota and the field says why.
+    const byCustomer = () => field.dataset.pinCustomerCourier === '1' && !needed() && local();
     let controller = null;
     let timer = null;
 
@@ -80,7 +82,7 @@ function pinField(field, picker) {
             case 'store': show('error', texts.store); break;
             case 'outside': show('error', texts.outside); break;
             case 'unreadable': show('error', fromLink ? texts.unreadable : texts.notPoint); break;
-            default: show(needed() ? 'needed' : 'empty', needed() ? texts.needed : texts.empty);
+            default: show(needed() ? 'needed' : 'empty', needed() ? texts.needed : byCustomer() ? texts.emptyCustomer : texts.empty);
         }
     };
     // A Sharelok short link carries no coordinates: the server opens it once (as it does on save) and answers the point.
@@ -121,7 +123,7 @@ function pinField(field, picker) {
         showState(state, /^https:\/\//.test(value));
     };
     const markNeeded = () => {
-        if (mark) mark.textContent = needed() ? texts.required : texts.optional;
+        if (mark) mark.textContent = needed() ? texts.required : byCustomer() ? texts.optionalCustomer : texts.optional;
         if (needed()) input.setAttribute('aria-required', 'true');
         else input.removeAttribute('aria-required');
         if (['empty', 'needed'].includes(field.dataset.pinState)) showState({ kind: 'empty' });
