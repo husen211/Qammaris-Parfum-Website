@@ -406,6 +406,8 @@ class CheckoutShippingQuoteTest extends TestCase
         $quote()->assertExactJson(['options' => [], 'reason' => 'no_courier']);
         $this->assertSame('unavailable', $quote()->json('reason'));
         $this->postJson(route('cart.checkout.shipping'), ['mode' => 'instant', 'latitude' => 3.59, 'longitude' => 98.67])->assertExactJson(['options' => [], 'reason' => 'outside_area']);
+        // Card #209: a pin on the store itself is the map left where it opened; it is never priced.
+        $this->postJson(route('cart.checkout.shipping'), ['mode' => 'instant', 'latitude' => -0.898113, 'longitude' => 119.859484])->assertExactJson(['options' => [], 'reason' => 'store_pin']);
         Http::assertSentCount(2);
 
         $this->post(route('cart.checkout'), $this->form('local_delivery', ['shipping_option' => 'manual']))->assertSessionHasErrors('shipping_payment');

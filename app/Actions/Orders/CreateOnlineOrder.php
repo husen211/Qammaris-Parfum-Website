@@ -13,6 +13,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
 use App\Support\AdminPush;
+use App\Support\DeliveryPin;
 use App\Support\Rupiah;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -71,7 +72,7 @@ class CreateOnlineOrder
                     'fulfillment' => CustomerAddress::TYPES[$address->type], 'address' => $address->address,
                     'postcode' => $address->type === 'intercity' ? $address->postcode : null,
                     // ORD-23: a pin staff just placed on the map wins over the saved address's link.
-                    'location_url' => ($customer['location_url'] ?? null) ?: $address->location_url,
+                    'location_url' => ($customer['location_url'] ?? null) ?: DeliveryPin::withoutStorePin($address->location_url),
                 ]);
             }
             // Admins confirm stock in the chat, so any published offer or App draft offer (ORD-12) with a valid price may be ordered.

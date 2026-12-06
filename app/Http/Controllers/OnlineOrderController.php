@@ -15,6 +15,7 @@ use App\Models\Product;
 use App\Models\StoreInfo;
 use App\Models\StorePaymentAccount;
 use App\Support\CustomerOrderHistory;
+use App\Support\DeliveryPin;
 use App\Support\InquiryWhatsApp;
 use App\Support\OnlineOrderMessages;
 use App\Support\OnlineOrderMoney;
@@ -168,6 +169,10 @@ class OnlineOrderController extends Controller
             'latitude' => ['required', 'numeric', 'between:'.$area['south'].','.$area['north']],
             'longitude' => ['required', 'numeric', 'between:'.$area['west'].','.$area['east']],
         ], ['latitude.between' => 'Titik antar harus di Palu dan sekitarnya.', 'longitude.between' => 'Titik antar harus di Palu dan sekitarnya.']);
+        // Card #209: a pin on the store is the map left where it opened, not the customer's address.
+        if (DeliveryPin::atStore($data)) {
+            return $this->private(redirect()->route('orders.customer.show', $token)->with('error', DeliveryPin::AT_STORE_CUSTOMER));
+        }
         try {
             $details->setPinByCustomer($order, (float) $data['latitude'], (float) $data['longitude']);
         } catch (OnlineOrderRejected $error) {

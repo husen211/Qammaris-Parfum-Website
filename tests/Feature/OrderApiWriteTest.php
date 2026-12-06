@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Actions\Orders\OnlineOrderFulfillment;
 use App\Actions\Orders\RecordOnlineOrderMoney;
 use App\Models\OnlineOrder;
 use App\Models\OnlineOrderEvent;
@@ -109,6 +110,34 @@ class OrderApiWriteTest extends TestCase
 
         $delivered = $this->assertMutation($this->mutate('POST', $order, '/delivery', ['expected_revision' => $handed->order->revision, 'actor' => $this->actor(self::IKRAR, 'Ikrar')]));
         $this->assertSame(['delivered', 'app'], [$delivered->order->fulfillment->delivery->status, $delivered->order->fulfillment->delivery->confirmed_by]);
+    }
+
+    public function test_the_app_cannot_record_pickup_or_receipt_while_a_biteship_driver_is_on_the_order(): void
+    {
+        // Card #209 (Owner 2026-12-06): with a Biteship driver, only Biteship's status moves the order. The App receives
+        // the existing error shape: 409 invalid_transition with the reason, with or without the handover claim.
+        $order = $this->packedOrder('local_delivery');
+        $booking = ['state' => 'active', 'id' => 'bs_order_1', 'status' => 'allocated', 'courier' => 'gojek', 'attempt' => 1, 'price' => 21000,
+            'started_at' => now()->getTimestamp(), 'booked_at' => now()->getTimestamp()];
+        $order->forceFill(['courier_booking' => $booking, 'courier_status' => 'requested', 'courier_provider' => 'gosend', 'courier_reference' => 'bs_order_1', 'courier_requested_at' => now()])->saveQuietly();
+
+        $handover = fn (int $revision) => $this->mutate('POST', $order, '/handover', ['handed_to' => 'courier', 'expected_revision' => $revision, 'actor' => $this->actor()]);
+        $refused = $this->assertApiError($handover($order->fresh()->revision), 409, 'invalid_transition');
+        $this->assertSame(OnlineOrderFulfillment::BITESHIP_AUTOMATIC, $refused->error->message);
+        $this->assertApiError($handover($this->claim($order, 'handover')), 409, 'invalid_transition');
+        $this->assertSame('pending', $order->fresh()->handover_status);
+
+        // Biteship reports the pickup; the App may not mark the parcel received either.
+        app(OnlineOrderFulfillment::class)->applyBiteshipStatus($order->fresh(), ['id' => 'bs_order_1', 'status' => 'picked', 'price' => 21000]);
+        $this->assertSame('handed_over', $order->fresh()->handover_status);
+        $delivery = fn () => $this->mutate('POST', $order, '/delivery', ['expected_revision' => $order->fresh()->revision, 'actor' => $this->actor()]);
+        $this->assertSame(OnlineOrderFulfillment::BITESHIP_AUTOMATIC, $this->assertApiError($delivery(), 409, 'invalid_transition')->error->message);
+        $this->assertNotSame('delivered', $order->fresh()->delivery_status);
+
+        // After Biteship's own "delivered" the App's call is the usual no-op.
+        app(OnlineOrderFulfillment::class)->applyBiteshipStatus($order->fresh(), ['id' => 'bs_order_1', 'status' => 'delivered', 'price' => 21000]);
+        $this->assertNull($this->assertMutation($delivery())->event_id);
+        $this->assertSame('delivered', $order->fresh()->delivery_status);
     }
 
     public function test_jnt_request_qr_upload_and_pickup_as_atomic_handover(): void

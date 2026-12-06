@@ -9,6 +9,7 @@ use App\Models\Customer;
 use App\Models\CustomerAddress;
 use App\Models\OnlineOrder;
 use App\Models\User;
+use App\Support\DeliveryPin;
 use App\Support\PhoneNumber;
 use Closure;
 use Illuminate\Support\Collection;
@@ -67,7 +68,8 @@ class OnlineOrderCustomers
             $order->fulfillment = CustomerAddress::TYPES[$address->type];
             $order->address = $address->address;
             $order->postcode = $address->type === 'intercity' ? $address->postcode : null;
-            $order->location_url = $address->location_url;
+            // Card #209: an address saved before the fix may hold a pin on the store; the order then asks for a pin again.
+            $order->location_url = DeliveryPin::withoutStorePin($address->location_url);
             $order->customer_address_id = $address->id;
             if (! $order->isDirty()) {
                 return;

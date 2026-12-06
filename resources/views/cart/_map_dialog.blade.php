@@ -7,14 +7,22 @@
                 <svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
             </button>
         </div>
-        <div class="relative px-4 pt-3" data-place-search>
-            <label for="place-search" class="sr-only">Cari alamat, jalan, atau tempat</label>
-            <svg aria-hidden="true" class="pointer-events-none absolute left-7 top-1/2 mt-1.5 h-5 w-5 -translate-y-1/2 text-gray-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            <input id="place-search" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="place-search-list" autocomplete="off" enterkeyhint="search"
-                placeholder="Cari jalan, gedung, atau tempat" class="min-h-12 w-full border border-gray-300 bg-white pl-10 pr-3 text-base text-brand-black focus:border-brand-black focus:outline-none focus:ring-1 focus:ring-brand-black">
-            <ul id="place-search-list" role="listbox" hidden class="absolute inset-x-4 top-full z-[1100] mt-1 max-h-64 overflow-y-auto border border-brand-black bg-white shadow-lg"></ul>
+        {{-- Card #209 (Owner 2026-12-06): paste what the customer sent instead of searching places; the map jumps to the point.
+             "Cari" reads the field again as Enter does, which brings the map back to the pasted point after it was moved. --}}
+        <div class="border-b border-gray-100 px-4 pb-3 pt-3" data-pin-paste>
+            <label for="pin-paste" class="sr-only">Tempel link Google Maps, Sharelok, atau koordinat</label>
+            <div class="flex">
+                <div class="relative min-w-0 flex-1">
+                    {{-- On a phone the link icon gives its room to the pasted link. --}}
+                    <svg aria-hidden="true" class="pointer-events-none absolute left-3 top-1/2 hidden h-5 w-5 -translate-y-1/2 text-gray-500 sm:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
+                    <input id="pin-paste" data-pin-paste-input type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="500" aria-describedby="pin-paste-status"
+                        placeholder="Tempel link Maps atau koordinat" class="min-h-12 w-full border border-r-0 border-gray-300 bg-white pl-3 pr-2 text-base text-brand-black focus:relative focus:z-10 focus:border-brand-black focus:outline-none focus:ring-1 focus:ring-brand-black aria-[invalid=true]:border-red-600 sm:pl-10 sm:pr-3">
+                </div>
+                {{-- aria-disabled, not disabled, while a link is read: the button keeps the focus it was pressed with. --}}
+                <button type="button" data-pin-paste-search aria-describedby="pin-paste-status" class="min-h-12 shrink-0 border border-brand-black bg-brand-black px-3 text-base font-semibold text-white sm:px-4 [touch-action:manipulation] active:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black aria-disabled:cursor-not-allowed aria-disabled:border-gray-300 aria-disabled:bg-gray-300 aria-disabled:text-gray-600">Cari<span class="sr-only"> titik dari link atau koordinat</span></button>
+            </div>
+            <p id="pin-paste-status" data-pin-paste-status role="status" aria-live="polite" class="mt-1.5 text-sm leading-5 text-gray-700 empty:hidden data-[state=error]:font-medium data-[state=error]:text-red-800 data-[state=ok]:font-medium data-[state=ok]:text-brand-black"></p>
         </div>
-        <div class="flex gap-2 overflow-x-auto border-b border-gray-100 px-4 py-2 [scrollbar-width:none]" aria-label="Lompat ke kecamatan" data-kecamatan-list></div>
         <div class="relative min-h-0 flex-1 bg-[#eef0ea]">
             <div data-map class="qm-map absolute inset-0" aria-label="Peta. Geser peta sampai pin berada di titik antar." role="application"></div>
             <div data-map-pin class="pointer-events-none absolute left-1/2 top-1/2 z-[500] flex -translate-x-1/2 -translate-y-full flex-col items-center">
@@ -27,10 +35,18 @@
                 Temukan lokasi saya
             </button>
             <p data-map-loading class="absolute inset-0 z-[400] flex items-center justify-center text-sm text-gray-600">Memuat peta…</p>
+            {{-- Card #209 (Owner 2026-12-06): while a pasted Sharelok is being read the map is covered, so the pin still on
+                 screen is not taken for the answer. The status line above and the button's hint say it for screen readers. --}}
+            <div data-map-reading hidden aria-hidden="true" class="absolute inset-0 z-[600] flex flex-col items-center justify-center gap-3 bg-white/85 px-6 text-center text-brand-black">
+                <svg class="h-9 w-9 animate-spin motion-reduce:hidden" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-opacity=".2" stroke-width="3"/><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+                <p class="text-base font-semibold">Mencari titik dari link…</p>
+            </div>
         </div>
         <div class="border-t border-gray-200 px-4 pb-4 pt-3">
-            <p data-map-message role="status" aria-live="polite" class="text-sm leading-5 text-gray-700">Cari alamat, pilih kecamatan, atau geser peta sampai pin tepat di titik antar.</p>
-            <button type="button" data-use-pin class="mt-3 flex min-h-14 w-full items-center justify-center bg-brand-black px-4 text-base font-semibold text-white [touch-action:manipulation] active:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black disabled:bg-gray-300 disabled:text-gray-600">Pakai titik ini</button>
+            <p data-map-message role="status" aria-live="polite" class="text-sm leading-5 text-gray-700">Tempel link Google Maps, atau geser peta sampai pin tepat di titik antar.</p>
+            {{-- Card #209: while the map's centre is on the store the button is unavailable (aria-disabled keeps it focusable) and this line says why. --}}
+            <p id="map-store-hint" data-map-store-hint role="status" aria-live="polite" class="mt-1 text-sm font-semibold leading-5 text-amber-900 empty:hidden"></p>
+            <button type="button" data-use-pin aria-describedby="map-store-hint" class="mt-3 flex min-h-14 w-full items-center justify-center bg-brand-black px-4 text-base font-semibold text-white [touch-action:manipulation] active:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black disabled:bg-gray-300 disabled:text-gray-600 aria-disabled:cursor-not-allowed aria-disabled:bg-gray-300 aria-disabled:text-gray-600 aria-disabled:active:bg-gray-300">Pakai titik ini</button>
         </div>
     </div>
 </dialog>

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { areaParts, cheapest, deliveryFor, discountText, distanceKm, exactArea, instantArea, kecamatanCenter, locationStep, locationText, nearestKecamatan, pinMismatch, pinSummary, pinWarning, placeResults, pointFromText, reasonText } from '../../resources/js/checkout-shipping/logic.js';
+import { areaParts, cheapest, deliveryFor, discountText, distanceKm, exactArea, instantArea, kecamatanCenter, locationStep, locationText, nearestKecamatan, pinMismatch, pinSummary, pinWarning, pointFromText, reasonText } from '../../resources/js/checkout-shipping/logic.js';
 
 test('ORD-17: an area label reads in two lines', () => {
     assert.deepEqual(areaParts('Palu Timur, Palu, Sulawesi Tengah. 94111'), { title: 'Palu Timur', detail: 'Palu, Sulawesi Tengah · 94111' });
@@ -82,30 +82,13 @@ test('every failure keeps a way to order', () => {
 });
 
 test('every location outcome tells the customer how to still place the pin', () => {
-    assert.match(locationText('denied'), /Cari alamat di atas atau geser peta/);
+    assert.match(locationText('denied'), /Geser peta ke titik antar, atau tempel link Google Maps di atas/);
     assert.match(locationText('denied'), /izinkan Lokasi/);
     assert.match(locationText('unavailable'), /GPS/);
     assert.match(locationText('found'), /Geser peta/);
-    assert.match(locationText(undefined), /Cari alamat, pilih kecamatan, atau geser peta/);
-});
-
-test('place search results become labelled points, without duplicates or pointless rows', () => {
-    const results = placeResults({ features: [
-        { geometry: { coordinates: [119.8796, -0.9189] }, properties: { name: 'Jalan Basuki Rahmat', district: 'Tatura Selatan', city: 'Palu' } },
-        { geometry: { coordinates: [119.8796, -0.9189] }, properties: { name: 'Jalan Basuki Rahmat', district: 'Tatura Selatan', city: 'Palu' } },
-        { geometry: { coordinates: [119.8947, -0.8362] }, properties: { name: 'Universitas Tadulako', street: 'Jalan Tekukur', locality: 'Boyangapa' } },
-        { geometry: { coordinates: [119.86, -0.9] }, properties: { street: 'Jalan Sis Aljufri', housenumber: '28' } },
-        { geometry: { coordinates: [119.8888, -0.917] }, properties: { name: 'Jalan Basuki Rahmat I', district: 'RT 02', locality: 'Birobuli Utara' } },
-        { geometry: { coordinates: [119.86, -0.9] }, properties: {} },
-        { geometry: {}, properties: { name: 'Tanpa titik' } },
-    ] });
-    assert.deepEqual(results, [
-        { label: 'Jalan Basuki Rahmat', detail: 'Tatura Selatan, Palu', point: [-0.9189, 119.8796] },
-        { label: 'Universitas Tadulako', detail: 'Jalan Tekukur, Boyangapa', point: [-0.8362, 119.8947] },
-        { label: 'Jalan Sis Aljufri 28', detail: '', point: [-0.9, 119.86] },
-        { label: 'Jalan Basuki Rahmat I', detail: 'Birobuli Utara', point: [-0.917, 119.8888] },
-    ]);
-    assert.deepEqual(placeResults(null), []);
+    assert.match(locationText(undefined), /^Tempel link Google Maps, atau geser peta sampai pin tepat di titik antar\.$/);
+    // Card #209: the place search and the kecamatan row are gone, so no text sends the customer to them.
+    ['denied', 'unavailable', 'unsupported', 'found', undefined].forEach((outcome) => assert.doesNotMatch(locationText(outcome), /cari alamat|kecamatan/i));
 });
 
 test('ORD-24: a pasted location gives the pin; a short Sharelok waits for the server', () => {

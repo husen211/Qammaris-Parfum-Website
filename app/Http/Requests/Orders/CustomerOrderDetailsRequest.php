@@ -4,6 +4,7 @@ namespace App\Http\Requests\Orders;
 
 use App\Actions\Orders\ShippingQuotes;
 use App\Models\OnlineOrder;
+use App\Support\DeliveryPin;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -49,7 +50,8 @@ class CustomerOrderDetailsRequest extends FormRequest
         $asks = (bool) $this->order()?->customerFormAsksPin();
 
         return [
-            'pin_latitude' => ['exclude_unless:fulfillment,local_delivery', $asks ? 'required' : 'nullable', 'numeric', 'between:'.$area['south'].','.$area['north']],
+            // Card #209: never a pin on the store itself.
+            'pin_latitude' => ['exclude_unless:fulfillment,local_delivery', $asks ? 'required' : 'nullable', 'numeric', 'between:'.$area['south'].','.$area['north'], DeliveryPin::customerRule('pin_longitude')],
             'pin_longitude' => ['exclude_unless:fulfillment,local_delivery', $asks ? 'required_with:pin_latitude' : 'nullable', 'numeric', 'between:'.$area['west'].','.$area['east']],
         ];
     }

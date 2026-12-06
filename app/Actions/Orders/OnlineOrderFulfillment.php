@@ -17,6 +17,7 @@ use App\Models\OnlineOrderCost;
 use App\Models\OnlineOrderEvent;
 use App\Models\OnlineOrderIssue;
 use App\Models\User;
+use App\Support\DeliveryPin;
 use App\Support\OnlineOrderLabels;
 use App\Support\OnlineOrderMoney;
 use App\Support\OnlineOrderV2State;
@@ -56,6 +57,9 @@ class OnlineOrderFulfillment
     private bool $saveQuietly = false;
 
     /** ORD-14: Biteship statuses that end a booking before the parcel left the store. */
+    /** Card #209: the refusal when someone records by hand what Biteship records itself. */
+    public const BITESHIP_AUTOMATIC = 'Kurir pesanan ini dipesan lewat Biteship. Paket diambil dan diterima tercatat otomatis dari status Biteship, tidak ditandai manual.';
+
     public const BITESHIP_ENDED = ['courier_not_found', 'rejected', 'cancelled', 'disposed'];
 
     /** ORD-14: Biteship statuses that mean the driver has the parcel. */
@@ -549,6 +553,10 @@ class OnlineOrderFulfillment
             if ($actor->user === null) {
                 throw new OrderActionNotAllowed('Kurir Biteship dipesan dari halaman pesanan Website.');
             }
+            // Card #209: the last gate before a driver is booked; an older order may still hold a pin on the store.
+            if ($order->pinAtStore()) {
+                throw new InvalidOrderTransition(DeliveryPin::AT_STORE_STAFF);
+            }
             if (! $order->biteshipBookable()) {
                 throw new InvalidOrderTransition('Pesan lewat Biteship butuh titik antar di Palu (dari checkout atau link pesanan), sebelum diserahkan.');
             }
@@ -759,6 +767,11 @@ class OnlineOrderFulfillment
 
         return $this->run($order, $revision, $actor, function (OnlineOrder $order) use ($actor, $handedTo, $occurredAt): void {
             $this->assertActive($order);
+            // Card #209: a Biteship driver's pickup is recorded by Biteship's status (applyBiteshipStatus), never by
+            // hand. Said before the claim check, so the App learns the real reason instead of "take the claim".
+            if ($handedTo === 'courier' && $order->handover_status === 'pending' && $order->biteshipTracksDelivery()) {
+                throw new InvalidOrderTransition(self::BITESHIP_AUTOMATIC);
+            }
             $this->assertClaim($order, $actor, 'handover');
             $allowed = match ($order->fulfillment) {
                 'pickup' => ['customer'],
@@ -786,12 +799,17 @@ class OnlineOrderFulfillment
     {
         $confirmedBy = $actor->isCustomer() ? 'customer' : $confirmedBy;
 
-        return $this->run($order, $revision, $actor, function (OnlineOrder $order) use ($confirmedBy, $occurredAt): void {
+        return $this->run($order, $revision, $actor, function (OnlineOrder $order) use ($actor, $confirmedBy, $occurredAt): void {
             if ($order->handover_status !== 'handed_over' || $order->fulfillment === 'pickup') {
                 throw new InvalidOrderTransition('Konfirmasi diterima hanya untuk paket yang sudah diserahkan ke kurir.');
             }
             if ($order->delivery_status === 'delivered') {
                 return;
+            }
+            // Card #209: with a Biteship driver, staff and the App wait for Biteship's "delivered"; the customer may still
+            // confirm on the order link.
+            if (! $actor->isCustomer() && $order->biteshipTracksDelivery()) {
+                throw new InvalidOrderTransition(self::BITESHIP_AUTOMATIC);
             }
             $order->delivery_status = 'delivered';
             $order->delivered_at = $occurredAt ?? now();

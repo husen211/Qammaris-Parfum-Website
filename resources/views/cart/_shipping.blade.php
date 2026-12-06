@@ -15,13 +15,13 @@
         'areaUrl' => route('cart.checkout.areas'),
         'origin' => [config('orders.shipping_quotes.origin.latitude'), config('orders.shipping_quotes.origin.longitude')],
         'kecamatan' => config('orders.shipping_quotes.kecamatan'),
-        // Place search over OpenStreetMap data (Photon), limited to the service area.
-        'placeSearchUrl' => 'https://photon.komoot.io/api/',
+        // Card #209: the pin map reads a pasted Sharelok short link here.
+        'pinReadUrl' => route('delivery-pin.read'),
         'serviceArea' => config('orders.shipping_quotes.service_area'),
         'logos' => \App\Support\PartnerLogos::urls(),
         'pinUrl' => route('cart.checkout.pin'),
         'googleKey' => config('services.google_maps.browser_key') ?: null,
-    ];
+    ] + \App\Support\DeliveryPin::mapGuard();
 @endphp
 @vite('resources/js/checkout-shipping.js')
 @php

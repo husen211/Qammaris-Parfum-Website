@@ -44,8 +44,8 @@
                 <button class="{{ $secondary }}" data-busy-label="Menyimpan…">Simpan resi</button>
             </form>
         @endif
-        {{-- ORD-14: Biteship marks a delivery received by itself; the button stays as a fallback when its status lags. --}}
-        @if ($order->fulfillment !== 'pickup' && $order->delivery_status !== 'delivered' && $order->lifecycle !== 'cancelled')
+        {{-- Card #209 (Owner 2026-12-06): with a Biteship driver the receipt comes from Biteship only; the button is for couriers booked by hand. --}}
+        @if ($order->fulfillment !== 'pickup' && $order->delivery_status !== 'delivered' && $order->lifecycle !== 'cancelled' && ! $order->biteshipTracksDelivery())
             <form method="POST" action="{{ route('admin.orders.v2.delivery', $order) }}" class="mt-3" data-delivery-form>
                 @csrf {!! $hidden('pengiriman') !!}
                 <button class="{{ $secondary }} w-full sm:w-auto" data-busy-label="Menyimpan…">Tandai diterima customer</button>
@@ -82,9 +82,13 @@
             @endunless
             @if ($order->courier_booking_responsibility === 'store' && ($biteshipActive || ($biteshipReady && $order->courier_status === 'unassigned')))
                 @include('admin.orders.v2._biteship')
+            @elseif ($biteshipEnabled && $order->courier_booking_responsibility === 'store' && $order->courier_status === 'unassigned' && $order->pinAtStore())
+                {{-- Card #209: an older order may still hold a pin on the store; no courier is booked to it. --}}
+                <p class="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert" data-biteship-store-pin><strong class="font-semibold">Titik antar jatuh di lokasi toko</strong>, jadi kurir belum bisa dipesan lewat Biteship. {{ $order->staffCanMovePin() ? 'Buka Data penerima, lalu tempel Sharelok dari customer atau geser peta ke lokasi customer.' : 'Buka Ubah pesanan, lalu tempel Sharelok dari customer atau geser peta ke lokasi customer.' }}</p>
             @elseif ($biteshipEnabled && $order->fulfillment === 'local_delivery' && $order->courier_booking_responsibility === 'store' && $order->courier_status === 'unassigned' && $order->deliveryPin() === null)
-                {{-- ORD-20: the Biteship button needs a pin; the customer places it on the order link. --}}
-                <p class="mt-3 rounded-md bg-gray-50 px-3 py-2 text-sm text-gray-700" data-biteship-needs-pin>Pesan kurir lewat Biteship butuh titik antar. Minta customer memasang titik lewat link pesanan, atau pasang sendiri di Data penerima → Pasang titik di peta.</p>
+                {{-- ORD-20: the Biteship button needs a pin; the customer places it on the order link. Owner 2026-12-06: said as a
+                     warning, because an order switched back from "Customer" may have been saved without one. --}}
+                <p class="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert" data-biteship-needs-pin><strong class="font-semibold">Belum ada titik antar</strong>, jadi kurir belum bisa dipesan lewat Biteship. {{ $order->staffCanMovePin() ? 'Buka Data penerima, lalu tempel Sharelok dari customer atau pasang titik di peta' : 'Buka Ubah pesanan, lalu tempel Sharelok dari customer atau pasang titik di peta' }}; customer juga bisa memasang titik lewat link pesanan.</p>
             @endif
             @if ($order->courier_booking_responsibility === 'store' && $order->courier_status === 'unassigned')
                 {{-- ORD-08: one step — booking the courier records the fee and whose money pays it. --}}

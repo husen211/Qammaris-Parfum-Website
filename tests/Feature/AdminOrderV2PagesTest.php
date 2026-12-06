@@ -58,8 +58,7 @@ class AdminOrderV2PagesTest extends TestCase
     {
         // ORD-03: product -> customer -> recipient data -> create; source is an advanced option; the button is not sticky.
         $page = $this->actingAs($this->staff)->get('/admin/orders/create')->assertOk()
-            ->assertSeeInOrder(['1. Produk', '2. Pelanggan', '3. Data penerima', 'Opsi lanjutan', 'Pesanan dari', 'Buat pesanan</button>'], false)
-            ->assertSee('Isi sekarang')->assertSee('Customer isi via link');
+            ->assertSeeInOrder(['1. Produk', '2. Pelanggan', 'Data penerima', 'Isi sekarang', 'Customer isi via link', 'Opsi lanjutan', 'Pesanan dari', 'Buat pesanan</button>'], false);
         $form = substr($page->getContent(), strpos($page->getContent(), 'data-order-create'));
         $this->assertStringNotContainsString('sticky', $form);
         $this->assertStringNotContainsString('text-sm focus:border-black', $form, 'Focusable fields are 16px (no iOS zoom)');
@@ -85,6 +84,54 @@ class AdminOrderV2PagesTest extends TestCase
             ->assertDontSee('Keuangan · Super Admin');
     }
 
+    public function test_the_create_form_has_two_steps_and_reopens_on_the_step_that_holds_the_first_error(): void
+    {
+        // Card #211: step 1 is product and customer, step 2 the recipient data; still one form with one POST.
+        $create = '/admin/orders/create';
+        $page = $this->actingAs($this->staff)->get($create)->assertOk()
+            ->assertSee('data-step-initial="1"', false)
+            ->assertSeeInOrder([
+                'data-step-panel="1"', 'Langkah 1 dari 2', 'Produk dan pelanggan', '1. Produk', 'id="product-search"', '2. Pelanggan', 'id="customer-search"', 'Lewati saja',
+                'data-step-next-status', 'data-step-next', 'Selanjutnya</button>',
+                'data-step-panel="2"', 'Langkah 2 dari 2', 'Data penerima', 'data-step-summary hidden', 'name="fill_customer" value="1"', 'name="fill_customer" value="0"',
+                'data-link-hint', 'name="customer_name"', 'name="customer_phone"', 'name="fulfillment"', 'name="packaging"', 'name="address"', 'name="postcode"', 'name="customer_note"',
+                'Opsi lanjutan', 'name="source"', 'Buat pesanan</button>', 'data-step-back', 'Kembali</button>',
+            ], false);
+        $html = $page->getContent();
+        // Without the script nothing is hidden: the server never hides a step, and the moving controls start hidden.
+        $this->assertSame(2, preg_match_all('/<div class="space-y-4 group-data-\[step=[12]\]\/steps:hidden" data-step-panel="[12]">/', $html));
+        $this->assertSame(1, preg_match('/<div class="hidden pt-2 group-data-\[step\]\/steps:block">\s*<p id="step-next-status"/', $html));
+        $this->assertSame(1, preg_match('/<button type="button" data-step-back class="hidden [^"]*group-data-\[step\]\/steps:inline-flex/', $html));
+        $this->assertSame(1, preg_match_all('/<form [^>]*data-order-create/', $html), 'one form');
+        $this->assertSame(1, preg_match_all('/<button type="submit"/', substr($html, strpos($html, 'data-order-create'), strpos($html, '</form>') - strpos($html, 'data-order-create'))), 'one submit button');
+        // Both step headings can take focus, and "Selanjutnya" is described by the line that says why it did not move.
+        $this->assertSame(2, preg_match_all('/<h2 id="step-[12]-title" tabindex="-1" data-step-heading/', $html));
+        $page->assertSee('data-step-next aria-describedby="step-next-status"', false)->assertSee('role="radiogroup" aria-labelledby="step-2-title"', false);
+
+        $reopen = function (array $payload) use ($create) {
+            $this->from($create)->post('/admin/orders', $payload)->assertRedirect($create);
+
+            return $this->get($create)->assertOk();
+        };
+        $kept = ['name="items[0][variant_id]" value="'.$this->alpha->id.'"', 'name="items[0][quantity]" value="2"', 'name="customer_name" value="Siti Sintetis"', 'value="081234567890"'];
+
+        // A mistake in the recipient data: step 2 opens, the message is on the page, and both steps keep what was typed.
+        $page = $reopen($this->orderPayload(['fill_customer' => '1'] + $this->recipient('intercity', ['address' => ''])));
+        $page->assertSee('data-step-initial="2"', false)->assertSee('Periksa kembali:')->assertSeeInOrder($kept, false);
+        $this->assertSame(1, preg_match('/name="address"[^>]*><\/textarea>\s*<p class="mt-1 text-sm text-red-700">/', $page->getContent()), 'the address error sits under its field');
+        $this->assertDoesNotMatchRegularExpression('/data-fill-fields\s+hidden/', $page->getContent(), '"Isi sekarang" stays open');
+
+        // A mistake in the products: step 1 opens, also when the recipient data is wrong too.
+        $page = $reopen(['items' => [['variant_id' => $this->alpha->id, 'quantity' => 150]], 'fill_customer' => '1'] + $this->recipient('intercity', ['address' => '']));
+        $page->assertSee('data-step-initial="1"', false)->assertSee('Jumlah maksimal 99.')->assertSee('name="customer_name" value="Siti Sintetis"', false);
+        $reopen(['fill_customer' => '1'] + $this->recipient('pickup'))->assertSee('data-step-initial="1"', false)->assertSee('Pilih minimal satu produk.')
+            ->assertSee('name="customer_name" value="Siti Sintetis"', false);
+        // "Customer isi via link" asks nothing of step 2, so only a product mistake can come back.
+        $page = $reopen(['fill_customer' => '0'])->assertSee('data-step-initial="1"', false);
+        $this->assertMatchesRegularExpression('/data-fill-fields\s+hidden/', $page->getContent());
+        $this->assertSame(0, OnlineOrder::count());
+    }
+
     public function test_repeat_customer_and_saved_address_are_chosen_explicitly_and_the_link_mode_waits_for_the_customer(): void
     {
         $customer = Customer::create(['name' => 'Budi Langganan', 'phone' => '6285200000000', 'created_by' => $this->owner->id]);
@@ -93,7 +140,7 @@ class AdminOrderV2PagesTest extends TestCase
 
         $search = $this->actingAs($this->staff)->getJson('/admin/orders/customer-search?q=0852 0000 0000')->assertOk()->json('items');
         $this->assertSame([['id' => $customer->id, 'name' => 'Budi Langganan', 'phone' => '085200000000', 'addresses' => [
-            ['id' => $address->id, 'label' => 'Rumah', 'type' => 'intercity', 'address' => 'Jl. Makassar 10', 'postcode' => '90111']]]], $search);
+            ['id' => $address->id, 'label' => 'Rumah', 'type' => 'intercity', 'address' => 'Jl. Makassar 10', 'postcode' => '90111', 'location_url' => null]]]], $search);
         $this->assertSame([], $this->getJson('/admin/orders/customer-search?q=ab')->json('items'), 'Short terms return nothing');
 
         $this->post('/admin/orders', $this->orderPayload(['customer_id' => $customer->id, 'customer_address_id' => $address->id, 'fill_customer' => '0']));

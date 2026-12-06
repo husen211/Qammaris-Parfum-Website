@@ -33,6 +33,8 @@ export function reasonText(reason, mode) {
                 : 'J&T belum menjangkau tujuan ini. Coba tujuan lain, atau lanjutkan dengan ongkir dikonfirmasi admin.';
         case 'outside_area':
             return 'Titik ini di luar area kurir instan (Palu dan sekitarnya). Pilih J&T, atau lanjutkan dengan ongkir dikonfirmasi admin.';
+        case 'store_pin':
+            return 'Titik antar jatuh di lokasi toko. Geser peta ke lokasi tujuan, lalu hitung ongkir lagi.';
         case 'cart':
             return 'Isi keranjang berubah. Muat ulang halaman ini untuk melihat ringkasan terbaru.';
         case 'busy':
@@ -56,32 +58,10 @@ export function locationStep(permission) {
 export function locationText(outcome) {
     return {
         found: 'Lokasimu ditemukan. Geser peta bila pin belum tepat di titik antar.',
-        denied: 'Izin lokasi untuk situs ini sedang ditolak browser. Cari alamat di atas atau geser peta. Untuk mengizinkan lagi: ketuk ikon di samping alamat situs, lalu izinkan Lokasi.',
-        unavailable: 'Lokasi HP belum terbaca. Pastikan lokasi/GPS HP menyala, atau cari alamat di atas dan geser peta.',
-        unsupported: 'Browser ini tidak bisa membaca lokasi. Cari alamat di atas atau geser peta ke titik antar.',
-    }[outcome] ?? 'Cari alamat, pilih kecamatan, atau geser peta sampai pin tepat di titik antar.';
-}
-
-/** Photon (OpenStreetMap) search results as list items with a point to move the map to. */
-export function placeResults(geojson) {
-    const seen = new Set();
-
-    return (geojson?.features ?? []).flatMap((feature) => {
-        const [lon, lat] = feature?.geometry?.coordinates ?? [];
-        const place = feature?.properties ?? {};
-        if (typeof lat !== 'number' || typeof lon !== 'number') return [];
-        const street = [place.street, place.housenumber].filter(Boolean).join(' ');
-        const label = place.name || street;
-        if (!label) return [];
-        // Photon sometimes puts the RT/RW in the district; the kelurahan or city says more to a customer.
-        const area = [place.district, place.locality].find((part) => part && !/^R[TW]\s*\d/i.test(part));
-        const detail = [place.name && street !== label ? street : null, area, place.city].filter(Boolean).join(', ');
-        const key = `${label}|${detail}`;
-        if (seen.has(key)) return [];
-        seen.add(key);
-
-        return [{ label, detail, point: [lat, lon] }];
-    });
+        denied: 'Izin lokasi untuk situs ini sedang ditolak browser. Geser peta ke titik antar, atau tempel link Google Maps di atas. Untuk mengizinkan lagi: ketuk ikon di samping alamat situs, lalu izinkan Lokasi.',
+        unavailable: 'Lokasi HP belum terbaca. Pastikan lokasi/GPS HP menyala, atau geser peta ke titik antar.',
+        unsupported: 'Browser ini tidak bisa membaca lokasi. Geser peta ke titik antar, atau tempel link Google Maps di atas.',
+    }[outcome] ?? 'Tempel link Google Maps, atau geser peta sampai pin tepat di titik antar.';
 }
 
 /** ORD-16: destinations GoSend/GrabExpress reach from the store (Palu and the neighbouring regencies). */
@@ -185,4 +165,385 @@ export function pointFromText(text) {
     }
 
     return null;
+}
+
+/** Card #209: the point lies on the store (inside the configured radius, metres): the map's opening view, never an address. */
+export function atStore(point, origin, radiusMetres) {
+    return Array.isArray(point) && Array.isArray(origin) && radiusMetres > 0 && distanceKm(point, origin) * 1000 <= radiusMetres;
+}
+
+/**
+ * Card #209: "Pakai titik ini" for the map's centre. While the centre is on the store the button is unavailable and
+ * says why; `guard` is { origin, storeRadius, storeHint } from the page's map config.
+ */
+export function usePinState(center, guard) {
+    const blocked = atStore(center, guard?.origin, guard?.storeRadius ?? 0);
+
+    return { blocked, hint: blocked ? (guard.storeHint ?? '') : '' };
+}
+
+/**
+ * Card #209: keeps the dialog's button in step with the map. The button stays focusable (aria-disabled, not
+ * disabled), so keyboard focus never jumps and a screen reader hears "tidak tersedia" with the hint as its
+ * description. `allows()` is asked on click: it refuses a centre on the store with the page's message.
+ */
+export function storePinGuard({ button, hint, message }, guard) {
+    let map = null;
+    let reading = false;
+    const update = () => {
+        // While a pasted link is still being read the map shows the old pin: it cannot be picked either.
+        const state = reading ? { blocked: true, hint: pasteTexts.wait } : usePinState(map?.center(), guard);
+        if (state.blocked) button.setAttribute('aria-disabled', 'true');
+        else button.removeAttribute('aria-disabled');
+        if (hint && hint.textContent !== state.hint) hint.textContent = state.hint;
+
+        return state;
+    };
+
+    return {
+        watch: (next) => {
+            map = next;
+            map.onMove?.(update);
+            update();
+        },
+        update,
+        reading: (on) => {
+            reading = Boolean(on);
+            update();
+        },
+        allows: () => {
+            if (!update().blocked) return true;
+            // While a link is read the reason already stands above the button; saying it twice helps nobody.
+            if (!reading) message.textContent = guard.storeMessage ?? guard.storeHint ?? '';
+
+            return false;
+        },
+    };
+}
+
+/** Card #209: what was read from a paste or a map pick, for staff to compare with the written address. */
+export function pinReadText(point, origin, kecamatan) {
+    const km = distanceKm(origin, point).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    const area = nearestKecamatan(point, kecamatan);
+
+    return `±${km} km dari toko` + (area ? ` · sekitar ${area}` : '');
+}
+
+/** Card #209: a Sharelok short link carries no coordinates; the server opens it once to read the point. */
+export function isShortMapsLink(text) {
+    return /^https:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps)\/[A-Za-z0-9_-]{4,64}(\?\S*)?$/.test(String(text ?? '').trim());
+}
+
+/**
+ * Card #209: the state of the admin's "Titik antar" field for what is typed or pasted, before anything is saved.
+ * kind: empty | short-link | unreadable | outside | store | ok (with the point).
+ */
+export function pinFieldState(text, config) {
+    const value = String(text ?? '').trim();
+    if (value === '') return { kind: 'empty' };
+    const point = pointFromText(value);
+    if (!point) return { kind: isShortMapsLink(value) ? 'short-link' : 'unreadable' };
+    const area = config.serviceArea;
+    if (area && (point[0] < area.south || point[0] > area.north || point[1] < area.west || point[1] > area.east)) return { kind: 'outside' };
+    if (atStore(point, config.origin, config.storeRadius ?? 0)) return { kind: 'store', point };
+
+    return { kind: 'ok', point };
+}
+
+/** Card #209: what the pin map's paste field says. The store refusal comes from the page (staff or customer wording). */
+export const pasteTexts = {
+    loading: 'Membaca link…',
+    empty: 'Tempel link Google Maps atau koordinat dulu.',
+    wait: 'Titik dari link masih dicari. Tunggu sampai peta pindah.',
+    ok: 'Peta pindah ke titik yang ditempel. Periksa pin, geser sedikit bila belum tepat.',
+    unreadable: 'Link ini belum bisa dibaca. Buka link-nya di Google Maps lalu salin koordinatnya ke sini, atau geser peta ke titik antar.',
+    notPoint: 'Belum terbaca sebagai titik. Tempel link Google Maps atau koordinat seperti -0.8951, 119.8561, atau geser peta.',
+    outside: 'Titik antar harus di Palu dan sekitarnya.',
+    failed: 'Link belum bisa dibaca sekarang. Coba tempel lagi sebentar lagi, atau geser peta ke titik antar.',
+};
+
+/** A little above the server, which gives a Sharelok ten seconds in all (`MapsLink::READ_SECONDS`). */
+export const LINK_READ_TIMEOUT = 12000;
+
+/**
+ * Card #209 (Owner 2026-12-06): one Sharelok read at a time. `read(text)` answers { kind: 'point', point },
+ * { kind: 'unreadable' } or { kind: 'failed' } (network error, refusal, or no answer within `timeout`), and null when
+ * a newer read or `cancel()` came first, so a late answer never moves anything. `onBusy(true|false)` brackets the
+ * wait and always ends: it is what covers the map and holds "Pakai titik ini".
+ */
+export function latestRead(readLink, { timeout = LINK_READ_TIMEOUT, onBusy = () => {} } = {}) {
+    let current = null;
+    const finish = (job) => {
+        if (current !== job) return false;
+        clearTimeout(job.timer);
+        current = null;
+        onBusy(false);
+
+        return true;
+    };
+    const cancel = () => {
+        const job = current;
+        if (!job) return;
+        finish(job);
+        job.controller.abort();
+    };
+
+    return {
+        busy: () => current !== null,
+        cancel,
+        read: async (text) => {
+            cancel();
+            const job = { controller: new AbortController(), timer: null };
+            current = job;
+            onBusy(true);
+            const answer = await new Promise((resolve) => {
+                job.timer = setTimeout(() => {
+                    resolve({ kind: 'failed' });
+                    job.controller.abort();
+                }, timeout);
+                Promise.resolve().then(() => readLink(text, job.controller.signal))
+                    .then((point) => resolve(point ? { kind: 'point', point } : { kind: 'unreadable' }), () => resolve({ kind: 'failed' }));
+            });
+
+            return finish(job) ? answer : null;
+        },
+    };
+}
+
+/**
+ * Card #209 (Owner 2026-12-06): the pin map's field takes what was pasted (Google Maps link, Sharelok, coordinates)
+ * instead of searching places, and the map jumps there so the result is seen before "Pakai titik ini".
+ * `moveTo(point)` moves the map; `readLink(text, signal)` asks the server for a Sharelok's point (null: not readable).
+ * `handle({ now })` answers true once the map has moved; typing waits for a pause, a paste or Enter does not.
+ * `search()` is the "Cari" button: what Enter does, except that an empty field is told so and a read in flight is
+ * left alone. A Sharelok already read keeps its point for as long as the text is the same, so reading the field
+ * again (the map was moved, "Cari" brings it back) asks the server nothing.
+ * `reading(true|false)` says a Sharelok is being read: the page covers the map and holds "Pakai titik ini" meanwhile.
+ */
+export function pinPaste({ input, status }, config, { moveTo, readLink, pause = 600, reading = () => {}, timeout = LINK_READ_TIMEOUT }) {
+    let timer = null;
+    let known = null;
+    const reader = latestRead(readLink, { timeout, onBusy: reading });
+    const say = (state, text) => {
+        status.dataset.state = state;
+        if (status.textContent !== text) status.textContent = text;
+        if (state === 'error') input.setAttribute('aria-invalid', 'true');
+        else input.removeAttribute('aria-invalid');
+    };
+    const settle = (state) => {
+        switch (state.kind) {
+            case 'ok':
+                moveTo(state.point);
+                say('ok', pasteTexts.ok);
+
+                return true;
+            case 'store': say('error', config.storeMessage ?? config.storeHint ?? ''); break;
+            case 'outside': say('error', pasteTexts.outside); break;
+            case 'unreadable': say('error', /^https:\/\//.test(input.value.trim()) ? pasteTexts.unreadable : pasteTexts.notPoint); break;
+            default: say('', '');
+        }
+
+        return false;
+    };
+    const pointState = (point) => pinFieldState(`${Number(point[0]).toFixed(6)}, ${Number(point[1]).toFixed(6)}`, config);
+    const read = async (value) => {
+        if (known?.text === value) return settle(pointState(known.point));
+        say('loading', pasteTexts.loading);
+        // The cover is off before the map moves, and the map moves before the message.
+        const answer = await reader.read(value);
+        if (!answer || input.value.trim() !== value) return false;
+        if (answer.kind !== 'point') {
+            say('error', answer.kind === 'failed' ? pasteTexts.failed : pasteTexts.unreadable);
+
+            return false;
+        }
+        known = { text: value, point: answer.point };
+
+        return settle(pointState(answer.point));
+    };
+    const run = () => {
+        const value = input.value.trim();
+        const state = pinFieldState(value, config);
+
+        return state.kind === 'short-link' ? read(value) : Promise.resolve(settle(state));
+    };
+    const stop = () => {
+        clearTimeout(timer);
+        reader.cancel();
+    };
+
+    return {
+        handle: ({ now = false } = {}) => {
+            stop();
+            if (now || input.value.trim() === '') return run();
+
+            return new Promise((resolve) => { timer = setTimeout(() => resolve(run()), pause); });
+        },
+        search: () => {
+            if (reader.busy()) return Promise.resolve(false);
+            clearTimeout(timer);
+            if (input.value.trim() === '') {
+                say('error', pasteTexts.empty);
+
+                return Promise.resolve(false);
+            }
+
+            return run();
+        },
+        busy: () => reader.busy(),
+        clear: () => {
+            stop();
+            input.value = '';
+            say('', '');
+        },
+    };
+}
+
+/** Screen pixels between two points at a map zoom (Web Mercator, 256 px tiles: Leaflet and Google Maps alike). */
+export function pixelsApart(a, b, zoom) {
+    const world = 256 * 2 ** zoom;
+    const project = ([lat, lng]) => {
+        const sin = Math.min(Math.max(Math.sin(lat * Math.PI / 180), -0.9999), 0.9999);
+
+        return [(lng + 180) / 360 * world, (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * world];
+    };
+    const [ax, ay] = project(a);
+    const [bx, by] = project(b);
+
+    return Math.hypot(ax - bx, ay - by);
+}
+
+const MAPS_URL = (point) => `https://www.google.com/maps?q=${Number(point[0]).toFixed(6)},${Number(point[1]).toFixed(6)}`;
+
+export const MAP_MOVE_PIXELS = 1.5;
+
+/**
+ * Card #209 (Owner 2026-12-06): the admin's "Titik antar" card is one field with the map under it, and both are the
+ * same point. A paste, typing, Enter or "Cari" moves the map; moving the map writes the point into the field as the
+ * Google Maps link that is saved with the form. There is no "Pakai titik ini": what the map shows is what is saved.
+ *
+ * - The map resting on the store is no pin: the field is empty ("Belum ada titik antar"), and an emptied field puts
+ *   the map back on the store.
+ * - Only a real move of the map counts: a settle within MAP_MOVE_PIXELS of where the map was put (a resize, a zoom
+ *   around the pin) leaves the field as it is, so a saved link is never rewritten by opening the page.
+ * - A Sharelok is read by the server once, with the map covered (`show('loading')`); a late answer changes nothing.
+ *
+ * `show(state, text, point)` paints the card (state: empty | needed | loading | error | ok). `map` (attached once
+ * it exists) is { center(), zoom(), setView(point, zoom), onSettle(callback) }.
+ */
+export function pinCard({ input }, config, texts, { show, readLink, needed = () => false, byCustomer = () => false, pause = 250, timeout = LINK_READ_TIMEOUT }) {
+    let map = null;
+    let timer = null;
+    let silent = false;
+    let state = 'empty';
+    const first = pinFieldState(input.value, config);
+    // `held` is the pin the field holds; `anchor` is where the map was last put or left.
+    let held = first.kind === 'ok' ? first.point : null;
+    let anchor = held ?? config.origin;
+    const reader = latestRead(readLink, { timeout });
+    const paint = (next, text, point = null) => {
+        state = next;
+        show(next, text, point);
+    };
+    const place = (point, zoom) => {
+        anchor = point;
+        if (!map) return;
+        silent = true;
+        try { map.setView(point, zoom); } finally { silent = false; }
+    };
+    const none = () => paint(needed() ? 'needed' : 'empty', needed() ? texts.needed : byCustomer() ? texts.emptyCustomer : texts.empty);
+    const settle = (found, { fromLink = false, fromMap = false } = {}) => {
+        held = found.kind === 'ok' ? found.point : null;
+        switch (found.kind) {
+            case 'ok':
+                paint('ok', texts.ok + pinReadText(found.point, config.origin, config.kecamatan), found.point);
+                if (!fromMap) place(found.point, Math.max(map?.zoom() ?? 0, 17));
+                break;
+            case 'store': paint('error', texts.store); break;
+            case 'outside': paint('error', texts.outside); break;
+            case 'unreadable': paint('error', fromLink ? texts.unreadable : texts.notPoint); break;
+            default:
+                none();
+                if (!fromMap) place(config.origin, 14);
+        }
+    };
+    const readShort = async (value) => {
+        const answer = await reader.read(value);
+        if (!answer || input.value.trim() !== value) return;
+        if (answer.kind !== 'point') {
+            held = null;
+            paint('error', answer.kind === 'failed' ? texts.failed : texts.unreadable);
+
+            return;
+        }
+        // Kept as coordinates, so saving does not depend on reading the link a second time.
+        input.value = MAPS_URL(answer.point);
+        settle(pinFieldState(input.value, config), { fromLink: true });
+    };
+    const stop = () => {
+        clearTimeout(timer);
+        timer = null;
+        reader.cancel();
+    };
+    const evaluate = (wait) => {
+        stop();
+        const value = input.value.trim();
+        const found = pinFieldState(value, config);
+        if (found.kind !== 'short-link') return settle(found, { fromLink: /^https:\/\//.test(value) });
+        held = null;
+        paint('loading', texts.loading);
+        if (!wait) return readShort(value);
+        timer = setTimeout(() => {
+            timer = null;
+            readShort(value);
+        }, wait);
+    };
+    // The map came to rest. A move away from where it was put is the staff's own: that centre is the pin now.
+    const moved = () => {
+        if (silent || !map || state === 'loading') return;
+        const center = map.center();
+        if (pixelsApart(center, anchor, map.zoom()) <= MAP_MOVE_PIXELS) return;
+        anchor = center;
+        const found = pinFieldState(`${center[0].toFixed(6)}, ${center[1].toFixed(6)}`, config);
+        // On the store again: no pin, the field is empty rather than a point nobody may save.
+        if (found.kind === 'store') {
+            input.value = '';
+
+            return settle({ kind: 'empty' }, { fromMap: true });
+        }
+        input.value = MAPS_URL(center);
+        settle(found, { fromMap: true });
+    };
+
+    return {
+        /** Where a map made now should open. */
+        start: () => ({ center: anchor, zoom: held ? 17 : 14 }),
+        attach: (next) => {
+            map = next;
+            map.onSettle(moved);
+            place(anchor, held ? 17 : 14);
+        },
+        /** After the card changed size: the map is put back exactly, so a resize never becomes a new pin. */
+        recentre: () => { if (map && state !== 'loading') place(anchor, map.zoom()); },
+        /** The field changed (typing or a paste). */
+        refresh: () => { evaluate(pause); },
+        /** "Cari" or Enter: read the field now. Answers 'empty', 'busy' or 'read'. */
+        search: () => {
+            if (state === 'loading') return 'busy';
+            if (input.value.trim() === '') {
+                held = null;
+                paint('error', pasteTexts.empty);
+
+                return 'empty';
+            }
+            evaluate(0);
+
+            return 'read';
+        },
+        /** "Cara menerima" changed: the same empty card says whether the pin is required. */
+        markNeeded: () => { if (['empty', 'needed'].includes(state)) none(); },
+        state: () => state,
+        /** The page was rendered with this state (a server error keeps its own line). */
+        adopt: (next) => { state = next; },
+    };
 }

@@ -31,6 +31,7 @@ use App\Http\Controllers\HomeController;
 use App\Http\Controllers\OnlineOrderController;
 use App\Http\Controllers\OnlineOrderStaffController;
 use App\Http\Controllers\ProductController;
+use App\Http\Controllers\ReadDeliveryPinController;
 use App\Http\Controllers\RestockRequestController;
 use App\Http\Controllers\StoreController;
 use App\Http\Middleware\FragranceBrowser;
@@ -76,6 +77,9 @@ Route::prefix('cart')->name('cart.')->group(function () {
     // cart data for drawer
     Route::get('/data', [CartController::class, 'getCartData'])->name('data');
 });
+
+// Card #209: the pin map's paste field (checkout and order link) reads a Sharelok short link; nothing else is accepted.
+Route::post('/titik-antar/baca', ReadDeliveryPinController::class)->middleware('throttle:pin-read')->name('delivery-pin.read');
 
 // Online orders: private bearer links; the token is the only lookup key and is never listed.
 Route::middleware('throttle:30,1')->group(function () {
@@ -211,6 +215,10 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin', 'cache.head
         Route::post('orders/uat-whatsapp', [AdminStorePaymentAccountController::class, 'uatWhatsapp'])->middleware('can:orders.payment-accounts')->name('orders.uat-whatsapp');
         Route::get('orders/product-search', [AdminOnlineOrderController::class, 'productSearch'])->name('orders.product-search');
         Route::get('orders/customer-search', [AdminOnlineOrderV2Controller::class, 'customerSearch'])->name('orders.customer-search');
+        // Card #209: a pasted Sharelok is read at once, so staff see where the pin is before saving.
+        Route::post('orders/read-pin', [AdminOnlineOrderV2Controller::class, 'readPin'])->middleware('throttle:30,1')->name('orders.pin.read');
+        // Card #211: the WhatsApp link of "Minta data ke customer" for the number typed in the create form.
+        Route::post('orders/recipient-request', [AdminOnlineOrderV2Controller::class, 'recipientRequest'])->middleware('throttle:60,1')->name('orders.recipient-request');
         // ORD-05: saved customers (automatic), their orders and addresses; removal is Super Admin only.
         Route::prefix('customers')->name('customers.')->controller(AdminCustomerController::class)->group(function () {
             Route::get('/', 'index')->name('index');

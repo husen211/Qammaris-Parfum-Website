@@ -2,9 +2,9 @@
 // or city; around Palu also the map pin; then the full address), then picks a priced option grouped as Instan
 // (GoSend, GrabExpress), Reguler (J&T) or Ambil sendiri (pickup). The server prices and keeps every option; the page
 // only shows them, submits the chosen option id and keeps the hidden `delivery` in step with it.
-import { areaParts, deliveryFor, discountText, distanceKm, exactArea, formatRupiah, instantArea, kecamatanCenter, locationStep, locationText, pinSummary, pinWarning, reasonText } from './checkout-shipping/logic.js';
-import { combobox } from './checkout-shipping/combobox.js';
-import { createPinMap, createPreviewMap, placeSearch } from './checkout-shipping/pin-map.js';
+import { areaParts, deliveryFor, discountText, distanceKm, exactArea, formatRupiah, instantArea, kecamatanCenter, locationStep, locationText, pinSummary, pinWarning, reasonText, storePinGuard } from './checkout-shipping/logic.js';
+import { createPinMap, createPreviewMap } from './checkout-shipping/pin-map.js';
+import { pasteField } from './checkout-shipping/pin-paste.js';
 
 const root = document.querySelector('[data-shipping-quotes]');
 if (root) setup(root);
@@ -220,14 +220,29 @@ function setup(root) {
         );
     });
 
+    // Card #209: the map's centre on the store cannot be used as the delivery pin.
+    const pinGuard = storePinGuard({ button: mapDialog.querySelector('[data-use-pin]'), hint: mapDialog.querySelector('[data-map-store-hint]'), message: mapMessage }, config);
+
+    // Card #209: a pasted Google Maps link, Sharelok or coordinates moves the map to that point.
+    let pasted = null;
+    const paste = pasteField(mapDialog, config, (point) => {
+        pasted = point;
+        map?.setView(point, 17);
+    }, pinGuard);
+
     const openMap = async (message) => {
         openDialog(mapDialog);
         mapMessage.textContent = message ?? locationText('manual');
+        paste.clear();
+        pasted = null;
         // The map opens on the pin, else on the chosen kecamatan, else on the store.
         const start = pin ?? kecamatanCenter(area?.label, config.kecamatan);
         if (!map) {
             map = await createPinMap(mapDialog.querySelector('[data-map]'), { center: start ?? config.origin, zoom: pin ? 17 : start ? 15 : 14, googleKey: config.googleKey });
             mapDialog.querySelector('[data-map-loading]')?.remove();
+            pinGuard.watch(map);
+            // Something pasted while the map was still loading.
+            if (pasted) map.setView(pasted, 17);
         } else if (!pin && start) {
             map.setView(start, 15);
         }
@@ -266,48 +281,13 @@ function setup(root) {
     locationDialog.querySelector('[data-pick-manually]').addEventListener('click', async () => {
         closeDialog(locationDialog);
         await openMap(null);
-        placeInput.focus({ preventScroll: true });
     });
     pinBlock.querySelector('[data-open-location]').addEventListener('click', startLocation);
     pinBlock.querySelector('[data-change-pin]').addEventListener('click', () => openMap(null));
     mapDialog.querySelector('[data-locate-me]').addEventListener('click', goToMyLocation);
 
-    // Starting views per kecamatan; the customer still moves the map to the exact spot.
-    const chips = mapDialog.querySelector('[data-kecamatan-list]');
-    Object.entries(config.kecamatan).forEach(([name, point]) => {
-        const chip = document.createElement('button');
-        chip.type = 'button';
-        chip.className = 'min-h-10 shrink-0 border border-gray-300 bg-white px-3 text-sm text-brand-black [touch-action:manipulation] active:bg-gray-100';
-        chip.textContent = name;
-        chip.addEventListener('click', () => {
-            map?.setView(point, 15);
-            mapMessage.textContent = `Peta di ${name}. Sekarang geser sampai pin tepat di titik antar.`;
-        });
-        chips.append(chip);
-    });
-
-    // Place search (streets, buildings, landmarks) inside the service area, then fine-tune by moving the map.
-    const placeInput = mapDialog.querySelector('#place-search');
-    const places = placeSearch(config);
-    combobox({
-        input: placeInput,
-        list: mapDialog.querySelector('#place-search-list'),
-        idPrefix: 'place',
-        search: places.search,
-        failed: () => { mapMessage.textContent = 'Pencarian sedang tidak bisa dipakai. Pilih kecamatan atau geser peta ke titik antar.'; },
-        onChoose: async (place) => {
-            placeInput.blur();
-            try {
-                map?.setView(await places.point(place), 17);
-                mapMessage.textContent = `Peta di ${place.label}. Geser sedikit bila pin belum tepat di titik antar.`;
-            } catch {
-                mapMessage.textContent = 'Lokasi tempat ini belum terbaca. Geser peta ke titik antar.';
-            }
-        },
-    });
-
     mapDialog.querySelector('[data-use-pin]').addEventListener('click', () => {
-        if (!map) return;
+        if (!map || !pinGuard.allows()) return;
         pin = map.center();
         closeDialog(mapDialog);
         pinBlock.querySelector('[data-open-location]').hidden = true;

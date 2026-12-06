@@ -23,7 +23,9 @@ use App\Models\OnlineOrder;
 use App\Models\OnlineOrderIssue;
 use App\Models\ProductVariant;
 use App\Models\StorePaymentAccount;
+use App\Support\DeliveryPin;
 use App\Support\InquiryWhatsApp;
+use App\Support\MapsLink;
 use App\Support\OnlineOrderMessages;
 use App\Support\OnlineOrderMoney;
 use App\Support\OnlineOrderState;
@@ -32,6 +34,7 @@ use App\Support\OrderActor;
 use App\Support\OrderApi\AppEmployees;
 use App\Support\OrderTaskLink;
 use App\Support\PhoneNumber;
+use App\Support\RecipientRequest;
 use App\Support\Rupiah;
 use App\Support\SearchMatcher;
 use Closure;
@@ -126,8 +129,36 @@ class AdminOnlineOrderV2Controller extends Controller
             'id' => $customer->id, 'name' => $customer->name, 'phone' => PhoneNumber::local($customer->phone),
             'addresses' => $customer->addresses->map(fn ($address) => [
                 'id' => $address->id, 'label' => $address->label, 'type' => $address->type, 'address' => $address->address, 'postcode' => $address->postcode,
+                // Card #209: the saved pin fills "Titik antar" with the address, so staff see it before saving.
+                'location_url' => DeliveryPin::withoutStorePin($address->location_url),
             ])->values(),
         ])->values()]);
+    }
+
+    /**
+     * Card #209: reads what staff pasted into "Titik antar" (a Sharelok short link is opened once on Google's own
+     * hosts, as on save). Answers only the point, or that it could not be read as a point in Palu.
+     */
+    public function readPin(Request $request): JsonResponse
+    {
+        $data = $request->validate(['text' => ['required', 'string', 'max:500']]);
+        $point = MapsLink::point($data['text']);
+
+        return response()->json($point ? ['readable' => true, 'point' => [$point['latitude'], $point['longitude']]] : ['readable' => false]);
+    }
+
+    /**
+     * Card #211: "Minta data ke customer" in the create form. The message is the page's own; this answers the WhatsApp
+     * chat link for the number typed so far, built by the store's one link helper and number rule. Nothing is recorded.
+     */
+    public function recipientRequest(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'phone' => ['nullable', 'string', 'max:25'],
+            'fulfillment' => ['nullable', Rule::in(array_keys(OnlineOrder::FULFILLMENTS))],
+        ]);
+
+        return response()->json(['whatsapp_url' => RecipientRequest::whatsappUrl($data['phone'] ?? null, $data['fulfillment'] ?? null)]);
     }
 
     public function updateDetails(OnlineOrderV2DetailsRequest $request, OnlineOrder $order): RedirectResponse
@@ -298,6 +329,10 @@ class AdminOnlineOrderV2Controller extends Controller
         return $this->attempt($order, $this->ongkirSection($request), function () use ($request, $order, $quotes) {
             if (! $order->staffPricesShipping() || ! $request->user()->can('orders.charge-shipping', $order)) {
                 throw new InvalidOrderTransition('Ongkir pesanan ini tidak bisa dihitung otomatis (sudah ada pembayaran, kurir dipesan, atau titik/kode pos belum ada).');
+            }
+            // Card #209: an older order may still hold a pin on the store; it is never priced.
+            if ($order->fulfillment === 'local_delivery' && $order->pinAtStore()) {
+                throw new InvalidOrderTransition(DeliveryPin::AT_STORE_STAFF);
             }
             $scoped = $quotes->forOrder($order);
             $items = ShippingQuotes::orderItems($order);

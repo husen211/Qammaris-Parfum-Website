@@ -6,6 +6,7 @@ use App\Models\Customer;
 use App\Models\CustomerAddress;
 use App\Models\OnlineOrder;
 use App\Models\User;
+use App\Support\DeliveryPin;
 use App\Support\PhoneNumber;
 use Illuminate\Support\Str;
 
@@ -47,7 +48,9 @@ final class RememberCustomer
     public function rememberAddress(OnlineOrder $order): void
     {
         $text = trim((string) $order->address);
-        if ($order->customer_id === null || $order->fulfillment === 'pickup' || ($text === '' && blank($order->location_url))) {
+        // Card #209: a pin on the store is not the customer's location and is not kept for the next order.
+        $location = DeliveryPin::withoutStorePin($order->location_url);
+        if ($order->customer_id === null || $order->fulfillment === 'pickup' || ($text === '' && blank($location))) {
             return;
         }
         $type = $order->fulfillment === 'intercity' ? 'intercity' : 'local';
@@ -58,13 +61,13 @@ final class RememberCustomer
         if ($address === null) {
             $address = new CustomerAddress([
                 'label' => Str::limit(($type === 'intercity' ? 'Luar kota' : 'Dalam kota').' · '.$order->code, 40, ''),
-                'type' => $type, 'address' => $text, 'postcode' => $order->postcode, 'location_url' => $order->location_url,
+                'type' => $type, 'address' => $text, 'postcode' => $order->postcode, 'location_url' => $location,
             ]);
             $address->customer_id = $order->customer_id;
             $order->events()->create(['kind' => 'address_saved', 'stage' => $order->stage, 'actor_type' => 'admin', 'note' => Str::limit($address->label, 197)]);
         }
         $address->last_used_at = now();
-        $address->location_url ??= $order->location_url;
+        $address->location_url ??= $location;
         $address->save();
         $order->customer_address_id = $address->id;
     }
