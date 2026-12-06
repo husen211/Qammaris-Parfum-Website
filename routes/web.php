@@ -31,6 +31,7 @@ use App\Http\Controllers\HomeController;
 use App\Http\Controllers\OnlineOrderController;
 use App\Http\Controllers\OnlineOrderStaffController;
 use App\Http\Controllers\ProductController;
+use App\Http\Controllers\ReadDeliveryPinController;
 use App\Http\Controllers\RestockRequestController;
 use App\Http\Controllers\StoreController;
 use App\Http\Middleware\FragranceBrowser;
@@ -76,6 +77,9 @@ Route::prefix('cart')->name('cart.')->group(function () {
     // cart data for drawer
     Route::get('/data', [CartController::class, 'getCartData'])->name('data');
 });
+
+// Card #209: the pin map's paste field (checkout and order link) reads a Sharelok short link; nothing else is accepted.
+Route::post('/titik-antar/baca', ReadDeliveryPinController::class)->middleware('throttle:pin-read')->name('delivery-pin.read');
 
 // Online orders: private bearer links; the token is the only lookup key and is never listed.
 Route::middleware('throttle:30,1')->group(function () {

@@ -26,7 +26,7 @@ final class MapsLink
             return null;
         }
         $point = self::fromText($text);
-        if ($point === null && preg_match(self::SHORT, $text)) {
+        if ($point === null && self::isShortLink($text)) {
             // A resolved link is remembered; a failed attempt (Google slow, odd page) is tried again next time.
             $key = 'maps-link:'.hash('sha256', $text);
             $point = Cache::get($key) ?? self::fromText((string) self::resolve($text));
@@ -61,6 +61,12 @@ final class MapsLink
         }
 
         return null;
+    }
+
+    /** A Sharelok short link: no coordinates in it, so it has to be opened to be read. */
+    public static function isShortLink(string $text): bool
+    {
+        return (bool) preg_match(self::SHORT, $text);
     }
 
     public static function isGoogleUrl(string $text): bool

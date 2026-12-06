@@ -53,35 +53,3 @@ export async function googlePreviewMap(element, point, googleKey) {
 
     return { show: (next) => map.setCenter(latLng(next)) };
 }
-
-/**
- * Place search inside the service area. One autocomplete session per chosen place: Google bills the session's
- * suggestions together with the one place's location.
- */
-export function googlePlaces(googleKey, area) {
-    let token = null;
-
-    return {
-        search: async (query, signal) => {
-            const maps = await loadGoogleMaps(googleKey);
-            const { AutocompleteSuggestion, AutocompleteSessionToken } = await maps.importLibrary('places');
-            token ??= new AutocompleteSessionToken();
-            const { suggestions } = await AutocompleteSuggestion.fetchAutocompleteSuggestions({
-                input: query, sessionToken: token, language: 'id', region: 'id', includedRegionCodes: ['id'],
-                locationRestriction: { north: area.north, south: area.south, east: area.east, west: area.west },
-            });
-            if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
-
-            return suggestions.flatMap(({ placePrediction: prediction }) => (prediction
-                ? [{ label: prediction.mainText?.text ?? prediction.text.text, detail: prediction.secondaryText?.text ?? '', prediction }]
-                : []));
-        },
-        point: async (item) => {
-            const place = item.prediction.toPlace();
-            await place.fetchFields({ fields: ['location'] });
-            token = null;
-
-            return [place.location.lat(), place.location.lng()];
-        },
-    };
-}

@@ -34,6 +34,11 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(30)->by('shipping-area-min|'.$request->ip()),
             Limit::perHour(300)->by('shipping-area-hour|'.$request->ip()),
         ]);
+        // Card #209: a guest pastes a Sharelok into the pin map; each unread link is one request to Google.
+        RateLimiter::for('pin-read', fn (Request $request) => [
+            Limit::perMinute(10)->by('pin-read-min|'.$request->ip()),
+            Limit::perHour(60)->by('pin-read-hour|'.$request->ip()),
+        ]);
         // WAIT-01: a customer asks for a few products at most; each request becomes an App waitlist entry.
         RateLimiter::for('restock-request', fn (Request $request) => [
             Limit::perMinute(5)->by('restock-min|'.$request->ip()),

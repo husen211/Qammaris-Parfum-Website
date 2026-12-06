@@ -58,32 +58,10 @@ export function locationStep(permission) {
 export function locationText(outcome) {
     return {
         found: 'Lokasimu ditemukan. Geser peta bila pin belum tepat di titik antar.',
-        denied: 'Izin lokasi untuk situs ini sedang ditolak browser. Cari alamat di atas atau geser peta. Untuk mengizinkan lagi: ketuk ikon di samping alamat situs, lalu izinkan Lokasi.',
-        unavailable: 'Lokasi HP belum terbaca. Pastikan lokasi/GPS HP menyala, atau cari alamat di atas dan geser peta.',
-        unsupported: 'Browser ini tidak bisa membaca lokasi. Cari alamat di atas atau geser peta ke titik antar.',
-    }[outcome] ?? 'Cari alamat, pilih kecamatan, atau geser peta sampai pin tepat di titik antar.';
-}
-
-/** Photon (OpenStreetMap) search results as list items with a point to move the map to. */
-export function placeResults(geojson) {
-    const seen = new Set();
-
-    return (geojson?.features ?? []).flatMap((feature) => {
-        const [lon, lat] = feature?.geometry?.coordinates ?? [];
-        const place = feature?.properties ?? {};
-        if (typeof lat !== 'number' || typeof lon !== 'number') return [];
-        const street = [place.street, place.housenumber].filter(Boolean).join(' ');
-        const label = place.name || street;
-        if (!label) return [];
-        // Photon sometimes puts the RT/RW in the district; the kelurahan or city says more to a customer.
-        const area = [place.district, place.locality].find((part) => part && !/^R[TW]\s*\d/i.test(part));
-        const detail = [place.name && street !== label ? street : null, area, place.city].filter(Boolean).join(', ');
-        const key = `${label}|${detail}`;
-        if (seen.has(key)) return [];
-        seen.add(key);
-
-        return [{ label, detail, point: [lat, lon] }];
-    });
+        denied: 'Izin lokasi untuk situs ini sedang ditolak browser. Pilih kecamatan lalu geser peta, atau tempel link Google Maps di atas. Untuk mengizinkan lagi: ketuk ikon di samping alamat situs, lalu izinkan Lokasi.',
+        unavailable: 'Lokasi HP belum terbaca. Pastikan lokasi/GPS HP menyala, atau pilih kecamatan lalu geser peta.',
+        unsupported: 'Browser ini tidak bisa membaca lokasi. Pilih kecamatan lalu geser peta ke titik antar.',
+    }[outcome] ?? 'Tempel link Google Maps, pilih kecamatan, atau geser peta sampai pin tepat di titik antar.';
 }
 
 /** ORD-16: destinations GoSend/GrabExpress reach from the store (Palu and the neighbouring regencies). */
@@ -263,4 +241,89 @@ export function pinFieldState(text, config) {
     if (atStore(point, config.origin, config.storeRadius ?? 0)) return { kind: 'store', point };
 
     return { kind: 'ok', point };
+}
+
+/** Card #209: what the pin map's paste field says. The store refusal comes from the page (staff or customer wording). */
+export const pasteTexts = {
+    loading: 'Membaca link…',
+    ok: 'Peta pindah ke titik yang ditempel. Periksa pin, geser sedikit bila belum tepat.',
+    unreadable: 'Link ini belum bisa dibaca. Buka link-nya di Google Maps lalu salin koordinatnya ke sini, atau geser peta ke titik antar.',
+    notPoint: 'Belum terbaca sebagai titik. Tempel link Google Maps atau koordinat seperti -0.8951, 119.8561, atau geser peta.',
+    outside: 'Titik antar harus di Palu dan sekitarnya.',
+    failed: 'Link belum bisa dibaca sekarang. Coba tempel lagi sebentar lagi, atau geser peta ke titik antar.',
+};
+
+/**
+ * Card #209 (Owner 2026-12-06): the pin map's field takes what was pasted (Google Maps link, Sharelok, coordinates)
+ * instead of searching places, and the map jumps there so the result is seen before "Pakai titik ini".
+ * `moveTo(point)` moves the map; `readLink(text, signal)` asks the server for a Sharelok's point (null: not readable).
+ * `handle({ now })` answers true once the map has moved; typing waits for a pause, a paste or Enter does not.
+ */
+export function pinPaste({ input, status }, config, { moveTo, readLink, pause = 600 }) {
+    let timer = null;
+    let controller = null;
+    const say = (state, text) => {
+        status.dataset.state = state;
+        if (status.textContent !== text) status.textContent = text;
+        if (state === 'error') input.setAttribute('aria-invalid', 'true');
+        else input.removeAttribute('aria-invalid');
+    };
+    const settle = (state) => {
+        switch (state.kind) {
+            case 'ok':
+                moveTo(state.point);
+                say('ok', pasteTexts.ok);
+
+                return true;
+            case 'store': say('error', config.storeMessage ?? config.storeHint ?? ''); break;
+            case 'outside': say('error', pasteTexts.outside); break;
+            case 'unreadable': say('error', /^https:\/\//.test(input.value.trim()) ? pasteTexts.unreadable : pasteTexts.notPoint); break;
+            default: say('', '');
+        }
+
+        return false;
+    };
+    const read = async (value) => {
+        say('loading', pasteTexts.loading);
+        controller = new AbortController();
+        try {
+            const point = await readLink(value, controller.signal);
+            if (input.value.trim() !== value) return false;
+            if (!point) {
+                say('error', pasteTexts.unreadable);
+
+                return false;
+            }
+
+            return settle(pinFieldState(`${Number(point[0]).toFixed(6)}, ${Number(point[1]).toFixed(6)}`, config));
+        } catch (error) {
+            if (error?.name !== 'AbortError' && input.value.trim() === value) say('error', pasteTexts.failed);
+
+            return false;
+        }
+    };
+    const run = () => {
+        const value = input.value.trim();
+        const state = pinFieldState(value, config);
+
+        return state.kind === 'short-link' ? read(value) : Promise.resolve(settle(state));
+    };
+    const stop = () => {
+        clearTimeout(timer);
+        controller?.abort();
+    };
+
+    return {
+        handle: ({ now = false } = {}) => {
+            stop();
+            if (now || input.value.trim() === '') return run();
+
+            return new Promise((resolve) => { timer = setTimeout(() => resolve(run()), pause); });
+        },
+        clear: () => {
+            stop();
+            input.value = '';
+            say('', '');
+        },
+    };
 }

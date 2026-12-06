@@ -1,7 +1,7 @@
 // Card #209: the map dialog never hands back a pin on the store, and the admin's "Titik antar" field says what it read.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { atStore, isShortMapsLink, pinFieldState, pinReadText, reasonText, storePinGuard, usePinState } from '../../resources/js/checkout-shipping/logic.js';
+import { atStore, isShortMapsLink, pasteTexts, pinFieldState, pinPaste, pinReadText, reasonText, storePinGuard, usePinState } from '../../resources/js/checkout-shipping/logic.js';
 
 const origin = [-0.8981125, 119.8594844];
 const petobo = [-0.9385, 119.9055];
@@ -21,7 +21,7 @@ function dialog(center) {
     const parts = {
         button: { setAttribute: (name, value) => attributes.set(name, value), removeAttribute: (name) => attributes.delete(name) },
         hint: { textContent: '' },
-        message: { textContent: 'Cari alamat, pilih kecamatan, atau geser peta.' },
+        message: { textContent: 'Tempel link Google Maps, pilih kecamatan, atau geser peta.' },
     };
     const map = {
         at: center,
@@ -82,7 +82,7 @@ test('opened on an existing pin the button is available at once', () => {
     assert.equal(ui.disabled(), false);
     assert.equal(ui.hint.textContent, '');
     assert.equal(guard.allows(), true);
-    assert.equal(ui.message.textContent, 'Cari alamat, pilih kecamatan, atau geser peta.', 'the dialog message is left alone');
+    assert.equal(ui.message.textContent, 'Tempel link Google Maps, pilih kecamatan, atau geser peta.', 'the dialog message is left alone');
 });
 
 test('before the map has loaded nothing is blocked or announced', () => {
@@ -124,4 +124,133 @@ test('only Google short links are sent to the server to be read', () => {
 test('a quote refused for a pin on the store says how to continue', () => {
     assert.match(reasonText('store_pin', 'instant'), /Titik antar jatuh di lokasi toko/);
     assert.match(reasonText('store_pin', 'instant'), /Geser peta/);
+});
+
+/** The dialog's paste field and status line, and a record of where the map was sent and which links went to the server. */
+function pasteUi(answers = {}) {
+    const attributes = new Map();
+    const ui = {
+        input: { value: '', setAttribute: (name, value) => attributes.set(name, value), removeAttribute: (name) => attributes.delete(name) },
+        status: { textContent: '', dataset: {} },
+        moved: [],
+        asked: [],
+        invalid: () => attributes.get('aria-invalid') === 'true',
+    };
+    ui.paste = pinPaste(ui, config, {
+        pause: 5,
+        moveTo: (point) => ui.moved.push(point),
+        readLink: async (text) => {
+            ui.asked.push(text);
+            const answer = answers[text];
+            if (answer instanceof Error) throw answer;
+
+            return answer ?? null;
+        },
+    });
+    ui.put = (text, now = true) => {
+        ui.input.value = text;
+
+        return ui.paste.handle({ now });
+    };
+
+    return ui;
+}
+
+test('pasted coordinates or a full Google Maps link move the map at once, without asking the server', async () => {
+    const ui = pasteUi();
+    assert.equal(await ui.put('-0.9385, 119.9055'), true);
+    assert.deepEqual(ui.moved, [petobo]);
+    assert.equal(ui.status.textContent, pasteTexts.ok);
+    assert.equal(ui.status.dataset.state, 'ok');
+    assert.equal(ui.invalid(), false);
+
+    assert.equal(await ui.put('https://www.google.com/maps/place/Petobo/@-0.9385,119.9055,17z'), true);
+    assert.equal(ui.moved.length, 2);
+    assert.deepEqual(ui.asked, []);
+});
+
+test('a Sharelok short link says it is being read, then moves the map to the point the server answers', async () => {
+    const link = 'https://maps.app.goo.gl/AbCdEf123';
+    const ui = pasteUi({ [link]: [-0.9385, 119.9055] });
+    const done = ui.put(link);
+    assert.equal(ui.status.textContent, 'Membaca link…');
+    assert.equal(ui.status.dataset.state, 'loading');
+    assert.deepEqual(ui.moved, []);
+    assert.equal(await done, true);
+    assert.deepEqual(ui.asked, [link]);
+    assert.deepEqual(ui.moved, [petobo]);
+    assert.equal(ui.status.textContent, pasteTexts.ok);
+});
+
+test('a link that cannot be read says so and what to do instead; the map stays where it is', async () => {
+    const link = 'https://maps.app.goo.gl/TidakAda99';
+    const ui = pasteUi({ 'https://maps.app.goo.gl/Gangguan1': new Error('read') });
+    assert.equal(await ui.put(link), false);
+    assert.equal(ui.status.textContent, pasteTexts.unreadable);
+    assert.match(ui.status.textContent, /salin koordinatnya ke sini, atau geser peta/);
+    assert.equal(ui.status.dataset.state, 'error');
+    assert.equal(ui.invalid(), true);
+
+    // The server could not be reached or refused for now (too many tries): try again, or use the map.
+    assert.equal(await ui.put('https://maps.app.goo.gl/Gangguan1'), false);
+    assert.equal(ui.status.textContent, pasteTexts.failed);
+
+    // A Google link without coordinates is never sent; plain words are not a point.
+    assert.equal(await ui.put('https://www.google.com/maps/place/Petobo'), false);
+    assert.equal(ui.status.textContent, pasteTexts.unreadable);
+    assert.equal(await ui.put('rumah dekat masjid'), false);
+    assert.equal(ui.status.textContent, pasteTexts.notPoint);
+    assert.equal(await ui.put('https://evil.example/maps?q=-0.9385,119.9055'), false);
+    assert.deepEqual(ui.asked, [link, 'https://maps.app.goo.gl/Gangguan1']);
+    assert.deepEqual(ui.moved, []);
+});
+
+test('a pasted point on the store or outside Palu is refused with the same words as the server', async () => {
+    const ui = pasteUi({ 'https://maps.app.goo.gl/DiToko1234': origin });
+    assert.equal(await ui.put('https://www.google.com/maps?q=-0.898113,119.859484'), false);
+    assert.equal(ui.status.textContent, config.storeMessage);
+    assert.equal(ui.invalid(), true);
+    assert.equal(await ui.put('-5.1400, 119.4200'), false);
+    assert.equal(ui.status.textContent, 'Titik antar harus di Palu dan sekitarnya.');
+    // A Sharelok that leads to the store is refused the same way.
+    assert.equal(await ui.put('https://maps.app.goo.gl/DiToko1234'), false);
+    assert.equal(ui.status.textContent, config.storeMessage);
+    assert.deepEqual(ui.moved, []);
+
+    // Corrected: the error goes away with the next readable paste.
+    assert.equal(await ui.put('-0.9385, 119.9055'), true);
+    assert.equal(ui.invalid(), false);
+});
+
+test('typing waits for a pause before anything is said; emptying the field clears the status at once', async () => {
+    const ui = pasteUi();
+    const first = ui.put('-0.9', false);
+    assert.equal(ui.status.textContent, '', 'no error while still typing');
+    const second = ui.put('-0.9385, 119.9055', false);
+    assert.equal(await second, true);
+    assert.deepEqual(ui.moved, [petobo], 'the unfinished text was never judged');
+    assert.equal(await Promise.race([first, new Promise((resolve) => setTimeout(() => resolve('dropped'), 30))]), 'dropped');
+
+    assert.equal(await ui.put('', false), false);
+    assert.equal(ui.status.textContent, '');
+    assert.equal(ui.status.dataset.state, '');
+});
+
+test('an answer for a link that was replaced meanwhile is ignored; opening the dialog again starts clean', async () => {
+    const link = 'https://maps.app.goo.gl/Lambat1234';
+    let release;
+    const ui = pasteUi();
+    ui.paste = pinPaste(ui, config, { pause: 5, moveTo: (point) => ui.moved.push(point), readLink: () => new Promise((resolve) => { release = resolve; }) });
+    ui.input.value = link;
+    const slow = ui.paste.handle({ now: true });
+    ui.input.value = '-0.9385, 119.9055';
+    assert.equal(await ui.paste.handle({ now: true }), true);
+    release([-0.87, 119.9]);
+    assert.equal(await slow, false);
+    assert.deepEqual(ui.moved, [petobo]);
+
+    ui.paste.clear();
+    assert.equal(ui.input.value, '');
+    assert.equal(ui.status.textContent, '');
+    assert.equal(ui.invalid(), false);
 });

@@ -1,11 +1,11 @@
 // ORD-20: the delivery pin on the customer's order link (admin-made orders too). The same map as the checkout:
-// the pin stays in the middle and the customer moves the map, finds their location, picks a kecamatan or searches
-// a place. "Pakai titik ini" sends the point; the server checks it is in Palu and saves it on the order.
+// the pin stays in the middle and the customer moves the map, finds their location, picks a kecamatan or pastes a
+// Google Maps link (card #209). "Pakai titik ini" sends the point; the server checks it is in Palu and saves it on the order.
 // ORD-23: a [data-pin-field] fills its form instead (the order link's form, the admin's recipient details and the
 // admin's new order); the point is saved with that form.
 import { locationText, pinFieldState, pinReadText, storePinGuard } from './checkout-shipping/logic.js';
-import { createPinMap, placeSearch } from './checkout-shipping/pin-map.js';
-import { combobox } from './checkout-shipping/combobox.js';
+import { createPinMap } from './checkout-shipping/pin-map.js';
+import { pasteField } from './checkout-shipping/pin-paste.js';
 
 const saved = document.querySelector('[data-order-pin]');
 const field = document.querySelector('[data-pin-field]');
@@ -142,6 +142,11 @@ function setup(root, choose) {
     // Card #209: the centre on the store cannot be used as the delivery pin.
     const guard = storePinGuard({ button: useButton, hint: dialog.querySelector('[data-map-store-hint]'), message }, config);
     let map = null;
+    const moveTo = (point) => {
+        pending = point;
+        map?.setView(point, 17);
+    };
+    const paste = pasteField(dialog, config, moveTo);
 
     const close = () => {
         if (dialog.open) dialog.close();
@@ -154,11 +159,14 @@ function setup(root, choose) {
         if (!dialog.open) dialog.showModal();
         document.documentElement.style.overflow = 'hidden';
         message.textContent = locationText('manual');
+        paste.clear();
         if (!map) {
             const start = pending ?? config.point;
             map = await createPinMap(dialog.querySelector('[data-map]'), { center: start ?? config.origin, zoom: start ? 17 : 14, googleKey: config.googleKey });
             dialog.querySelector('[data-map-loading]')?.remove();
             guard.watch(map);
+            // Something pasted while the map was still loading.
+            if (pending && pending !== start) map.setView(pending, 17);
         }
         requestAnimationFrame(() => map.refresh());
     };
@@ -195,26 +203,7 @@ function setup(root, choose) {
         chips.append(chip);
     });
 
-    const placeInput = dialog.querySelector('#place-search');
     const area = config.serviceArea;
-    const places = placeSearch(config);
-    combobox({
-        input: placeInput,
-        list: dialog.querySelector('#place-search-list'),
-        idPrefix: 'place',
-        search: places.search,
-        failed: () => { message.textContent = 'Pencarian sedang tidak bisa dipakai. Pilih kecamatan atau geser peta ke titik antar.'; },
-        onChoose: async (place) => {
-            placeInput.blur();
-            try {
-                map?.setView(await places.point(place), 17);
-                message.textContent = `Peta di ${place.label}. Geser sedikit bila pin belum tepat di titik antar.`;
-            } catch {
-                message.textContent = 'Lokasi tempat ini belum terbaca. Geser peta ke titik antar.';
-            }
-        },
-    });
-
     useButton.addEventListener('click', () => {
         if (!map || !guard.allows()) return;
         const [latitude, longitude] = map.center();
@@ -226,5 +215,5 @@ function setup(root, choose) {
         choose(latitude, longitude, useButton, close);
     });
 
-    return { moveTo: (point) => { pending = point; map?.setView(point, 17); } };
+    return { moveTo };
 }

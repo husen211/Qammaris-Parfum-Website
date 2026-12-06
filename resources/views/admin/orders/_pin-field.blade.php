@@ -43,7 +43,7 @@
     $showsPoint = $point !== null && $state === 'ok';
     $config = ['origin' => [config('orders.shipping_quotes.origin.latitude'), config('orders.shipping_quotes.origin.longitude')],
         'kecamatan' => config('orders.shipping_quotes.kecamatan'), 'serviceArea' => config('orders.shipping_quotes.service_area'),
-        'placeSearchUrl' => 'https://photon.komoot.io/api/', 'googleKey' => config('services.google_maps.browser_key') ?: null,
+        'pinReadUrl' => route('admin.orders.pin.read'), 'googleKey' => config('services.google_maps.browser_key') ?: null,
         'point' => $point ? [$point['latitude'], $point['longitude']] : null] + DeliveryPin::mapGuard(staff: true);
 @endphp
 <div class="group rounded-lg border border-gray-200 bg-gray-50 p-3 data-[pin-state=error]:border-red-300 data-[pin-state=error]:bg-red-50 data-[pin-state=needed]:border-amber-400 data-[pin-state=needed]:bg-amber-50"

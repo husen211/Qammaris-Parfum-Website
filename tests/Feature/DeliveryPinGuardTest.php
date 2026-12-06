@@ -274,6 +274,61 @@ class DeliveryPinGuardTest extends TestCase
         $this->assertContains('throttle:30,1', Route::getRoutes()->getByName('admin.orders.pin.read')->gatherMiddleware());
     }
 
+    public function test_a_guest_reads_a_pasted_sharelok_in_the_pin_map_and_nothing_else_is_accepted(): void
+    {
+        Http::swap(new Factory);
+        $asked = [];
+        Http::fake(function (Request $request) use (&$asked) {
+            $asked[] = $request->url();
+
+            return str_contains($request->url(), 'maps.app.goo.gl/Petobo123')
+                ? Http::response('', 302, ['Location' => 'https://www.google.com/maps/place/Kos/@-0.9300,119.9000,17z/data=!3m1!4b1!4m6!3m5!8m2!3d-0.9385!4d119.9055'])
+                : Http::response('', 404);
+        });
+        $read = fn (string $text) => $this->postJson(route('delivery-pin.read'), ['text' => $text]);
+
+        // No sign-in: the checkout and the order link are public. Only the point comes back.
+        $read('https://maps.app.goo.gl/Petobo123')->assertOk()->assertExactJson(['readable' => true, 'point' => [-0.9385, 119.9055]]);
+        $read('https://maps.app.goo.gl/Petobo123?g_st=aw')->assertOk()->assertExactJson(['readable' => true, 'point' => [-0.9385, 119.9055]]);
+        // A link Google does not answer: "not readable", never the page behind it.
+        $read('https://maps.app.goo.gl/Unknown999')->assertOk()->assertExactJson(['readable' => false]);
+        $this->assertCount(3, $asked);
+
+        // Anything that is not a Sharelok short link is refused before a request leaves the server: another site, a
+        // look-alike host, plain http, a full Google link or coordinates (the browser reads those itself), text.
+        $this->travel(2)->minutes();
+        foreach (['https://evil.example/maps?q=-0.8951,119.8561', 'https://maps.app.goo.gl.evil.example/Petobo123', 'http://maps.app.goo.gl/Petobo123',
+            'https://maps.app.goo.gl/Petobo123 https://evil.example', 'https://www.google.com/maps?q=-0.9385,119.9055', '-0.9385, 119.9055', 'rumah dekat masjid', ''] as $text) {
+            $read($text)->assertStatus(422)->assertJsonMissingPath('point');
+        }
+        $this->assertCount(3, $asked);
+
+        // Ten tries a minute for one guest, refused ones included; the next one waits.
+        $this->assertContains('throttle:pin-read', Route::getRoutes()->getByName('delivery-pin.read')->gatherMiddleware());
+        $this->travel(2)->minutes();
+        foreach (range(1, 10) as $try) {
+            $read('https://maps.app.goo.gl/Unknown999')->assertOk();
+        }
+        $read('https://maps.app.goo.gl/Unknown999')->assertStatus(429);
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9']);
+        $read('https://maps.app.goo.gl/Unknown999')->assertOk();
+    }
+
+    public function test_the_pin_map_has_a_paste_field_instead_of_the_place_search(): void
+    {
+        // Admin: the dialog comes with "Titik antar"; a pasted Sharelok is read by the signed-in endpoint.
+        $this->actingAs($this->staff);
+        $this->get(route('admin.orders.create'))->assertOk()->assertSee('data-pin-paste-input', false)->assertSee('Tempel link Google Maps atau koordinat')
+            ->assertSee('id="pin-paste-status"', false)->assertSee('"pinReadUrl":'.json_encode(route('admin.orders.pin.read')), false)
+            ->assertDontSee('place-search', false)->assertDontSee('photon.komoot.io', false)->assertDontSee('Cari jalan, gedung, atau tempat');
+
+        // Order link: the same dialog, read through the public endpoint.
+        auth()->logout();
+        $order = $this->paidV2Order('local_delivery');
+        $this->get(route('orders.customer.show', $order->customer_token_encrypted))->assertOk()->assertSee('data-order-pin', false)->assertSee('data-pin-paste-input', false)
+            ->assertSee('"pinReadUrl":'.json_encode(route('delivery-pin.read')), false)->assertDontSee('place-search', false)->assertDontSee('photon.komoot.io', false);
+    }
+
     public function test_the_admin_forms_show_titik_antar_as_required_and_what_was_read(): void
     {
         $this->actingAs($this->staff);
