@@ -1,0 +1,105 @@
+{
+    "fields": {
+        "customer_name": {
+            "label": "Nama penerima",
+            "short": "nama",
+            "aliases": [
+                "nama",
+                "nama lengkap",
+                "penerima",
+                "atas nama"
+            ]
+        },
+        "customer_phone": {
+            "label": "No. HP/WA",
+            "short": "nomor HP",
+            "aliases": [
+                "no hp",
+                "nomor hp",
+                "hp",
+                "no wa",
+                "nomor wa",
+                "wa",
+                "whatsapp",
+                "no whatsapp",
+                "nomor whatsapp",
+                "nomor hp wa",
+                "no handphone",
+                "nomor handphone",
+                "no telp",
+                "no telepon",
+                "nomor telepon",
+                "telepon",
+                "telp"
+            ]
+        },
+        "address": {
+            "label": "Alamat lengkap",
+            "short": "alamat",
+            "aliases": [
+                "alamat",
+                "alamat rumah",
+                "alamat pengiriman",
+                "alamat kirim",
+                "alamat antar"
+            ]
+        },
+        "postcode": {
+            "label": "Kode pos",
+            "short": "kode pos",
+            "aliases": [
+                "kodepos",
+                "kode post"
+            ]
+        },
+        "location_url": {
+            "label": "Sharelok",
+            "short": "Sharelok",
+            "aliases": [
+                "share lok",
+                "shareloc",
+                "share loc",
+                "share location",
+                "lokasi",
+                "titik lokasi",
+                "titik antar",
+                "link lokasi",
+                "link maps",
+                "maps",
+                "google maps"
+            ]
+        }
+    },
+    "asks": {
+        "pickup": [
+            "customer_name",
+            "customer_phone"
+        ],
+        "local_delivery": [
+            "customer_name",
+            "customer_phone",
+            "address",
+            "location_url"
+        ],
+        "intercity": [
+            "customer_name",
+            "customer_phone",
+            "address",
+            "postcode"
+        ],
+        "": [
+            "customer_name",
+            "customer_phone",
+            "address",
+            "location_url"
+        ]
+    },
+    "ignore": [
+        "Halo Kak, untuk pesanan yang diambil di toko, mohon lengkapi data berikut ya:",
+        "Halo Kak, untuk pengiriman pesanannya, mohon lengkapi data berikut ya:",
+        "Halo Kak, untuk pengiriman pesanan ke luar kota, mohon lengkapi data berikut ya:",
+        "Untuk Sharelok, buka Google Maps, tekan lama di lokasi antar, pilih Bagikan, lalu tempel link-nya di baris Sharelok.",
+        "Terima kasih, Kak."
+    ],
+    "limit": 2000
+}

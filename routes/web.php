@@ -217,6 +217,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin', 'cache.head
         Route::get('orders/customer-search', [AdminOnlineOrderV2Controller::class, 'customerSearch'])->name('orders.customer-search');
         // Card #209: a pasted Sharelok is read at once, so staff see where the pin is before saving.
         Route::post('orders/read-pin', [AdminOnlineOrderV2Controller::class, 'readPin'])->middleware('throttle:30,1')->name('orders.pin.read');
+        // Card #211: the WhatsApp link of "Minta data ke customer" for the number typed in the create form.
+        Route::post('orders/recipient-request', [AdminOnlineOrderV2Controller::class, 'recipientRequest'])->middleware('throttle:60,1')->name('orders.recipient-request');
         // ORD-05: saved customers (automatic), their orders and addresses; removal is Super Admin only.
         Route::prefix('customers')->name('customers.')->controller(AdminCustomerController::class)->group(function () {
             Route::get('/', 'index')->name('index');

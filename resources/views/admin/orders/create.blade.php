@@ -103,6 +103,8 @@
             </div>
             <p class="mt-3 text-sm text-gray-600" data-link-hint @if (old('fill_customer') === '1') hidden @endif>Nama, nomor, dan alamat diisi customer lewat link pesanan, yang bisa dikirim sesudah pesanan dibuat.</p>
             <div class="mt-4 space-y-4" data-fill-fields @unless (old('fill_customer') === '1') hidden @endunless>
+                {{-- Card #211: ask the customer for the data over WhatsApp, and read the reply back into the fields. --}}
+                @include('admin.orders._recipient-tools')
                 @include('admin.orders._customer-fields')
                 @if (config('orders.shipping_quotes.enabled') && config('orders.v2_enabled'))
                     {{-- ORD-23/ORD-24, card #209: the pin for "Pengiriman Dalam Kota" (Sharelok, link, coordinates or the map), required there. --}}
@@ -257,6 +259,8 @@
         picker.querySelector('[data-customer-label]').textContent = `${customer.name} · ${customer.phone}`;
         chosen.hidden = false; searchBox.hidden = true; customerResults.replaceChildren();
         setField('customer_name', customer.name); setField('customer_phone', customer.phone);
+        // "Buka WhatsApp" in "Minta data ke customer" follows the number, typed or chosen.
+        form.querySelector('[name="customer_phone"]')?.dispatchEvent(new Event('change', { bubbles: true }));
         // A repeat customer's data is known: fill it here instead of sending a link.
         fillNow(); newCustomer.hidden = true;
         addressList.replaceChildren(...customer.addresses.map((address) => {

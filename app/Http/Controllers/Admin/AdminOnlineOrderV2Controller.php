@@ -34,6 +34,7 @@ use App\Support\OrderActor;
 use App\Support\OrderApi\AppEmployees;
 use App\Support\OrderTaskLink;
 use App\Support\PhoneNumber;
+use App\Support\RecipientRequest;
 use App\Support\Rupiah;
 use App\Support\SearchMatcher;
 use Closure;
@@ -144,6 +145,20 @@ class AdminOnlineOrderV2Controller extends Controller
         $point = MapsLink::point($data['text']);
 
         return response()->json($point ? ['readable' => true, 'point' => [$point['latitude'], $point['longitude']]] : ['readable' => false]);
+    }
+
+    /**
+     * Card #211: "Minta data ke customer" in the create form. The message is the page's own; this answers the WhatsApp
+     * chat link for the number typed so far, built by the store's one link helper and number rule. Nothing is recorded.
+     */
+    public function recipientRequest(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'phone' => ['nullable', 'string', 'max:25'],
+            'fulfillment' => ['nullable', Rule::in(array_keys(OnlineOrder::FULFILLMENTS))],
+        ]);
+
+        return response()->json(['whatsapp_url' => RecipientRequest::whatsappUrl($data['phone'] ?? null, $data['fulfillment'] ?? null)]);
     }
 
     public function updateDetails(OnlineOrderV2DetailsRequest $request, OnlineOrder $order): RedirectResponse
