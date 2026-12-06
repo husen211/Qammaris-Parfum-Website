@@ -1,6 +1,8 @@
 // Card #209 (Owner 2026-12-06): the admin's "Titik antar" card (Buat pesanan, Data penerima, Ubah pesanan). One field
 // with "Cari" and the map right under it: a paste moves the map, moving the map fills the field, and the field is
 // what is saved with the form. No dialog and no "Pakai titik ini" here; the customer's pages keep theirs (order-pin.js).
+// Card #213: "Cari" and Enter read what staff typed; on a field the map wrote they bring the map back to the point
+// staff gave (logic.js pinCard remembers it).
 import { pinCard } from './checkout-shipping/logic.js';
 import { createPinMap } from './checkout-shipping/pin-map.js';
 
@@ -65,7 +67,7 @@ document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) =>
     input.addEventListener('input', () => card.refresh());
     if (search) {
         search.addEventListener('click', find);
-        // Enter is "Cari": it reads the field and never sends the form around it.
+        // Enter is "Cari": it reads the field, or goes back to the given point, and never sends the form around it.
         input.addEventListener('keydown', (event) => {
             if (event.key !== 'Enter') return;
             event.preventDefault();

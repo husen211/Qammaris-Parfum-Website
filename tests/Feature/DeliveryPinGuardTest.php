@@ -456,6 +456,21 @@ class DeliveryPinGuardTest extends TestCase
         $this->get(route('admin.orders.show', $this->v2Order('local_delivery')))->assertSee('Belum ada titik antar. Tempel Sharelok dari customer, atau geser peta ke titik antar.');
     }
 
+    public function test_the_admin_card_says_how_to_get_back_to_the_given_point_after_the_map_was_moved(): void
+    {
+        // Card #213: "Cari" brings a moved map back to the point staff gave; the card's script gets the words for it.
+        $this->actingAs($this->staff);
+        $filled = $this->v2Order('local_delivery', ['location_url' => self::PETOBO]);
+
+        foreach ([route('admin.orders.create'), route('admin.orders.show', $filled), route('admin.orders.v2.edit', $filled)] as $url) {
+            $this->get($url)->assertOk()->assertSee('"movedGiven":"Digeser dari titik yang ditempel; tekan Cari untuk kembali."', false)
+                ->assertSee('"movedOpened":"Digeser dari titik tersimpan; tekan Cari untuk kembali."', false);
+        }
+        // Sent back by the server: the field holds what was sent, which is not the saved pin.
+        $this->withSession(['_old_input' => ['location_url' => '-0.92, 119.88']])->get(route('admin.orders.show', $filled))->assertOk()
+            ->assertSee('"movedOpened":"Digeser dari titik sebelumnya; tekan Cari untuk kembali."', false)->assertDontSee('Digeser dari titik tersimpan');
+    }
+
     public function test_the_admin_forms_show_titik_antar_as_required_and_what_was_read(): void
     {
         $this->actingAs($this->staff);
