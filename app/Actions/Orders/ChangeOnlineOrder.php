@@ -173,9 +173,14 @@ class ChangeOnlineOrder
         $order->fulfillment = $fulfillment;
         $order->address = $fulfillment === 'pickup' ? null : ($shipping['address'] ?? null);
         $order->postcode = $fulfillment === 'intercity' ? ($shipping['postcode'] ?? null) : null;
-        // ORD-33: the kelurahan staff picked (its postcode is written from the list when the order is saved).
+        // ORD-33: the kelurahan staff picked (its postcode is written from the list when the order is saved). Dalam Kota
+        // keeps a kelurahan the checkout stored; Ambil di toko, and one picked for luar kota, are cleared.
         if (array_key_exists('wilayah_kode', $shipping)) {
-            $order->wilayah_kode = $fulfillment === 'intercity' ? $shipping['wilayah_kode'] : null;
+            $order->wilayah_kode = match (true) {
+                $fulfillment === 'intercity' => $shipping['wilayah_kode'],
+                $fulfillment === 'local_delivery' && $order->getOriginal('fulfillment') !== 'intercity' => $order->getOriginal('wilayah_kode'),
+                default => null,
+            };
         }
         // ORD-30: luar kota keeps a pin too (optional there), so staff can see where the parcel goes.
         if (array_key_exists('location_url', $shipping) && in_array($fulfillment, ['local_delivery', 'intercity'], true)) {

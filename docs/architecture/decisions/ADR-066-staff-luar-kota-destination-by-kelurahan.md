@@ -14,6 +14,7 @@ Since ORD-30 the checkout names its destination with one search over the kelurah
 - **Required, except for older destinations.** For luar kota the kelurahan is required. An order or saved address from before ORD-33 (luar kota, no kelurahan) still opens and saves with its postcode while its address text is unchanged; the field shows "Kode pos tercatat: …". Changing the address, or choosing luar kota anew, asks for a kelurahan.
 - **No silent switch.** A kelurahan in Kota Palu, Kab. Sigi or Kab. Donggala (`pin_required_areas`) chosen with "Kirim ke luar kota" shows the existing coverage notice "Daerah ini di sekitar Palu. Ganti ke Pengiriman Dalam Kota?" with [Ganti].
 - Dalam Kota, Ambil di toko, the pin card and its notices are unchanged.
+- **Other ways of receiving (review 2026-12-07).** Dalam Kota keeps a kelurahan the checkout stored, in Data penerima and Ubah pesanan, so a staff note still saves after handover. Ambil di toko clears it, and so does a change from luar kota to Dalam Kota, because a kelurahan picked for luar kota is not a Dalam Kota destination. The Dalam Kota postcode rule from main (cleared on save) is unchanged.
 
 ## Consequences
 
