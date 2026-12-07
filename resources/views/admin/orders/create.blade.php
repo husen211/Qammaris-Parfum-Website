@@ -107,9 +107,12 @@
                 @include('admin.orders._recipient-request')
                 @include('admin.orders._customer-fields')
                 @if (config('orders.shipping_quotes.enabled') && config('orders.v2_enabled'))
-                    {{-- ORD-23/ORD-24, card #209: the pin for "Pengiriman Dalam Kota" (Sharelok, link, coordinates or the map), required there. --}}
-                    @include('admin.orders._pin-field', ['urlInputId' => 'new-order-location-url', 'pinValue' => old('location_url'), 'strict' => true,
-                        'localNow' => old('fulfillment') === 'local_delivery', 'fulfillmentControl' => '#fulfillment'])
+                    {{-- ORD-23/ORD-24, card #209: the pin (Sharelok, link, coordinates or the map), required for "Pengiriman Dalam Kota".
+                         ORD-30: shown with its map for both deliveries, hidden until a way of receiving is chosen. --}}
+                    <div data-show-for="local_delivery intercity" @unless (in_array(old('fulfillment'), ['local_delivery', 'intercity'], true)) hidden @endunless>
+                        @include('admin.orders._pin-field', ['urlInputId' => 'new-order-location-url', 'pinValue' => old('location_url'), 'strict' => true,
+                            'localNow' => old('fulfillment') === 'local_delivery', 'fulfillmentNow' => old('fulfillment'), 'fulfillmentControl' => '[name="fulfillment"]'])
+                    </div>
                 @endif
                 {{-- ORD-05: no "save as customer" box; a name with a valid number is remembered automatically. --}}
                 <p class="text-xs text-gray-500" data-new-customer @if (old('customer_id')) hidden @endif>Pelanggan baru otomatis tersimpan dari nama dan nomor WhatsApp ini.</p>
@@ -253,7 +256,14 @@
     const addressList = picker.querySelector('[data-address-list]');
     let customerTimer;
     let customerController;
-    const setField = (name, value) => { const field = form.querySelector(`[name="${name}"]`); if (field && value !== undefined && value !== null) field.value = value; };
+    const setField = (name, value) => {
+        if (value === undefined || value === null) return;
+        // ORD-30: "Cara menerima" is a set of radios: the matching one is checked.
+        const radio = form.querySelector(`input[type="radio"][name="${name}"][value="${value}"]`);
+        if (radio) { radio.checked = true; return; }
+        const field = form.querySelector(`[name="${name}"]`);
+        if (field) field.value = value;
+    };
     const choose = (customer) => {
         customerId.value = customer.id;
         picker.querySelector('[data-customer-label]').textContent = `${customer.name} · ${customer.phone}`;
@@ -271,7 +281,7 @@
                 setField('address', address.address); setField('postcode', address.postcode ?? '');
                 // Card #209: the saved pin comes with the address, and "Titik antar" shows at once where it is.
                 setField('location_url', address.location_url ?? '');
-                form.querySelector('[name="fulfillment"]')?.dispatchEvent(new Event('change', { bubbles: true }));
+                form.querySelector('[name="fulfillment"]:checked')?.dispatchEvent(new Event('change', { bubbles: true }));
                 form.querySelector('[name="location_url"]')?.dispatchEvent(new Event('input', { bubbles: true }));
             });
             const text = el('span'); text.append(el('span', 'block font-semibold', address.label), el('span', 'block text-gray-600', `${address.address} ${address.postcode ?? ''}`));

@@ -32,6 +32,9 @@ class CheckoutShippingQuoteTest extends TestCase
 
     private const RATES = 'api.biteship.com/v1/rates/couriers';
 
+    /** ORD-30: Dalam Kota needs the customer's pin unless an instant price already carries it (a synthetic Palu point). */
+    private const PIN = ['pin_latitude' => '-0.8800000', 'pin_longitude' => '119.8700000'];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -52,22 +55,26 @@ class CheckoutShippingQuoteTest extends TestCase
         Http::fake([self::RATES => Http::response($this->pricing([['gojek', 'instant', 20500, '1 - 2', 'hours'], ['grab', 'instant', 18000, '1 - 3', 'hours']]))]);
         $this->review([$this->variant('Oud Sintetis', 425000)->id => 1, $this->variant('Musk Sintetis', 189000)->id => 2]);
 
-        $this->get(route('cart.checkout.show'))->assertOk()->assertSee('data-shipping-quotes', false)->assertSee('Antar ke lokasimu sekarang?')
+        $page = $this->get(route('cart.checkout.show'))->assertOk()->assertSee('data-shipping-quotes', false)->assertSee('Antar ke lokasimu sekarang?')
             ->assertSee('Kurir instan')->assertSee('Pilih titik sendiri di peta')
             // ORD-15: courier logos beside the delivery names, and the logo map for the script's option cards.
             ->assertSee('data-partner-logo="gosend"', false)->assertSee('data-partner-logo="grab"', false)->assertSee('data-partner-logo="jnt"', false)
             ->assertSee('images\/partners\/gojek.svg', false)
-            // ORD-26 (Owner 2026-11-16): the address first (kecamatan or city, the pin around Palu, the full address),
-            // then every way to receive with its price; no "dikirim atau ambil" question before it.
-            ->assertSeeInOrder(['Alamat pengiriman', 'Kecamatan atau kota tujuan', 'Titik antar', 'Alamat lengkap', 'Pilih pengiriman', 'Instan', 'Reguler', 'Ambil sendiri', 'Ambil di toko', 'Jl. Sis Aljufri', 'Paperbag'])
-            ->assertDontSee('Dikirim ke alamat')->assertDontSee('name="receive"', false)
-            ->assertSee('name="shipping_option" value="pickup"', false)
-            // The pin is asked only once the destination is around Palu.
-            ->assertSee('data-instant-pin class="space-y-2"  hidden', false)
+            // ORD-26/ORD-30 (Owner 2026-12-07): the page starts at "Alamat pengiriman" (name, phone, kelurahan, the
+            // written address, the optional pin), then every way to receive with its price; no contact section first.
+            ->assertSeeInOrder(['Alamat pengiriman', 'Nama penerima', 'Nomor HP', '+62', 'Daerah pengiriman', 'Ketik untuk cari daerah pengiriman',
+                'Detail alamat', 'Nama jalan, no. rumah, patokan', 'Pin alamat', 'Tandai titik alamat untuk menggunakan kurir instan', 'Tandai lokasi',
+                'Pilih pengiriman', 'Instan', 'Reguler', 'Ambil sendiri', 'Ambil di toko', 'Jl. Sis Aljufri', 'Paperbag', 'Total tagihan'])
+            ->assertDontSee('Data penerima')->assertDontSee('Dikirim ke alamat')->assertDontSee('name="receive"', false)->assertDontSee('tiba di hari yang sama')
+            ->assertSee('name="shipping_option" value="pickup"', false)->assertSee('name="delivery_area_kode"', false)
+            // The pin card shows before a destination is chosen, its button unavailable until then.
+            ->assertDontSee('data-instant-pin class="space-y-3 border border-gray-200 p-4"  hidden', false)
+            ->assertSee('Pilih daerah pengiriman di atas dulu.')
             ->assertSee('data-delivery-value', false)->assertDontSee('name="delivery" value="local_delivery"', false)
             // ORD-17: the area field opens our own search screen; the pin check has its own endpoint.
             ->assertSee('data-area-open', false)->assertSee('data-area-dialog', false)->assertSee('data-pin-preview', false)
             ->assertSee(json_encode(route('cart.checkout.pin')), false);
+        $this->assertMatchesRegularExpression('/data-open-location[^>]*\sdisabled\s+aria-describedby="pin-locked"/', $page->getContent());
         $response = $this->postJson(route('cart.checkout.shipping'), ['mode' => 'instant', 'latitude' => -0.916, 'longitude' => 119.886])->assertOk();
         $options = collect($response->json('options'))->keyBy('provider');
 
@@ -122,7 +129,7 @@ class CheckoutShippingQuoteTest extends TestCase
         $this->review([$this->variant('Oud Sintetis', 425000)->id => 3]);
 
         $this->getJson(route('cart.checkout.areas', ['q' => 'Makassar']))->assertOk()
-            ->assertExactJson(['areas' => [['id' => 'IDNP28IDNC248IDND2564IDZ90141', 'label' => 'Makassar, Makassar, Sulawesi Selatan. 90141']]]);
+            ->assertExactJson(['areas' => [['id' => 'IDNP28IDNC248IDND2564IDZ90141', 'label' => 'Makassar, Makassar, Sulawesi Selatan. 90141', 'pin_required' => false]]]);
         $this->getJson(route('cart.checkout.areas', ['q' => 'Ma']))->assertUnprocessable();
         // ORD-17: the same search (any spacing or case) answers from the cache, without another paid Biteship call.
         $this->getJson(route('cart.checkout.areas', ['q' => '  makassar ']))->assertOk()->assertJsonPath('areas.0.label', 'Makassar, Makassar, Sulawesi Selatan. 90141');
@@ -139,7 +146,10 @@ class CheckoutShippingQuoteTest extends TestCase
         Http::assertSent(fn (HttpRequest $request) => $request->url() === 'https://'.self::RATES && $request['origin_postal_code'] === 94221
             && $request['destination_area_id'] === 'IDNP28IDNC248IDND2564IDZ90141' && $request['couriers'] === 'jnt');
 
-        $this->post(route('cart.checkout'), $this->form('intercity', ['shipping_option' => $option['id']]))->assertRedirect();
+        // ORD-30 review: a J&T price belongs to one area; sent without it (or with another) it is refused as stale.
+        $this->post(route('cart.checkout'), $this->form('intercity', ['shipping_option' => $option['id']]))->assertSessionHas('error');
+        $this->assertSame(0, OnlineOrder::count());
+        $this->post(route('cart.checkout'), $this->form('intercity', ['shipping_option' => $option['id'], 'delivery_area_id' => 'IDNP28IDNC248IDND2564IDZ90141']))->assertRedirect();
         $order = OnlineOrder::sole();
         $this->assertSame(['48000.00', 'added_to_transfer', 'jnt', 'Makassar, Makassar, Sulawesi Selatan. 90141'], [$order->shipping_fee, $order->shipping_payer, $order->shipping_quote['provider'], $order->shipping_quote['destination']['area_label']]);
         $this->assertSame(['Makassar', '90141'], [$order->district, $order->postcode], 'the J&T destination fills kecamatan and postcode');
@@ -214,7 +224,7 @@ class CheckoutShippingQuoteTest extends TestCase
     public function test_ongkir_confirmed_by_staff_waits_too(): void
     {
         $this->review([$this->variant('Oud Sintetis', 425000)->id => 1]);
-        $this->post(route('cart.checkout'), $this->form('local_delivery', ['shipping_option' => 'manual', 'shipping_payment' => 'added_to_transfer']));
+        $this->post(route('cart.checkout'), $this->form('local_delivery', ['shipping_option' => 'manual', 'shipping_payment' => 'added_to_transfer'] + self::PIN));
         $this->get(route('orders.customer.show', OnlineOrder::sole()->customer_token_encrypted))
             ->assertSee('Menunggu admin menghitung ongkir')->assertDontSee('Kirim bukti bayar ke WhatsApp')
             // ORD-25: here the ongkir is still open, so the store confirms it with the stock.
@@ -373,25 +383,25 @@ class CheckoutShippingQuoteTest extends TestCase
         $id = $this->postJson(route('cart.checkout.shipping'), ['mode' => 'instant', 'latitude' => -0.88, 'longitude' => 119.87])->json('options.0.id');
 
         $refused = 'Pilihan ongkir sudah tidak berlaku';
-        $this->post(route('cart.checkout'), $this->form('local_delivery', ['shipping_option' => Str::random(20)]))->assertSessionHas('error', fn ($error) => str_contains($error, $refused));
+        $this->post(route('cart.checkout'), $this->form('local_delivery', ['shipping_option' => Str::random(20)] + self::PIN))->assertSessionHas('error', fn ($error) => str_contains($error, $refused));
         $this->post(route('cart.checkout'), $this->form('intercity', ['shipping_option' => $id]))->assertSessionHas('error', fn ($error) => str_contains($error, $refused));
         $this->post(route('cart.checkout'), $this->form('local_delivery', ['shipping_option' => '17000']))->assertSessionHasErrors('shipping_option');
         $this->post(route('cart.checkout'), $this->form('local_delivery'))->assertSessionHasErrors('shipping_option');
         $this->travel(31)->minutes();
-        $this->post(route('cart.checkout'), $this->form('local_delivery', ['shipping_option' => $id]))->assertSessionHas('error', fn ($error) => str_contains($error, $refused));
+        $this->post(route('cart.checkout'), $this->form('local_delivery', ['shipping_option' => $id] + self::PIN))->assertSessionHas('error', fn ($error) => str_contains($error, $refused));
         $this->travelBack();
 
         // Another visitor (another checkout) cannot use this checkout's option.
         $id = $this->postJson(route('cart.checkout.shipping'), ['mode' => 'instant', 'latitude' => -0.88, 'longitude' => 119.87])->json('options.0.id');
         $mine = session('checkout_key');
         session(['checkout_key' => (string) Str::uuid()]);
-        $this->post(route('cart.checkout'), $this->form('local_delivery', ['shipping_option' => $id]))->assertSessionHas('error', fn ($error) => str_contains($error, $refused));
+        $this->post(route('cart.checkout'), $this->form('local_delivery', ['shipping_option' => $id] + self::PIN))->assertSessionHas('error', fn ($error) => str_contains($error, $refused));
         session(['checkout_key' => $mine]);
 
         // Same session, different cart: the price was for the old basket.
         $id = $this->postJson(route('cart.checkout.shipping'), ['mode' => 'instant', 'latitude' => -0.88, 'longitude' => 119.87])->json('options.0.id');
         $this->review([$first->id => 1, $this->variant('Musk Sintetis', 189000)->id => 1]);
-        $this->post(route('cart.checkout'), $this->form('local_delivery', ['shipping_option' => $id]))->assertSessionHas('error', fn ($error) => str_contains($error, $refused));
+        $this->post(route('cart.checkout'), $this->form('local_delivery', ['shipping_option' => $id] + self::PIN))->assertSessionHas('error', fn ($error) => str_contains($error, $refused));
         $this->assertSame(0, OnlineOrder::count());
     }
 
@@ -411,7 +421,7 @@ class CheckoutShippingQuoteTest extends TestCase
         Http::assertSentCount(2);
 
         $this->post(route('cart.checkout'), $this->form('local_delivery', ['shipping_option' => 'manual']))->assertSessionHasErrors('shipping_payment');
-        $this->post(route('cart.checkout'), $this->form('local_delivery', ['shipping_option' => 'manual', 'shipping_payment' => 'cash_to_driver']))->assertRedirect();
+        $this->post(route('cart.checkout'), $this->form('local_delivery', ['shipping_option' => 'manual', 'shipping_payment' => 'cash_to_driver'] + self::PIN))->assertRedirect();
         $order = OnlineOrder::sole();
         $this->assertSame([null, 'cash_to_driver', null], [$order->shipping_fee, $order->shipping_payer, $order->shipping_quote]);
     }

@@ -94,7 +94,7 @@ class AdminOrderV2PagesTest extends TestCase
                 'data-step-panel="1"', 'Langkah 1 dari 2', 'Produk dan pelanggan', '1. Produk', 'id="product-search"', '2. Pelanggan', 'id="customer-search"', 'Lewati saja',
                 'data-step-next-status', 'data-step-next', 'Selanjutnya</button>',
                 'data-step-panel="2"', 'Langkah 2 dari 2', 'Data penerima', 'data-step-summary hidden', 'name="fill_customer" value="1"', 'name="fill_customer" value="0"',
-                'data-link-hint', 'name="customer_name"', 'name="customer_phone"', 'name="fulfillment"', 'name="packaging"', 'name="address"', 'name="postcode"', 'name="customer_note"',
+                'data-link-hint', 'name="customer_name"', 'name="customer_phone"', 'name="fulfillment"', 'name="address"', 'name="postcode"', 'name="packaging"', 'name="customer_note"',
                 'Opsi lanjutan', 'name="source"', 'Buat pesanan</button>', 'data-step-back', 'Kembali</button>',
             ], false);
         $html = $page->getContent();
@@ -118,7 +118,7 @@ class AdminOrderV2PagesTest extends TestCase
         // A mistake in the recipient data: step 2 opens, the message is on the page, and both steps keep what was typed.
         $page = $reopen($this->orderPayload(['fill_customer' => '1'] + $this->recipient('intercity', ['address' => ''])));
         $page->assertSee('data-step-initial="2"', false)->assertSee('Periksa kembali:')->assertSeeInOrder($kept, false);
-        $this->assertSame(1, preg_match('/name="address"[^>]*><\/textarea>\s*<p class="mt-1 text-sm text-red-700">/', $page->getContent()), 'the address error sits under its field');
+        $this->assertSame(1, preg_match('/name="address"[^>]*><\/textarea>\s*<\/div>\s*<p class="mt-1 text-sm text-red-700">/', $page->getContent()), 'the address error sits under its field');
         $this->assertDoesNotMatchRegularExpression('/data-fill-fields\s+hidden/', $page->getContent(), '"Isi sekarang" stays open');
 
         // A mistake in the products: step 1 opens, also when the recipient data is wrong too.

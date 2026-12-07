@@ -173,7 +173,8 @@ class ChangeOnlineOrder
         $order->fulfillment = $fulfillment;
         $order->address = $fulfillment === 'pickup' ? null : ($shipping['address'] ?? null);
         $order->postcode = $fulfillment === 'intercity' ? ($shipping['postcode'] ?? null) : null;
-        if (array_key_exists('location_url', $shipping) && $fulfillment === 'local_delivery') {
+        // ORD-30: luar kota keeps a pin too (optional there), so staff can see where the parcel goes.
+        if (array_key_exists('location_url', $shipping) && in_array($fulfillment, ['local_delivery', 'intercity'], true)) {
             $order->location_url = $shipping['location_url'];
         }
 

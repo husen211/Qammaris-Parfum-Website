@@ -1,6 +1,8 @@
 @extends('layouts.app')
 @section('title', 'Checkout - Qammaris Perfumes')
 @section('robots', 'noindex,nofollow')
+{{-- ORD-30: a task page: the brand and "Pesanan Saya" on top, no site menu or footer. --}}
+@section('minimal_chrome', '1')
 @push('meta')
     <meta name="referrer" content="no-referrer">
 @endpush
@@ -31,41 +33,39 @@
 @endphp
 
 @section('content')
-<section class="min-h-screen bg-white px-4 pb-16 pt-28 md:pt-32" aria-labelledby="checkout-title">
+<section class="bg-white px-4 pb-40 pt-6 md:pt-10 lg:pb-16" aria-labelledby="checkout-title">
     <div class="mx-auto max-w-5xl">
         <a href="{{ route('cart.index') }}" class="inline-flex min-h-11 items-center gap-2 text-sm text-gray-600 hover:text-brand-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">← Kembali ke keranjang</a>
         <h1 id="checkout-title" class="mt-4 font-mayluxa text-3xl text-brand-black md:text-4xl">Checkout</h1>
-        <p class="mt-3 max-w-xl text-sm leading-6 text-gray-600">
-            {{ $savesOrder
-                ? 'Lengkapi data penerima.'
-                : 'Lengkapi data penerima. Rincian produk dan alamat akan disiapkan untuk dikirim ke WhatsApp Qammaris.' }}
-        </p>
+        @unless ($savesOrder)
+            <p class="mt-3 max-w-xl text-sm leading-6 text-gray-600">Lengkapi data penerima. Rincian produk dan alamat akan disiapkan untuk dikirim ke WhatsApp Qammaris.</p>
+        @endunless
         @if (session('error') || $errors->any())
             <div role="alert" class="mt-6 border border-red-200 bg-red-50 p-4 text-sm text-red-800">
                 {{ session('error') ?? 'Periksa data penerima yang ditandai di bawah.' }}
             </div>
         @endif
-        <form action="{{ route('cart.checkout') }}" method="POST" data-order-checkout @if ($autoShipping) data-auto-shipping @endif class="mt-8 grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-12">
+        <form action="{{ route('cart.checkout') }}" method="POST" data-order-checkout @if ($autoShipping) data-auto-shipping @endif class="mt-6 grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-12">
             @csrf
             <input type="hidden" name="checkout_quote" value="{{ $checkoutQuote }}">
             @if ($savesOrder)
                 <input type="hidden" name="checkout_key" value="{{ $checkoutKey }}">
             @endif
-            <section aria-labelledby="recipient-title" class="min-w-0">
-                <h2 id="recipient-title" class="font-mayluxa text-2xl text-brand-black">Data penerima</h2>
-                <p class="mt-2 text-xs text-gray-500">{{ $savesOrder ? 'Nama dan nomor HP wajib diisi. Alamat hanya untuk pengiriman.' : 'Nama, nomor HP, dan alamat wajib diisi.' }}</p>
-                <div class="mt-6 space-y-5">
-                    @foreach (['customer_name' => ['Nama penerima', 'name', 'text', 100], 'customer_phone' => ['Nomor HP / WhatsApp', 'tel', 'tel', 25]] as $field => [$label, $autocomplete, $type, $maxlength])
-                        <div>
-                            <label for="{{ $field }}" class="block text-sm font-medium text-brand-black">{{ $label }} <span aria-hidden="true">*</span></label>
-                            <input id="{{ $field }}" name="{{ $field }}" type="{{ $type }}" value="{{ old($field) }}" required maxlength="{{ $maxlength }}" autocomplete="{{ $autocomplete }}" @if ($type === 'tel') inputmode="tel" aria-describedby="phone-help{{ $errors->has($field) ? ' '.$field.'-error' : '' }}" @elseif ($errors->has($field)) aria-describedby="{{ $field }}-error" @endif aria-invalid="{{ $errors->has($field) ? 'true' : 'false' }}" class="{{ $fieldClass }}">
-                            @if ($type === 'tel') <p id="phone-help" class="mt-2 text-xs text-gray-500">Contoh format: 08… atau +62…</p> @endif
-                            @error($field) <p id="{{ $field }}-error" class="mt-2 text-sm text-red-700">{{ $message }}</p> @enderror
-                        </div>
-                    @endforeach
+            {{-- ORD-30 (Owner 2026-12-07): with checkout pricing the page starts at "Alamat pengiriman" (name and phone
+                 included); there is no separate contact section. --}}
+            <section @unless ($savesOrder && $autoShipping) aria-labelledby="recipient-title" @endunless class="min-w-0">
+                @unless ($savesOrder && $autoShipping)
+                    <h2 id="recipient-title" class="font-mayluxa text-2xl text-brand-black">Data penerima</h2>
+                    <p class="mt-2 text-xs text-gray-500">{{ $savesOrder ? 'Nama dan nomor HP wajib diisi. Alamat hanya untuk pengiriman.' : 'Nama, nomor HP, dan alamat wajib diisi.' }}</p>
+                @endunless
+                <div class="@unless ($savesOrder && $autoShipping) mt-6 @endunless space-y-5">
+                    @if ($savesOrder && $autoShipping)
+                        @include('cart._shipping', ['contactFields' => true])
+                    @else
+                        @include('cart._recipient_fields')
+                    @endif
 
                     @if ($savesOrder && $autoShipping)
-                        @include('cart._shipping')
                     @elseif ($savesOrder)
                         <fieldset @if ($errors->has('delivery')) aria-describedby="delivery-error" @endif>
                             <legend class="text-sm font-medium text-brand-black">Cara pengiriman <span aria-hidden="true">*</span></legend>
@@ -166,7 +166,7 @@
                     </div>
                 </div>
             </section>
-            <aside class="min-w-0 border border-gray-200 bg-[#FAF8F3] p-5 lg:sticky lg:top-28 lg:p-6" aria-labelledby="order-summary-title">
+            <aside class="min-w-0 border border-gray-200 bg-[#FAF8F3] p-5 lg:sticky lg:top-6 lg:p-6" aria-labelledby="order-summary-title">
                 <h2 id="order-summary-title" class="font-mayluxa text-2xl text-brand-black">Pesanan Anda</h2>
                 <div class="mt-5 divide-y divide-gray-200">
                     @foreach ($items as $item)
@@ -198,7 +198,28 @@
                 @else
                     <p class="mt-3 text-xs leading-5 text-gray-600">Ongkir dan pembayaran dilanjutkan di WhatsApp.</p>
                 @endif
-                <button type="submit" @disabled(! $canSubmit) class="mt-6 flex min-h-14 w-full items-center justify-center bg-brand-black px-4 text-xs font-semibold uppercase tracking-widest text-white [touch-action:manipulation] hover:bg-gray-800 active:bg-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-600 gap-3" @if ($autoShipping) data-label-check="{{ $needsStockCheck ? 'Pesan & minta cek stok' : 'Pesan & minta cek ongkir' }}" data-label-pay="{{ $submitLabel }}" @endif>@if ($whatsappAvailable && ! $autoShipping)<x-icon name="whatsapp" class="text-[1.2rem]" />@endif<span data-submit-label>{{ $submitLabel }}</span></button>
+                {{-- ORD-30: on phones the submit button sits in a bar fixed to the bottom of the screen, beside "Total
+                     tagihan" (tap: the breakdown opens above it); from lg on it is the summary's own button again. --}}
+                <div data-checkout-bar class="fixed inset-x-0 bottom-0 z-40 border-t border-gray-200 bg-white px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 shadow-[0_-6px_16px_rgba(0,0,0,0.06)] lg:static lg:z-auto lg:mt-6 lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none">
+                    @if ($savesOrder)
+                        <dl id="checkout-breakdown" data-bar-breakdown hidden class="mx-auto mb-3 max-w-5xl space-y-1.5 border-b border-gray-100 pb-3 text-sm text-gray-700 lg:hidden">
+                            <div class="flex justify-between gap-3"><dt>Subtotal produk</dt><dd class="tabular-nums">{{ format_rupiah($subtotal) }}</dd></div>
+                            <div class="flex justify-between gap-3"><dt>Paperbag</dt><dd class="tabular-nums" data-bar-paperbag>{{ old('packaging') === 'paperbag' ? format_rupiah($paperbagFee) : 'Pilih di atas' }}</dd></div>
+                            <div class="flex justify-between gap-3"><dt>Ongkir</dt><dd class="text-right tabular-nums" data-bar-ongkir></dd></div>
+                        </dl>
+                    @endif
+                    <div class="mx-auto flex max-w-5xl items-center gap-3 lg:block">
+                        @if ($savesOrder)
+                            <button type="button" data-bar-toggle aria-expanded="false" aria-controls="checkout-breakdown" class="flex min-h-12 min-w-0 flex-1 flex-col items-start justify-center text-left [touch-action:manipulation] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black lg:hidden">
+                                <span class="text-xs text-gray-600">Total tagihan</span>
+                                <span class="flex items-center gap-1 text-lg font-semibold leading-6 text-brand-black"><span class="tabular-nums" data-bar-total>{{ format_rupiah(\App\Support\Rupiah::decimal(\App\Support\Rupiah::minorUnits($subtotal) + (old('packaging') === 'paperbag' ? $paperbagFee * 100 : 0))) }}</span><svg aria-hidden="true" data-bar-chevron class="h-4 w-4 shrink-0 rotate-180 text-gray-600 transition-transform motion-reduce:transition-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>
+                                <span class="sr-only">Lihat rincian</span>
+                            </button>
+                        @endif
+                        <button type="submit" @disabled(! $canSubmit) class="flex min-h-12 items-center justify-center bg-brand-black px-4 text-xs font-semibold uppercase tracking-widest text-white [touch-action:manipulation] hover:bg-gray-800 active:bg-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-600 gap-3 lg:min-h-14 lg:w-full {{ $savesOrder ? 'max-w-[58%] shrink-0 text-center leading-4 lg:max-w-none' : 'w-full' }}" @if ($autoShipping) data-label-check="{{ $needsStockCheck ? 'Pesan & minta cek stok' : 'Pesan & minta cek ongkir' }}" data-label-pay="{{ $submitLabel }}" @endif>@if ($whatsappAvailable && ! $autoShipping)<x-icon name="whatsapp" class="text-[1.2rem]" />@endif<span data-submit-label>{{ $submitLabel }}</span></button>
+                    </div>
+                    <p data-order-feedback role="status" aria-live="polite" class="mx-auto mt-1 max-w-5xl text-xs text-gray-600 empty:hidden lg:mt-2 lg:min-h-5"></p>
+                </div>
                 @if ($autoShipping)
                     <p class="mt-3 text-xs leading-5 text-gray-600" data-next-hint>{{ $needsStockCheck
                         ? 'Stok dicek admin dulu, lalu pesanan bisa dibayar.'
@@ -208,7 +229,6 @@
                 @else
                     <p class="mt-3 text-xs leading-5 text-gray-600">Data penerima diteruskan ke WhatsApp. Setelah terbuka, tekan Kirim untuk mengirim pesanan.</p>
                 @endif
-                <p data-order-feedback role="status" aria-live="polite" class="mt-2 min-h-5 text-xs text-gray-600"></p>
             </aside>
         </form>
     </div>
@@ -284,7 +304,25 @@ const syncTotal = (ongkir = undefined) => {
     paperbagSummary.querySelector('[data-paperbag-amount]').textContent = choice ? rupiah(fee) : 'Pilih di atas';
     const known = ongkir !== null && ongkir !== undefined;
     document.querySelector('[data-running-total]').textContent = rupiah(Number(paperbagSummary.dataset.subtotal) + fee + (known ? ongkir : 0));
+    syncBar();
 };
+// ORD-30: the phone's bottom bar repeats the summary's total and, when opened, its paperbag and ongkir lines.
+const bar = document.querySelector('[data-checkout-bar]');
+const syncBar = () => {
+    if (!bar?.querySelector('[data-bar-total]')) return;
+    bar.querySelector('[data-bar-total]').textContent = document.querySelector('[data-running-total]').textContent;
+    bar.querySelector('[data-bar-paperbag]').textContent = document.querySelector('[data-paperbag-amount]').textContent;
+    const struck = document.querySelector('[data-ongkir-price]');
+    const note = document.querySelector('[data-ongkir-discount]');
+    bar.querySelector('[data-bar-ongkir]').textContent = [struck && !struck.hidden ? `${struck.textContent} →` : '', document.querySelector('[data-ongkir-summary]').textContent, note && !note.hidden ? `(${note.textContent})` : ''].filter(Boolean).join(' ');
+};
+bar?.querySelector('[data-bar-toggle]')?.addEventListener('click', (event) => {
+    const toggle = event.currentTarget;
+    const open = toggle.getAttribute('aria-expanded') !== 'true';
+    toggle.setAttribute('aria-expanded', String(open));
+    bar.querySelector('[data-bar-breakdown]').hidden = !open;
+    bar.querySelector('[data-bar-chevron]').classList.toggle('rotate-180', !open);
+});
 orderForm?.querySelectorAll('[data-shipping-payment]').forEach((input) => input.addEventListener('change', syncOngkir));
 orderForm?.querySelectorAll('[data-delivery]').forEach((input) => input.addEventListener('change', syncDelivery));
 orderForm?.querySelectorAll('[data-packaging]').forEach((input) => input.addEventListener('change', syncOngkir));

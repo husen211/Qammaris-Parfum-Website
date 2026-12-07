@@ -54,27 +54,137 @@ export function locationStep(permission) {
     return { granted: 'locate', prompt: 'ask', denied: 'map-blocked' }[permission] ?? 'map';
 }
 
-/** What the map tells the customer after each location outcome; the map stays usable in every case. */
-export function locationText(outcome) {
+/**
+ * What the map tells the customer after each location outcome; the map stays usable in every case. ORD-30: customers
+ * no longer paste links; with the Google map they can search an address above (`search`).
+ */
+export function locationText(outcome, { search = false } = {}) {
+    const instead = search ? 'Cari alamat di atas, atau geser peta ke titik antar.' : 'Geser peta ke titik antar.';
+
     return {
         found: 'Lokasimu ditemukan. Geser peta bila pin belum tepat di titik antar.',
-        denied: 'Izin lokasi untuk situs ini sedang ditolak browser. Geser peta ke titik antar, atau tempel link Google Maps di atas. Untuk mengizinkan lagi: ketuk ikon di samping alamat situs, lalu izinkan Lokasi.',
-        unavailable: 'Lokasi HP belum terbaca. Pastikan lokasi/GPS HP menyala, atau geser peta ke titik antar.',
-        unsupported: 'Browser ini tidak bisa membaca lokasi. Geser peta ke titik antar, atau tempel link Google Maps di atas.',
-    }[outcome] ?? 'Tempel link Google Maps, atau geser peta sampai pin tepat di titik antar.';
+        denied: `Izin lokasi untuk situs ini sedang ditolak browser. ${instead} Untuk mengizinkan lagi: ketuk ikon di samping alamat situs, lalu izinkan Lokasi.`,
+        unavailable: `Lokasi HP belum terbaca. Pastikan lokasi/GPS HP menyala. ${instead}`,
+        unsupported: `Browser ini tidak bisa membaca lokasi. ${instead}`,
+    }[outcome] ?? (search ? 'Cari alamat, atau geser peta sampai pin tepat di titik antar.' : 'Geser peta sampai pin tepat di titik antar.');
 }
 
-/** ORD-16: destinations GoSend/GrabExpress reach from the store (Palu and the neighbouring regencies). */
+/** ORD-30: "±3,2 km dari toko" under the dialog's map, for the map's centre. */
+export function distanceText(origin, center) {
+    return Array.isArray(origin) && Array.isArray(center)
+        ? `±${distanceKm(origin, center).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km dari toko` : '';
+}
+
+/**
+ * ORD-16: destinations GoSend/GrabExpress reach from the store (Palu and the neighbouring regencies). ORD-30: the
+ * label names the province too (kelurahan rows and Biteship rows alike), so a namesake elsewhere does not count.
+ */
 export function instantArea(label) {
-    return /\b(palu|sigi|donggala)\b/i.test(label ?? '');
+    return /\b(palu|sigi|donggala)\b/i.test(label ?? '') && /sulawesi tengah/i.test(label ?? '');
 }
 
-/** ORD-16: the order's delivery type follows the chosen option; "manual" follows the destination. */
-export function deliveryFor(receive, kind, areaLabel) {
+/** Whether a point lies in the instant couriers' service area (config `orders.shipping_quotes.service_area`), edges included. */
+export function inServiceArea(point, area) {
+    return Boolean(point && area)
+        && point[0] >= area.south && point[0] <= area.north && point[1] >= area.west && point[1] <= area.east;
+}
+
+/**
+ * ORD-30 (Owner 2026-12-07): whether a chosen destination shows the Pin alamat card: when the server says it needs
+ * a pin (`pinRequired`, config `pin_required_areas`), or when instant couriers are offered there. The two are
+ * separate checks, so taking an area off the required list never hides GoSend and GrabExpress.
+ */
+export function pinCardFor(area) {
+    if (!area) return false;
+
+    return Boolean(area.pinRequired) || instantOffered(area);
+}
+
+/** ORD-30 review: GoSend and GrabExpress are asked for a destination around Palu, Sigi and Donggala. */
+export function instantOffered(area) {
+    return Boolean(area) && instantArea(area.label);
+}
+
+/**
+ * ORD-30: a delivery the server marked as needing a pin cannot be sent without one (kelurahan rows and Biteship
+ * rows alike); Ambil di toko never needs one.
+ */
+export function pinMissing(receive, area, pin) {
+    return receive === 'delivery' && Boolean(area?.pinRequired) && !pin;
+}
+
+/**
+ * ORD-30: the kecamatan of a chosen destination. A kelurahan row ("Lere, Palu Barat, Palu, …", with `kode`) names it
+ * second; a Biteship row ("Palu Barat, Palu, Sulawesi Tengah. 94221") first.
+ */
+export function areaKecamatan(area) {
+    if (!area) return '';
+    if (area.kecamatan) return String(area.kecamatan);
+    const parts = String(area.label ?? '').split(',').map((part) => part.trim());
+
+    return (area.kode ? parts[1] : parts[0]) ?? '';
+}
+
+/** ORD-30: the destination search answered kelurahan rows (with `kode`) or Biteship rows (with `id`); 20 or 10 at most. */
+export function areaListFull(found) {
+    return found.length >= (found[0]?.kode ? 20 : 10);
+}
+
+/** ORD-30: place search waits for three typed characters. */
+export const PLACE_MIN_CHARS = 3;
+
+/** ORD-30: what the map's place search does with the typed text: nothing yet (`idle`) or ask Google (`search`). */
+export function placeSearchState(text) {
+    return String(text ?? '').trim().length >= PLACE_MIN_CHARS ? 'search' : 'idle';
+}
+
+/** ORD-30: the words of the map's place search. */
+export const placeTexts = {
+    locate: 'Gunakan lokasi saya sekarang',
+    loading: 'Mencari alamat…',
+    // Owner 2026-12-07: error and empty states are one short sentence.
+    none: 'Alamat belum ketemu, coba nama jalan terdekat.',
+    failed: 'Pencarian alamat gagal, geser peta ke titik antar.',
+    moving: 'Mencari titiknya…',
+    moved: 'Peta pindah ke alamat itu, geser bila belum tepat.',
+    lost: 'Titik alamat itu gagal dibuka, coba pilihan lain.',
+};
+
+/**
+ * ORD-30: Google Places (New) autocomplete suggestions as rows: a bold main text and a secondary line. Rows without
+ * a place prediction or text are left out; at most `limit`.
+ */
+export function suggestionRows(suggestions, limit = 5) {
+    return (suggestions ?? []).map((suggestion) => {
+        const prediction = suggestion?.placePrediction;
+        const main = String(prediction?.mainText?.text ?? prediction?.text?.text ?? '').trim();
+        const secondary = String(prediction?.secondaryText?.text ?? '').trim();
+
+        return main ? { main, secondary: secondary === main ? '' : secondary, prediction } : null;
+    }).filter(Boolean).slice(0, limit);
+}
+
+/**
+ * ORD-30: the admin's "Titik antar" field holds either something to read as a point (`paste`: coordinates, a link,
+ * a Sharelok) or words to look up as a place (`search`, three characters or more); `empty` or `short` otherwise.
+ */
+export function pinTextIntent(text) {
+    const value = String(text ?? '').trim();
+    if (value === '') return 'empty';
+    if (pointFromText(value) || isShortMapsLink(value) || /^(https?:\/\/|www\.)/i.test(value) || /^-?\d{1,3}\.\d+\s*,/.test(value)) return 'paste';
+
+    return value.length >= PLACE_MIN_CHARS ? 'search' : 'short';
+}
+
+/**
+ * ORD-16: the order's delivery type follows the chosen option; "manual" follows the destination. ORD-30 review: a
+ * pin outside the instant service box (`pinOutside`) makes "manual" Kirim ke luar kota (only J&T reaches it there).
+ */
+export function deliveryFor(receive, kind, areaLabel, pinOutside = false) {
     if (receive === 'pickup') return 'pickup';
     if (receive !== 'delivery') return '';
 
-    return { instant: 'local_delivery', jnt: 'intercity', manual: instantArea(areaLabel) ? 'local_delivery' : 'intercity' }[kind] ?? '';
+    return { instant: 'local_delivery', jnt: 'intercity', manual: instantArea(areaLabel) && !pinOutside ? 'local_delivery' : 'intercity' }[kind] ?? '';
 }
 
 /** ORD-16: the Palu kecamatan whose name starts the area label, to open the map there. */
@@ -221,10 +331,15 @@ export function storePinGuard({ button, hint, message }, guard) {
     };
 }
 
+/** Within this distance of the store (km) a pin is described by its nearest Palu kecamatan (DeliveryPin::NEAR_STORE_KM). */
+export const NEAR_STORE_KM = 30;
+
 /** Card #209: what was read from a paste or a map pick, for staff to compare with the written address. */
 export function pinReadText(point, origin, kecamatan) {
-    const km = distanceKm(origin, point).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-    const area = nearestKecamatan(point, kecamatan);
+    const distance = distanceKm(origin, point);
+    const km = distance.toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    // ORD-30: a luar kota pin may be far away; the Palu kecamatan are named only near the store.
+    const area = distance <= NEAR_STORE_KM ? nearestKecamatan(point, kecamatan) : null;
 
     return `±${km} km dari toko` + (area ? ` · sekitar ${area}` : '');
 }
@@ -310,95 +425,6 @@ export function latestRead(readLink, { timeout = LINK_READ_TIMEOUT, onBusy = () 
     };
 }
 
-/**
- * Card #209 (Owner 2026-12-06): the pin map's field takes what was pasted (Google Maps link, Sharelok, coordinates)
- * instead of searching places, and the map jumps there so the result is seen before "Pakai titik ini".
- * `moveTo(point)` moves the map; `readLink(text, signal)` asks the server for a Sharelok's point (null: not readable).
- * `handle({ now })` answers true once the map has moved; typing waits for a pause, a paste or Enter does not.
- * `search()` is the "Cari" button: what Enter does, except that an empty field is told so and a read in flight is
- * left alone. A Sharelok already read keeps its point for as long as the text is the same, so reading the field
- * again (the map was moved, "Cari" brings it back) asks the server nothing.
- * `reading(true|false)` says a Sharelok is being read: the page covers the map and holds "Pakai titik ini" meanwhile.
- */
-export function pinPaste({ input, status }, config, { moveTo, readLink, pause = 600, reading = () => {}, timeout = LINK_READ_TIMEOUT }) {
-    let timer = null;
-    let known = null;
-    const reader = latestRead(readLink, { timeout, onBusy: reading });
-    const say = (state, text) => {
-        status.dataset.state = state;
-        if (status.textContent !== text) status.textContent = text;
-        if (state === 'error') input.setAttribute('aria-invalid', 'true');
-        else input.removeAttribute('aria-invalid');
-    };
-    const settle = (state) => {
-        switch (state.kind) {
-            case 'ok':
-                moveTo(state.point);
-                say('ok', pasteTexts.ok);
-
-                return true;
-            case 'store': say('error', config.storeMessage ?? config.storeHint ?? ''); break;
-            case 'outside': say('error', pasteTexts.outside); break;
-            case 'unreadable': say('error', /^https:\/\//.test(input.value.trim()) ? pasteTexts.unreadable : pasteTexts.notPoint); break;
-            default: say('', '');
-        }
-
-        return false;
-    };
-    const pointState = (point) => pinFieldState(`${Number(point[0]).toFixed(6)}, ${Number(point[1]).toFixed(6)}`, config);
-    const read = async (value) => {
-        if (known?.text === value) return settle(pointState(known.point));
-        say('loading', pasteTexts.loading);
-        // The cover is off before the map moves, and the map moves before the message.
-        const answer = await reader.read(value);
-        if (!answer || input.value.trim() !== value) return false;
-        if (answer.kind !== 'point') {
-            say('error', answer.kind === 'failed' ? pasteTexts.failed : pasteTexts.unreadable);
-
-            return false;
-        }
-        known = { text: value, point: answer.point };
-
-        return settle(pointState(answer.point));
-    };
-    const run = () => {
-        const value = input.value.trim();
-        const state = pinFieldState(value, config);
-
-        return state.kind === 'short-link' ? read(value) : Promise.resolve(settle(state));
-    };
-    const stop = () => {
-        clearTimeout(timer);
-        reader.cancel();
-    };
-
-    return {
-        handle: ({ now = false } = {}) => {
-            stop();
-            if (now || input.value.trim() === '') return run();
-
-            return new Promise((resolve) => { timer = setTimeout(() => resolve(run()), pause); });
-        },
-        search: () => {
-            if (reader.busy()) return Promise.resolve(false);
-            clearTimeout(timer);
-            if (input.value.trim() === '') {
-                say('error', pasteTexts.empty);
-
-                return Promise.resolve(false);
-            }
-
-            return run();
-        },
-        busy: () => reader.busy(),
-        clear: () => {
-            stop();
-            input.value = '';
-            say('', '');
-        },
-    };
-}
-
 /** Screen pixels between two points at a map zoom (Web Mercator, 256 px tiles: Leaflet and Google Maps alike). */
 export function pixelsApart(a, b, zoom) {
     const world = 256 * 2 ** zoom;
@@ -433,10 +459,14 @@ export const MAP_MOVE_PIXELS = 1.5;
  *   put the field and the map back on it without asking the server. Anything staff type is read as before and
  *   becomes the remembered point; an emptied field or text that is no usable point forgets it.
  *
+ * - ORD-30 (`places`: the page can search Google places): words that are no link or coordinates are a place to look
+ *   up, not an error: the line says to press "Cari" (`texts.searchHint`), "Cari"/Enter answer 'places' so the page
+ *   shows suggestions, and `choose(point)` takes the picked place like a paste.
+ *
  * `show(state, text, point)` paints the card (state: empty | needed | loading | error | ok). `map` (attached once
  * it exists) is { center(), zoom(), setView(point, zoom), onSettle(callback) }.
  */
-export function pinCard({ input }, config, texts, { show, readLink, needed = () => false, byCustomer = () => false, pause = 250, timeout = LINK_READ_TIMEOUT }) {
+export function pinCard({ input }, config, texts, { show, readLink, needed = () => false, byCustomer = () => false, places = false, pause = 250, timeout = LINK_READ_TIMEOUT }) {
     let map = null;
     let timer = null;
     let silent = false;
@@ -516,6 +546,12 @@ export function pinCard({ input }, config, texts, { show, readLink, needed = () 
         written = null;
         const value = input.value.trim();
         const found = pinFieldState(value, config);
+        if (found.kind === 'unreadable' && places && pinTextIntent(value) === 'search') {
+            held = null;
+            given = null;
+
+            return paint('empty', texts.searchHint ?? '');
+        }
         if (found.kind !== 'short-link') return settle(found, { fromLink: /^https:\/\//.test(value) });
         held = null;
         given = null;
@@ -577,7 +613,12 @@ export function pinCard({ input }, config, texts, { show, readLink, needed = () 
             }
             evaluate(0);
 
-            return 'read';
+            return places && pinTextIntent(input.value) === 'search' ? 'places' : 'read';
+        },
+        /** ORD-30: a place picked from the suggestions is taken like pasted coordinates. */
+        choose: (point) => {
+            input.value = MAPS_URL(point);
+            evaluate(0);
         },
         /** "Cara menerima" changed: the same empty card says whether the pin is required. */
         markNeeded: () => { if (['empty', 'needed'].includes(state)) none(); },

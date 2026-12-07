@@ -1,11 +1,11 @@
 // ORD-20: the delivery pin on the customer's order link (admin-made orders too). The same map as the checkout:
-// the pin stays in the middle and the customer moves the map, finds their location, or pastes a Google Maps link
-// (card #209). "Pakai titik ini" sends the point; the server checks it is in Palu and saves it on the order.
+// the pin stays in the middle and the customer moves the map, finds their location, or (ORD-30, Google map) searches
+// an address or place. "Pakai titik ini" sends the point; the server checks it is in Palu and saves it on the order.
 // ORD-23: a [data-pin-field] fills the order link's form instead; the point is saved with that form.
 // The admin's forms have the map in the card itself (order-pin-card.js), not this dialog.
-import { locationText, storePinGuard } from './checkout-shipping/logic.js';
+import { distanceText, locationText, storePinGuard } from './checkout-shipping/logic.js';
+import { mapSearch } from './checkout-shipping/map-search.js';
 import { createPinMap } from './checkout-shipping/pin-map.js';
-import { pasteField } from './checkout-shipping/pin-paste.js';
 
 const saved = document.querySelector('[data-order-pin]');
 const field = document.querySelector('[data-pin-field]');
@@ -41,11 +41,34 @@ function setup(root, choose) {
     // Card #209: the centre on the store cannot be used as the delivery pin.
     const guard = storePinGuard({ button: useButton, hint: dialog.querySelector('[data-map-store-hint]'), message }, config);
     let map = null;
-    const moveTo = (point) => {
-        pending = point;
-        map?.setView(point, 17);
+    let searching = false;
+    const distanceLine = dialog.querySelector('[data-map-distance]');
+    const showDistance = () => { if (map && distanceLine) distanceLine.textContent = distanceText(config.origin, map.center()); };
+    const findMe = () => {
+        if (!('geolocation' in navigator) || !window.isSecureContext) {
+            message.textContent = locationText('unsupported', { search: searching });
+
+            return;
+        }
+        message.textContent = 'Mencari lokasimu…';
+        navigator.geolocation.getCurrentPosition(
+            (position) => {
+                map?.setView([position.coords.latitude, position.coords.longitude], 17);
+                message.textContent = locationText('found');
+            },
+            (error) => { message.textContent = locationText(error.code === error.PERMISSION_DENIED ? 'denied' : 'unavailable', { search: searching }); },
+            { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
+        );
     };
-    const paste = pasteField(dialog, config, moveTo, guard);
+    const search = mapSearch(dialog, {
+        moveTo: (point) => {
+            pending = point;
+            map?.setView(point, 17);
+        },
+        locate: findMe,
+        say: (text) => { message.textContent = text; },
+        center: () => map?.center() ?? config.point ?? config.origin,
+    });
 
     const close = () => {
         if (dialog.open) dialog.close();
@@ -57,37 +80,26 @@ function setup(root, choose) {
     const open = async () => {
         if (!dialog.open) dialog.showModal();
         document.documentElement.style.overflow = 'hidden';
-        message.textContent = locationText('manual');
-        paste.clear();
+        message.textContent = locationText('manual', { search: searching });
+        search.clear();
         if (!map) {
             const start = pending ?? config.point;
             map = await createPinMap(dialog.querySelector('[data-map]'), { center: start ?? config.origin, zoom: start ? 17 : 14, googleKey: config.googleKey });
             dialog.querySelector('[data-map-loading]')?.remove();
             guard.watch(map);
-            // Something pasted while the map was still loading.
-            if (pending && pending !== start) map.setView(pending, 17);
+            map.onMove?.(showDistance);
+            if (map.provider === 'google') {
+                searching = await search.enable(config.googleKey);
+                message.textContent = locationText('manual', { search: searching });
+            }
         }
+        showDistance();
         requestAnimationFrame(() => map.refresh());
     };
     root.querySelectorAll('[data-open-map]').forEach((button) => button.addEventListener('click', open));
 
     // "Temukan lokasi saya": the phone asks for permission here; every outcome leaves the map usable.
-    dialog.querySelector('[data-locate-me]').addEventListener('click', () => {
-        if (!('geolocation' in navigator) || !window.isSecureContext) {
-            message.textContent = locationText('unsupported');
-
-            return;
-        }
-        message.textContent = 'Mencari lokasimu…';
-        navigator.geolocation.getCurrentPosition(
-            (position) => {
-                map?.setView([position.coords.latitude, position.coords.longitude], 17);
-                message.textContent = locationText('found');
-            },
-            (error) => { message.textContent = locationText(error.code === error.PERMISSION_DENIED ? 'denied' : 'unavailable'); },
-            { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
-        );
-    });
+    dialog.querySelector('[data-locate-me]').addEventListener('click', findMe);
 
     const area = config.serviceArea;
     useButton.addEventListener('click', () => {

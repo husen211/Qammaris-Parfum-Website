@@ -4,10 +4,18 @@ namespace App\Http\Requests\Cart;
 
 use App\Actions\Orders\ShippingQuotes;
 use App\Models\OnlineOrder;
+use App\Support\DeliveryPin;
+use App\Support\Wilayah;
 use Illuminate\Foundation\Http\FormRequest;
 
 class CheckoutRequest extends FormRequest
 {
+    /**
+     * A refused checkout always returns to the checkout. The "previous URL" can be one of the page's own JSON lookups
+     * (destination search, pin kecamatan), which would show the customer raw JSON instead of the error.
+     */
+    protected $redirectRoute = 'cart.checkout.show';
+
     public function authorize(): bool
     {
         return true;
@@ -41,8 +49,10 @@ class CheckoutRequest extends FormRequest
             // Pickup needs no address; delivery addresses are checked like before.
             'customer_address' => ['exclude_if:delivery,pickup', 'required', 'string', 'min:10', 'max:500'],
             'customer_postcode' => ['exclude_if:delivery,pickup', 'nullable', 'string', 'regex:/^[0-9]{5}$/'],
-            'district' => ['exclude_if:delivery,pickup', 'nullable', 'string', 'max:80'],
-            'subdistrict' => ['exclude_if:delivery,pickup', 'nullable', 'string', 'max:80'],
+            // ORD-30 review: with checkout pricing the kecamatan and kelurahan come from the area this site resolved
+            // (CartController::placeOrder), never as posted.
+            'district' => $priced ? ['exclude'] : ['exclude_if:delivery,pickup', 'nullable', 'string', 'max:80'],
+            'subdistrict' => $priced ? ['exclude'] : ['exclude_if:delivery,pickup', 'nullable', 'string', 'max:80'],
             'packaging' => ['required', 'string', 'in:paperbag,no_paperbag'],
             // ORD-13: with checkout pricing the customer picks transfer or QRIS on the payment page instead.
             'payment_preference' => $priced ? ['exclude'] : ['required', 'string', 'in:'.implode(',', array_keys(config('orders.payment_preferences')))],
@@ -52,8 +62,24 @@ class CheckoutRequest extends FormRequest
             // ORD-16: the destination the customer searched (Biteship area); kept to show it again and for the order's kecamatan.
             'delivery_area_id' => $priced ? ['exclude_if:delivery,pickup', 'nullable', 'string', 'regex:/^[A-Za-z0-9]{1,64}$/'] : ['exclude'],
             'delivery_area_label' => $priced ? ['exclude_if:delivery,pickup', 'nullable', 'string', 'max:160'] : ['exclude'],
+            // ORD-30: the kelurahan picked from our own list; the server only trusts it with the area it resolved to.
+            'delivery_area_kode' => $priced ? ['exclude_if:delivery,pickup', 'nullable', 'string', 'regex:'.Wilayah::KODE_PATTERN] : ['exclude'],
             'checkout_key' => ['required', 'uuid'],
-        ]);
+        ], $priced ? DeliveryPin::deliveryRules('delivery', $this->pinRequired()) : []);
+    }
+
+    /**
+     * ORD-30: whether this delivery needs the customer's pin. An instant price is already priced to a pin (it becomes
+     * the order's pin), so only the other options ask.
+     */
+    private function pinRequired(): bool
+    {
+        $option = $this->input('shipping_option');
+        if (is_string($option) && app(ShippingQuotes::class)->kind($option) === 'instant') {
+            return false;
+        }
+
+        return DeliveryPin::requiredForDestination($this->input('delivery_area_kode'), $this->input('delivery_area_id'), $this->input('delivery'));
     }
 
     /** @return array<string, ?string> order details from the validated form */
@@ -72,6 +98,8 @@ class CheckoutRequest extends FormRequest
             'packaging' => $data['packaging'],
             'customer_note' => $data['customer_note'] ?? null,
             'payment_preference' => $data['payment_preference'] ?? null,
+            // ORD-30: the customer's own pin, for every courier (an instant quote writes the same point again).
+            'location_url' => DeliveryPin::urlFrom($data['pin_latitude'] ?? null, $data['pin_longitude'] ?? null),
             'shipping_payer' => isset($data['shipping_option']) && $data['shipping_option'] !== 'manual'
                 ? 'added_to_transfer'
                 : OnlineOrder::customerShippingPayer($data['delivery'], $data['shipping_payment'] ?? null),
@@ -85,10 +113,24 @@ class CheckoutRequest extends FormRequest
             $value = $this->input($field);
             if (is_string($value)) {
                 $value = trim(preg_replace('/\s+/u', ' ', $value) ?? '');
-                $values[$field] = $field === 'customer_phone' ? preg_replace('/[\s().-]/', '', $value) : $value;
+                $values[$field] = $field === 'customer_phone' ? self::phone($value) : $value;
             }
         }
+        if (self::savesOrder() && ShippingQuotes::enabled() && is_string($delivery = $this->input('delivery'))) {
+            $values['delivery'] = DeliveryPin::manualDelivery($delivery, $this->input('shipping_option'), $this->input('pin_latitude'), $this->input('pin_longitude'));
+        }
         $this->merge($values);
+    }
+
+    /**
+     * ORD-30: the field shows "+62" in front, so a number typed without it (812…) is +62812…; 08…, 62… and +62… stay
+     * as typed. Spaces, dots, dashes and brackets are dropped; the regex rule and PhoneNumber do the rest as before.
+     */
+    public static function phone(string $value): string
+    {
+        $digits = preg_replace('/[\s().-]/', '', $value) ?? '';
+
+        return preg_match('/^8[0-9]{7,13}$/', $digits) ? '+62'.$digits : $digits;
     }
 
     public function attributes(): array
@@ -109,6 +151,8 @@ class CheckoutRequest extends FormRequest
             'shipping_payment' => 'metode pembayaran ongkir',
             'shipping_option' => 'ongkir',
             'checkout_key' => 'sesi checkout',
+            'pin_latitude' => 'titik alamat',
+            'pin_longitude' => 'titik alamat',
         ];
     }
 
@@ -129,6 +173,8 @@ class CheckoutRequest extends FormRequest
             'shipping_option.required' => 'Isi kecamatan atau kota tujuan, lalu pilih pengiriman.',
             'shipping_option.regex' => 'Pilih kurir lagi; ongkir perlu dihitung ulang.',
             'in' => 'Pilih :attribute dari pilihan yang tersedia.',
+            'pin_latitude.required' => DeliveryPin::REQUIRED_IN_AREA,
+            'pin_longitude.required_with' => DeliveryPin::REQUIRED_IN_AREA,
             'checkout_key.uuid' => 'Buka kembali checkout untuk meninjau ringkasan terbaru.',
         ];
     }

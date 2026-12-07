@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Actions\Orders\CreateOnlineOrder;
 use App\Actions\Orders\ShippingQuotes;
+use App\Actions\Orders\WilayahAreas;
 use App\Exceptions\CheckoutChanged;
 use App\Exceptions\OnlineOrderRejected;
 use App\Http\Requests\Cart\AddToCartRequest;
@@ -13,15 +14,15 @@ use App\Models\OnlineOrder;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\StoreInfo;
-use App\Services\BiteshipClient;
 use App\Services\PinKecamatan;
 use App\Support\CatalogAvailability;
 use App\Support\CustomerOrderHistory;
+use App\Support\DeliveryPin;
 use App\Support\InquiryWhatsApp;
 use App\Support\Rupiah;
+use App\Support\Wilayah;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use RuntimeException;
 
@@ -174,6 +175,10 @@ class CartController extends Controller
         // ORD-17: the customer's own pin, to show it again on the small map after a failed submit.
         $pinPoint = ($shippingSelected['kind'] ?? null) === 'instant' && isset($shippingSelected['destination']['latitude'])
             ? [$shippingSelected['destination']['latitude'], $shippingSelected['destination']['longitude']] : null;
+        // ORD-30: a pin sent with J&T (or outside the instant area) comes back as well.
+        if (! $pinPoint && is_numeric(old('pin_latitude')) && is_numeric(old('pin_longitude'))) {
+            $pinPoint = [(float) old('pin_latitude'), (float) old('pin_longitude')];
+        }
         $shippingSelected = $shippingSelected ? ShippingQuotes::public($shippingSelected) : null;
 
         return response()->view('cart.checkout', compact('items', 'subtotal', 'checkoutQuote', 'whatsappAvailable', 'savesOrder', 'checkoutKey', 'paperbagFee', 'autoShipping', 'shippingSelected', 'pinPoint'))
@@ -238,11 +243,20 @@ class CartController extends Controller
         $details = $request->orderDetails();
         // ORD-16: Biteship's own label of the searched destination (never the browser's text), for the order's kecamatan.
         $details['area_label'] = ShippingQuotes::areaLabel((string) $request->validated('delivery_area_id'));
+        // ORD-30: the kelurahan the customer picked (only the one this site resolved to that Biteship area).
+        if ($place = WilayahAreas::destination($request->validated('delivery_area_kode'), $request->validated('delivery_area_id'))) {
+            $details['subdistrict'] = $place['kelurahan'];
+            $details['district'] = $place['kecamatan'];
+            $details['postcode'] = $place['kodepos'] ?? $details['postcode'];
+            $details['kelurahan_matched'] = true;
+        }
         // ORD-13: the picked courier option must be one this session priced for this very cart.
         $option = $request->validated('shipping_option');
         if (is_string($option) && $option !== 'manual') {
             $details['shipping'] = app(ShippingQuotes::class)->resolve($option, $quote, $details['fulfillment']);
-            if ($details['shipping'] === null) {
+            // ORD-30 review: a J&T option is priced to one area; it must be the destination posted with it.
+            $quotedArea = $details['shipping']['destination']['area_id'] ?? null;
+            if ($details['shipping'] === null || ($quotedArea !== null && $quotedArea !== $request->validated('delivery_area_id'))) {
                 return $this->privateResponse(redirect()->route('cart.checkout.show')->withInput($form())
                     ->with('error', 'Pilihan ongkir sudah tidak berlaku (lewat 30 menit atau keranjang berubah). Pasang titik atau pilih kurir lagi, lalu kirim.'));
             }
@@ -275,7 +289,7 @@ class CartController extends Controller
     }
 
     /** ORD-17: the kecamatan OpenStreetMap gives for the customer's pin, to warn when it differs from the chosen one. */
-    public function pinKecamatan(Request $request, PinKecamatan $lookup, BiteshipClient $biteship): JsonResponse
+    public function pinKecamatan(Request $request, PinKecamatan $lookup, WilayahAreas $areas): JsonResponse
     {
         abort_unless(ShippingQuotes::enabled(), 404);
         $area = config('orders.shipping_quotes.service_area');
@@ -287,19 +301,19 @@ class CartController extends Controller
         $longitude = (float) $data['longitude'];
         $kecamatan = $lookup->find($latitude, $longitude);
         // ORD-19: the Biteship area the pin fills in (one), or two to choose from when the signals disagree.
-        $areas = [];
+        $found = [];
         foreach (self::pinKecamatanNames($kecamatan, $latitude, $longitude) as $name) {
             try {
-                $found = self::exactPaluArea($this->findAreas($biteship, $name), $name);
+                $area = self::exactPaluArea($areas->search($name), $name);
             } catch (RuntimeException) {
-                $found = null;
+                $area = null;
             }
-            if ($found) {
-                $areas[] = $found;
+            if ($area) {
+                $found[] = $area;
             }
         }
 
-        return response()->json(['kecamatan' => $kecamatan, 'areas' => $areas])->header('Cache-Control', 'no-store, private');
+        return response()->json(['kecamatan' => $kecamatan, 'areas' => $found])->header('Cache-Control', 'no-store, private');
     }
 
     /**
@@ -346,46 +360,46 @@ class CartController extends Controller
         return null;
     }
 
-    /** ORD-13: destination areas for J&T (kecamatan, city and postal code), searched by the customer. */
-    public function shippingAreas(Request $request, BiteshipClient $biteship): JsonResponse
+    /**
+     * ORD-13/ORD-30: the destination search. `q`: kelurahan from our own list (ranked, at most 20), or Biteship's
+     * kecamatan/city/postcode areas when the list finds nothing. `kode`: the Biteship area of the picked kelurahan,
+     * so J&T prices as before; when Biteship has none for its kecamatan and city, Biteship's own rows to choose from.
+     */
+    public function shippingAreas(Request $request, WilayahAreas $areas): JsonResponse
     {
         abort_unless(ShippingQuotes::enabled(), 404);
-        $data = $request->validate(['q' => ['required', 'string', 'min:3', 'max:60']]);
+        $data = $request->validate([
+            'q' => ['required_without:kode', 'nullable', 'string', 'min:3', 'max:60'],
+            'kode' => ['nullable', 'string', 'regex:'.Wilayah::KODE_PATTERN],
+        ]);
+        $place = isset($data['kode']) ? Wilayah::find($data['kode']) : null;
+        abort_if(isset($data['kode']) && $place === null, 404);
         try {
-            $areas = $this->findAreas($biteship, $data['q']);
+            if ($place) {
+                $found = $areas->resolve($place);
+                $answer = $found ? ['area' => ['id' => $found['id'], 'label' => Wilayah::label($place), 'kode' => $place['kode'], 'kecamatan' => $place['kecamatan'],
+                    // ORD-30: a delivery here needs the map pin (config pin_required_areas).
+                    'pin_required' => DeliveryPin::requiredFor($place)]]
+                    : ['area' => null, 'areas' => self::withPinRule($areas->search(WilayahAreas::query($place)))];
+            } else {
+                $places = Wilayah::search($data['q']);
+                $answer = ['areas' => $places !== [] ? $places : self::withPinRule($areas->search($data['q']))];
+            }
         } catch (RuntimeException) {
             return response()->json(['areas' => [], 'reason' => 'unavailable']);
         }
 
-        return response()->json(['areas' => $areas])->header('Cache-Control', 'no-store, private');
+        return response()->json($answer)->header('Cache-Control', 'no-store, private');
     }
 
     /**
-     * Biteship areas for a search, remembered so the chosen one prices and is saved with Biteship's own label.
+     * ORD-30 review: Biteship's own rows (no kelurahan) carry the same pin rule the server applies on submit.
      *
-     * @throws RuntimeException when Biteship cannot answer
+     * @param  list<array{id: string, label: string}>  $rows
      */
-    private function findAreas(BiteshipClient $biteship, string $query): array
+    private static function withPinRule(array $rows): array
     {
-        // ORD-17: the same search answers at once the next time, for every customer, without a paid Biteship call.
-        $query = mb_strtolower(preg_replace('/\s+/u', ' ', trim($query)));
-        // ORD-18: "v2" because searches cached before ORD-18 hold at most 8 of Biteship's 10 results.
-        $cacheKey = 'biteship-areas-v2:'.md5($query);
-        $areas = Cache::get($cacheKey);
-        if ($areas === null) {
-            $areas = $biteship->areas($query);
-            // An empty answer is not kept: one odd reply would otherwise hide a kecamatan for a month.
-            if ($areas !== []) {
-                Cache::put($cacheKey, $areas, now()->addDays(30));
-            }
-        }
-        // ORD-18: a customer who searched several times may pick an older result; it must still price. Kept site-wide,
-        // not in the session: the checkout's parallel requests would overwrite each other's session (live 2026-11-13).
-        foreach ($areas as $found) {
-            Cache::put('biteship-area-label:'.$found['id'], $found['label'], now()->addDays(30));
-        }
-
-        return $areas;
+        return array_map(fn (array $row) => $row + ['pin_required' => DeliveryPin::requiredForLabel($row['label'] ?? null)], $rows);
     }
 
     private function placed(string $token)

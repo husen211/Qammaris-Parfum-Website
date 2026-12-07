@@ -64,6 +64,15 @@ class OnlineOrderDetails
                         $order->setDestinationArea($shipping['area_label']);
                     }
                 }
+                // ORD-30: the pin placed on the shared address block, kept with every courier (instant writes the same point).
+                if ($pin && $order->fulfillment !== 'pickup' && ($shipping['quote']['kind'] ?? null) !== 'instant') {
+                    $order->location_url = sprintf('https://www.google.com/maps?q=%.6F,%.6F', ...$pin);
+                }
+                if (($place = $shipping['place'] ?? null) && $order->fulfillment !== 'pickup') {
+                    $order->subdistrict = $place['kelurahan'];
+                    $order->district = $place['kecamatan'];
+                    $order->postcode = $place['kodepos'] ?? $order->postcode;
+                }
             } elseif ($setsShippingPayment && $order->fulfillment !== 'pickup') {
                 $order->shipping_payer = OnlineOrder::customerShippingPayer($order->fulfillment, $details['shipping_payment'] ?? null) ?? $order->shipping_payer;
             }

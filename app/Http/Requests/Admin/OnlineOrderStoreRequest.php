@@ -25,7 +25,7 @@ class OnlineOrderStoreRequest extends FormRequest
         // ORD-23/24: the pin from the map, or a pasted Sharelok / Google Maps link / coordinates.
         // Card #209: required and readable for Pengiriman Dalam Kota, and never a point on the store.
         $customer = $this->boolean('fill_customer') ? $this->customerDetailRules()
-            + ['location_url' => DeliveryPin::staffRules(OnlineOrder::pinsDeliveries() && $this->input('fulfillment') === 'local_delivery')] : [];
+            + ['location_url' => DeliveryPin::staffRules(OnlineOrder::pinsDeliveries() && $this->input('fulfillment') === 'local_delivery', anywhere: $this->input('fulfillment') === 'intercity')] : [];
 
         return [
             'items' => ['required', 'array', 'min:1', 'max:20'],

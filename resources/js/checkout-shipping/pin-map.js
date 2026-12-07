@@ -1,5 +1,5 @@
 // ORD-24: one entry for the pin map. Google Maps when the page has a browser key; otherwise the OpenStreetMap map.
-// Card #209: the place search (Photon, Google Places) is gone; the dialog's field reads a pasted link (pin-paste.js).
+// ORD-30: on the Google map the customer's dialog searches places (map-search.js, places.js); staff paste in their card.
 // Google not loading (blocked, offline, key refused) falls back to the OpenStreetMap map, so a pin can always be set.
 export async function createPinMap(element, options) {
     if (options.googleKey) {

@@ -1,10 +1,11 @@
-// ORD-13/ORD-16/ORD-26: checkout delivery in marketplace order. The customer fills the address first (the kecamatan
-// or city; around Palu also the map pin; then the full address), then picks a priced option grouped as Instan
-// (GoSend, GrabExpress), Reguler (J&T) or Ambil sendiri (pickup). The server prices and keeps every option; the page
-// only shows them, submits the chosen option id and keeps the hidden `delivery` in step with it.
-import { areaParts, deliveryFor, discountText, distanceKm, exactArea, formatRupiah, instantArea, kecamatanCenter, locationStep, locationText, pinSummary, pinWarning, reasonText, storePinGuard } from './checkout-shipping/logic.js';
+// ORD-13/ORD-16/ORD-26/ORD-30: checkout delivery in marketplace order. The customer fills the address first (the
+// kelurahan from our own list, the written address; around Palu optionally the map pin), then picks a priced option
+// grouped as Instan (GoSend, GrabExpress), Reguler (J&T) or Ambil sendiri (pickup). The server prices and keeps every
+// option; the page only shows them, submits the chosen option id and keeps the hidden `delivery` in step with it.
+// ORD-30: Ambil di toko never hides the address (it only becomes optional), so a courier can always be chosen again.
+import { areaKecamatan, areaListFull, areaParts, deliveryFor, discountText, distanceKm, distanceText, formatRupiah, inServiceArea, instantOffered, kecamatanCenter, locationStep, locationText, pinCardFor, pinMissing, pinSummary, pinWarning, reasonText, storePinGuard } from './checkout-shipping/logic.js';
+import { mapSearch } from './checkout-shipping/map-search.js';
 import { createPinMap, createPreviewMap } from './checkout-shipping/pin-map.js';
-import { pasteField } from './checkout-shipping/pin-paste.js';
 
 const root = document.querySelector('[data-shipping-quotes]');
 if (root) setup(root);
@@ -30,15 +31,24 @@ function setup(root) {
     const areaState = areaDialog.querySelector('[data-area-state]');
     const preview = root.querySelector('[data-pin-preview]');
     const mismatch = root.querySelector('[data-pin-mismatch]');
-    const pinAreas = root.querySelector('[data-pin-areas]');
     const areaIdInput = root.querySelector('[data-area-id]');
     const areaLabelInput = root.querySelector('[data-area-label]');
+    const areaKodeInput = root.querySelector('[data-area-kode]');
+    const areaClear = root.querySelector('[data-area-clear]');
+    const openLocation = pinBlock.querySelector('[data-open-location]');
+    const pinLocked = pinBlock.querySelector('[data-pin-locked]');
+    const pinError = pinBlock.querySelector('[data-pin-error]');
+    const pinOutside = pinBlock.querySelector('[data-pin-outside]');
+    const pinLatitude = pinBlock.querySelector('[data-pin-latitude]');
+    const pinLongitude = pinBlock.querySelector('[data-pin-longitude]');
     const address = root.querySelector('#customer_address');
     const locationDialog = document.querySelector('[data-location-dialog]');
     const mapDialog = document.querySelector('[data-map-dialog]');
     const mapMessage = mapDialog.querySelector('[data-map-message]');
     const runs = { instant: 0, jnt: 0 };
-    let area = areaIdInput.value && areaLabelInput.value ? { id: areaIdInput.value, label: areaLabelInput.value } : null;
+    let area = areaIdInput.value && areaLabelInput.value
+        ? { id: areaIdInput.value, label: areaLabelInput.value, pinRequired: pinBlock.dataset.pinRequired === 'true', ...(areaKodeInput.value ? { kode: areaKodeInput.value } : {}) }
+        : null;
     let map = null;
     let previewMap = null;
     // After a failed submit the page brings the customer's own pin back for the small map.
@@ -51,15 +61,18 @@ function setup(root) {
     const announce = () => form.dispatchEvent(new Event('shipping-options'));
     const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    // One place decides what is visible, required and sent.
+    // One place decides what is visible, required and sent. Ambil di toko keeps the address on screen, optional.
     const sync = () => {
         const delivers = receive() === 'delivery';
-        section.hidden = !delivers;
         address.required = delivers;
+        // ORD-30 review: a short leftover address never blocks Ambil di toko.
+        if (delivers) address.setAttribute('minlength', '10'); else address.removeAttribute('minlength');
+        section.querySelector('[data-pickup-note]').hidden = delivers;
+        section.querySelectorAll('[data-delivery-mark]').forEach((mark) => { mark.hidden = !delivers; });
         root.querySelectorAll('[data-shipping-choice]').forEach((input) => {
             input.disabled = input === manualInput && manual.hidden;
         });
-        deliveryInput.value = deliveryFor(receive(), selected()?.dataset.kind, area?.label);
+        deliveryInput.value = deliveryFor(receive(), selected()?.dataset.kind, area?.label, outside());
         announce();
     };
 
@@ -156,28 +169,67 @@ function setup(root) {
         sync();
     };
 
+    // ORD-30: the pin travels with the form (hidden fields), for every courier; the server keeps it with the order.
+    const keepPin = (point) => {
+        pinLatitude.value = point ? point[0].toFixed(7) : '';
+        pinLongitude.value = point ? point[1].toFixed(7) : '';
+        if (point) showPinError(false);
+        sync();
+    };
+    const showPinError = (show) => {
+        pinError.hidden = !show;
+        if (show) pinBlock.dataset.invalid = 'true'; else delete pinBlock.dataset.invalid;
+    };
+    // ORD-30: the card's label says whether this destination needs the pin.
+    const markPin = () => {
+        const required = Boolean(area?.pinRequired);
+        pinBlock.querySelector('[data-pin-required-mark]').hidden = !required;
+        pinBlock.querySelector('[data-pin-optional-mark]').hidden = required;
+        if (!required) showPinError(false);
+    };
+    // ORD-30: a pin outside the instant service area stays (staff and J&T use it); no instant couriers are asked.
+    const outside = () => Boolean(pin) && !inServiceArea(pin, config.serviceArea);
+
+    // ORD-30: no pin any more (the destination was cleared, or lies far from the store).
+    const dropPin = () => {
+        pin = null;
+        pinKecamatan = null;
+        keepPin(null);
+        pinOutside.hidden = true;
+        preview.hidden = true;
+        pinBlock.querySelector('[data-pin-summary]').hidden = true;
+        openLocation.hidden = false;
+    };
+
     // The destination decides the groups: J&T everywhere, instant couriers around Palu (after a map pin).
     const setArea = (choice, { requote = true } = {}) => {
         area = choice;
         areaIdInput.value = choice?.id ?? '';
         areaLabelInput.value = choice?.label ?? '';
-        areaText.textContent = choice?.label ?? 'Cari kecamatan atau kota';
+        areaKodeInput.value = choice?.kode ?? '';
+        areaText.textContent = choice?.label ?? 'Ketik untuk cari daerah pengiriman';
         areaText.classList.toggle('text-gray-500', !choice);
+        areaClear.hidden = !choice;
+        areaButton.removeAttribute('aria-invalid');
+        // ORD-30: the pin card waits for a destination; one far from the store has no instant couriers and no pin.
+        const near = choice ? pinCardFor(choice) : false;
+        const instant = instantOffered(choice) && !outside();
+        pinBlock.hidden = Boolean(choice) && !near;
+        openLocation.disabled = !choice;
+        pinLocked.hidden = Boolean(choice);
+        if (choice && !near) dropPin();
+        markPin();
         showMismatch();
-        // ORD-19: with a pin and no kecamatan yet (being read, or to be chosen) the instant prices stay.
-        const instant = choice ? instantArea(choice.label) : Boolean(pin);
-        // ORD-26: the map pin is asked only for a destination around Palu.
-        pinBlock.hidden = !instant;
         groups.instant.hidden = !instant;
         if (!instant) clearGroup('instant');
         else if (!pin && !groups.instant.querySelector('[data-shipping-choice]')) {
-            status(groups.instant, 'Tentukan titik di peta (di atas) untuk melihat ongkir GoSend dan GrabExpress.');
+            status(groups.instant, 'Tandai lokasi di Pin alamat (di atas) untuk melihat ongkir GoSend dan GrabExpress.');
         }
         if (!choice) {
             groups.jnt.hidden = true;
             clearGroup('jnt');
             offerManual(false);
-            hint.hidden = Boolean(pin);
+            hint.hidden = receive() === 'pickup';
         } else if (requote) {
             offerManual(false);
             quote('jnt', { mode: 'jnt', area_id: choice.id, area_label: choice.label });
@@ -223,29 +275,36 @@ function setup(root) {
     // Card #209: the map's centre on the store cannot be used as the delivery pin.
     const pinGuard = storePinGuard({ button: mapDialog.querySelector('[data-use-pin]'), hint: mapDialog.querySelector('[data-map-store-hint]'), message: mapMessage }, config);
 
-    // Card #209: a pasted Google Maps link, Sharelok or coordinates moves the map to that point.
-    let pasted = null;
-    const paste = pasteField(mapDialog, config, (point) => {
-        pasted = point;
-        map?.setView(point, 17);
-    }, pinGuard);
+    // ORD-30: "Cari alamat atau nama tempat" on the Google map; "±x km dari toko" for the map's centre.
+    const distanceLine = mapDialog.querySelector('[data-map-distance]');
+    const showDistance = () => { if (map && distanceLine) distanceLine.textContent = distanceText(config.origin, map.center()); };
+    let searching = false;
+    const search = mapSearch(mapDialog, {
+        moveTo: (point) => map?.setView(point, 17),
+        locate: () => goToMyLocation(),
+        say: (text) => { mapMessage.textContent = text; },
+        center: () => map?.center() ?? config.origin,
+    });
 
     const openMap = async (message) => {
         openDialog(mapDialog);
-        mapMessage.textContent = message ?? locationText('manual');
-        paste.clear();
-        pasted = null;
+        mapMessage.textContent = message ?? locationText('manual', { search: searching });
+        search.clear();
         // The map opens on the pin, else on the chosen kecamatan, else on the store.
-        const start = pin ?? kecamatanCenter(area?.label, config.kecamatan);
+        const start = pin ?? kecamatanCenter(areaKecamatan(area), config.kecamatan);
         if (!map) {
             map = await createPinMap(mapDialog.querySelector('[data-map]'), { center: start ?? config.origin, zoom: pin ? 17 : start ? 15 : 14, googleKey: config.googleKey });
             mapDialog.querySelector('[data-map-loading]')?.remove();
             pinGuard.watch(map);
-            // Something pasted while the map was still loading.
-            if (pasted) map.setView(pasted, 17);
+            map.onMove?.(showDistance);
+            if (map.provider === 'google') {
+                searching = await search.enable(config.googleKey);
+                if (!message) mapMessage.textContent = locationText('manual', { search: searching });
+            }
         } else if (!pin && start) {
             map.setView(start, 15);
         }
+        showDistance();
         requestAnimationFrame(() => map.refresh());
     };
 
@@ -257,7 +316,7 @@ function setup(root) {
             map?.setView(found.point, 17);
             mapMessage.textContent = locationText('found');
         } else {
-            mapMessage.textContent = locationText(found.error);
+            mapMessage.textContent = locationText(found.error, { search: searching });
         }
     };
 
@@ -269,7 +328,7 @@ function setup(root) {
 
             return;
         }
-        await openMap(step === 'map-blocked' ? locationText('denied') : null);
+        await openMap(step === 'map-blocked' ? locationText('denied', { search: searching }) : null);
         if (step === 'locate') await goToMyLocation();
     };
 
@@ -282,21 +341,36 @@ function setup(root) {
         closeDialog(locationDialog);
         await openMap(null);
     });
-    pinBlock.querySelector('[data-open-location]').addEventListener('click', startLocation);
+    openLocation.addEventListener('click', () => { if (area) startLocation(); });
     pinBlock.querySelector('[data-change-pin]').addEventListener('click', () => openMap(null));
     mapDialog.querySelector('[data-locate-me]').addEventListener('click', goToMyLocation);
+
+    // The summary, the small map and the hidden fields for the current pin.
+    const showPin = () => {
+        keepPin(pin);
+        openLocation.hidden = true;
+        pinBlock.querySelector('[data-pin-summary]').hidden = false;
+        pinBlock.querySelector('[data-pin-text]').textContent = pinSummary(distanceKm(config.origin, pin));
+        pinOutside.hidden = !outside();
+        showPreview();
+    };
 
     mapDialog.querySelector('[data-use-pin]').addEventListener('click', () => {
         if (!map || !pinGuard.allows()) return;
         pin = map.center();
         closeDialog(mapDialog);
-        pinBlock.querySelector('[data-open-location]').hidden = true;
-        pinBlock.querySelector('[data-pin-summary]').hidden = false;
-        pinBlock.querySelector('[data-pin-text]').textContent = pinSummary(distanceKm(config.origin, pin));
-        showPreview();
-        groups.instant.hidden = false;
-        quote('instant', { mode: 'instant', latitude: pin[0], longitude: pin[1] });
-        checkPinKecamatan({ fill: true });
+        showPin();
+        if (outside()) {
+            // Only J&T (or the manual option) remains; an instant courier chosen for an earlier pin no longer applies.
+            clearGroup('instant');
+            groups.instant.hidden = true;
+            sync();
+        } else {
+            groups.instant.hidden = false;
+            quote('instant', { mode: 'instant', latitude: pin[0], longitude: pin[1] });
+            checkPinKecamatan();
+        }
+        pinBlock.querySelector('[data-change-pin]').focus({ preventScroll: true });
     });
 
     // ORD-17/18: kecamatan/kota search screen. Typing searches after a short pause ("Mencari…" at once); the keyboard's
@@ -333,11 +407,41 @@ function setup(root) {
             areaSearch.removeAttribute('aria-activedescendant');
         }
     };
-    const chooseArea = (choice) => {
-        if (!choice) return;
+    const takeArea = (choice) => {
         closeDialog(areaDialog);
-        setArea(choice);
+        setArea({ ...choice, pinRequired: Boolean(choice.pin_required) });
         areaButton.focus({ preventScroll: true });
+    };
+    // ORD-30: a kelurahan row is resolved by the server to the Biteship area J&T is priced to; the dialog stays open
+    // meanwhile. When Biteship has no area for its kecamatan, its own rows are offered instead.
+    let resolving = 0;
+    const chooseArea = async (choice) => {
+        if (!choice) return;
+        if (!choice.kode || choice.id) {
+            takeArea(choice);
+
+            return;
+        }
+        const asked = ++resolving;
+        areaState.textContent = `Menyiapkan ${areaParts(choice.label).title}…`;
+        areaResults.setAttribute('aria-busy', 'true');
+        try {
+            const response = await fetch(`${config.areaUrl}?kode=${encodeURIComponent(choice.kode)}`, { headers: { Accept: 'application/json' } });
+            const data = await response.json().catch(() => ({}));
+            if (asked !== resolving) return;
+            if (response.status === 429) throw Object.assign(new Error('busy'), { reason: 'busy' });
+            if (response.ok && data.area?.id) {
+                takeArea(data.area);
+            } else if (response.ok && data.areas?.length) {
+                showAreas(data.areas, '', `Pilih kecamatan untuk ${areaParts(choice.label).title}:`);
+            } else {
+                throw new Error('resolve');
+            }
+        } catch (error) {
+            if (asked === resolving) failedAreas(error);
+        } finally {
+            if (asked === resolving) areaResults.removeAttribute('aria-busy');
+        }
     };
     const optionRow = (id, title, detail, onPick) => {
         const row = document.createElement('li');
@@ -352,30 +456,32 @@ function setup(root) {
         return row;
     };
     const showIntro = () => {
+        resolving += 1;
         areaItems = [];
         areaResults.replaceChildren();
         areaMore.hidden = true;
-        areaState.textContent = 'Ketik nama kecamatan, kota, atau kode pos tujuan.';
+        areaState.textContent = 'Ketik kelurahan, kecamatan, kota, atau kode pos tujuan.';
         highlightArea(-1);
     };
-    const showAreas = (found, query) => {
+    const showAreas = (found, query, intro = null) => {
+        resolving += 1;
         areaItems = found;
-        areaState.textContent = found.length ? `${found.length} hasil untuk "${query}". Ketuk yang sesuai.` : `Belum ada hasil untuk "${query}". Coba nama kecamatan, kota, atau kode pos lain.`;
+        areaState.textContent = intro ?? (found.length ? `${found.length} hasil untuk "${query}". Ketuk yang sesuai.` : `Belum ada hasil untuk "${query}". Coba kelurahan, kecamatan, kota, atau kode pos lain.`);
         areaResults.replaceChildren(...found.map((entry, index) => {
             const { title, detail } = areaParts(entry.label);
 
             return optionRow(`area-${index}`, title, detail, () => chooseArea(entry));
         }));
         areaResults.scrollTop = 0;
-        // Biteship sends at most 10 places; a full list means a more precise search may find the right one.
-        areaMore.hidden = found.length < 10;
+        // A full list (20 kelurahan, or Biteship's 10) means a more precise search may find the right one.
+        areaMore.hidden = intro !== null || !areaListFull(found);
         highlightArea(-1);
     };
     const failedAreas = (error) => {
         areaItems = [];
         areaResults.replaceChildren();
         areaMore.hidden = true;
-        areaState.textContent = error?.reason === 'busy' ? reasonText('busy') : 'Pencarian sedang tidak bisa dipakai. Coba lagi sebentar.';
+        areaState.textContent = error?.reason === 'busy' ? reasonText('busy') : 'Pencarian gagal, coba lagi sebentar.';
     };
     const runAreaSearch = async (query) => {
         try {
@@ -418,20 +524,26 @@ function setup(root) {
         areaDialog.style.setProperty('--area-h', `${Math.floor(viewport.height)}px`);
         areaDialog.style.marginTop = window.matchMedia('(min-width: 640px)').matches ? '' : `${Math.max(0, Math.floor(viewport.offsetTop))}px`;
     };
-    const openAreaSearch = () => {
+    const openAreaSearch = (query = '') => {
         openDialog(areaDialog);
         fitAreaCard();
         window.visualViewport?.addEventListener('resize', fitAreaCard);
         window.visualViewport?.addEventListener('scroll', fitAreaCard);
-        areaSearch.value = '';
-        showIntro();
+        areaSearch.value = query;
+        if (query) searchAreas(query, true); else showIntro();
         areaSearch.focus({ preventScroll: true });
     };
     areaDialog.addEventListener('close', () => {
         window.visualViewport?.removeEventListener('resize', fitAreaCard);
         window.visualViewport?.removeEventListener('scroll', fitAreaCard);
     });
-    areaButton.addEventListener('click', openAreaSearch);
+    areaButton.addEventListener('click', () => openAreaSearch());
+    // ORD-30: the × empties the destination (and the pin that belonged to it); the field takes the focus again.
+    areaClear.addEventListener('click', () => {
+        dropPin();
+        setArea(null);
+        areaButton.focus();
+    });
     areaSearch.addEventListener('input', () => searchAreas(areaSearch.value.trim()));
     areaSearch.addEventListener('keydown', (event) => {
         const rows = areaRows();
@@ -464,72 +576,30 @@ function setup(root) {
         if (!previewMap) previewMap = await createPreviewMap(preview.querySelector('[data-pin-preview-map]'), pin, config.googleKey);
         previewMap.show(pin);
     };
+    // ORD-30: the chosen kecamatan (second in a kelurahan label) is what the pin is compared with.
     const showMismatch = () => {
-        const differs = pinWarning(area?.label, pin, pinKecamatan, config.kecamatan);
+        const chosen = areaKecamatan(area);
+        const differs = pinWarning(chosen, pin, pinKecamatan, config.kecamatan);
         mismatch.hidden = !differs;
         if (!differs) return;
-        mismatch.querySelector('[data-pin-mismatch-text]').textContent = `Titik antar ini sepertinya di Kecamatan ${pinKecamatan}, sedangkan kecamatan yang dipilih ${areaParts(area.label).title}. Pastikan titik dan kecamatan sesuai.`;
-        mismatch.querySelector('[data-pin-mismatch-fix]').textContent = `Ganti kecamatan ke ${pinKecamatan}`;
+        mismatch.querySelector('[data-pin-mismatch-text]').textContent = `Titik antar ini sepertinya di Kecamatan ${pinKecamatan}, sedangkan kecamatan yang dipilih ${chosen}. Pastikan titik dan alamat sesuai.`;
+        mismatch.querySelector('[data-pin-mismatch-fix]').textContent = `Cari kelurahan di ${pinKecamatan}`;
     };
-    mismatch.querySelector('[data-pin-mismatch-fix]').addEventListener('click', async () => {
-        try {
-            const exact = exactArea(await fetchAreas(pinKecamatan), pinKecamatan);
-            if (exact) setArea(exact); else openAreaSearch();
-        } catch {
-            openAreaSearch();
-        }
-    });
-    // ORD-19: the kecamatan of a new pin fills itself in; where two kecamatan meet the customer taps one, and when
-    // it cannot be read the search is offered. The customer can always change it with the kecamatan field.
-    const offerPinAreas = (text, choices) => {
-        pinAreas.hidden = !text;
-        pinAreas.querySelector('[data-pin-areas-text]').textContent = text ?? '';
-        pinAreas.querySelector('[data-pin-areas-buttons]').replaceChildren(...choices.map(({ label, onPick }) => {
-            const button = Object.assign(document.createElement('button'), { type: 'button', textContent: label });
-            button.className = 'min-h-11 border border-brand-black bg-white px-4 text-sm font-medium text-brand-black [touch-action:manipulation] active:bg-gray-100';
-            button.addEventListener('click', () => {
-                offerPinAreas(null, []);
-                onPick();
-            });
-
-            return button;
-        }));
-    };
-    const checkPinKecamatan = async ({ fill = false } = {}) => {
+    mismatch.querySelector('[data-pin-mismatch-fix]').addEventListener('click', () => openAreaSearch(pinKecamatan));
+    // ORD-17/ORD-30: the kecamatan OpenStreetMap reads for the pin, only to warn when it differs from the chosen one.
+    // The destination is chosen before the pin, so the pin no longer fills or replaces it (ORD-19 did).
+    const checkPinKecamatan = async () => {
         pinKecamatan = null;
         showMismatch();
-        offerPinAreas(null, []);
         if (!pin) return;
         const asked = pin;
-        if (fill) {
-            areaText.textContent = 'Membaca kecamatan dari titik…';
-            areaText.classList.add('text-gray-500');
-        }
-        let found = [];
         try {
             const response = await fetch(`${config.pinUrl}?latitude=${asked[0]}&longitude=${asked[1]}`, { headers: { Accept: 'application/json' } });
             const data = await response.json().catch(() => ({}));
             if (asked !== pin) return;
             pinKecamatan = response.ok ? (data.kecamatan ?? null) : null;
-            found = response.ok && Array.isArray(data.areas) ? data.areas : [];
         } catch {
             if (asked !== pin) return;
-        }
-        if (!fill) {
-            showMismatch();
-
-            return;
-        }
-        if (found.length === 1) {
-            if (found[0].id !== area?.id) setArea(found[0]);
-            else setArea(area, { requote: false });
-        } else {
-            setArea(area?.id && found.some((entry) => entry.id === area.id) ? area : null, { requote: false });
-            if (found.length > 1) {
-                offerPinAreas('Titik ini di perbatasan kecamatan. Pilih yang sesuai:', found.map((entry) => ({ label: areaParts(entry.label).title, onPick: () => setArea(entry) })));
-            } else {
-                offerPinAreas('Kecamatan belum terbaca dari titik ini.', [{ label: 'Cari kecamatan', onPick: () => openAreaSearch() }]);
-            }
         }
         showMismatch();
     };
@@ -544,7 +614,8 @@ function setup(root) {
             element?.focus({ preventScroll: true });
         };
         if (!area) {
-            focusOn(areaButton, 'Isi kecamatan atau kota tujuan dulu, atau pilih Ambil di toko.');
+            focusOn(areaButton, 'Isi daerah pengiriman dulu, atau pilih Ambil di toko di bawah.');
+            areaButton.setAttribute('aria-invalid', 'true');
             areaButton.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' });
         } else {
             focusOn(root.querySelector('[data-shipping-choice]:not(:disabled)') ?? pinBlock.querySelector('[data-open-location]:not([hidden])'),
@@ -555,19 +626,29 @@ function setup(root) {
     form.addEventListener('change', (event) => {
         if (event.target.matches?.('[data-shipping-choice]')) {
             hint.classList.remove('text-red-700');
-            if (area) hint.hidden = true;
-            const wasHidden = section.hidden;
+            hint.hidden = Boolean(area) || receive() === 'pickup';
             sync();
-            // The address panel above folds away for Ambil di toko; keep the tapped choice under the finger.
-            if (wasHidden !== section.hidden) event.target.scrollIntoView({ behavior: 'auto', block: 'nearest' });
         }
     });
 
+    // ORD-30 (Owner 2026-12-07): a delivery to a covered kelurahan stops here without a pin. This runs before the
+    // page's own submit handler (capture), so nothing turns busy; the card says why and "Tandai lokasi" takes focus.
+    form.addEventListener('submit', (event) => {
+        if (!pinMissing(receive(), area, pin)) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        showPinError(true);
+        pinBlock.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' });
+        openLocation.focus({ preventScroll: true });
+    }, true);
+
     // Back from a failed submit: the area is known again; J&T is priced again (an instant option stays as chosen).
+    if (pin) showPin();
     if (area) setArea(area, { requote: !root.querySelector('[data-shipping-group="jnt"] [data-shipping-choice]') || selected()?.dataset.kind !== 'jnt' });
-    if (pin) {
-        showPreview();
+    if (pin && !outside()) {
         checkPinKecamatan();
+        // A pin sent with J&T comes back without instant prices: ask for them again.
+        if (instantOffered(area) && !groups.instant.querySelector('[data-shipping-choice]')) quote('instant', { mode: 'instant', latitude: pin[0], longitude: pin[1] });
     }
     sync();
 }

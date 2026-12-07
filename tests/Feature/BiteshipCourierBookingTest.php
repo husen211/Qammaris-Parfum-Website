@@ -9,10 +9,12 @@ use App\Models\User;
 use App\Services\BiteshipClient;
 use App\Support\DeliveryPin;
 use App\Support\OrderActor;
+use App\Support\Wilayah;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
@@ -496,10 +498,11 @@ class BiteshipCourierBookingTest extends TestCase
     public function test_a_whatsapp_order_link_asks_the_address_first_and_offers_couriers_with_their_price(): void
     {
         // ORD-26 (Owner 2026-11-16): a WhatsApp order made by staff, filled by the customer on the link like the checkout.
+        // ORD-30: the same address block as the checkout (kelurahan search, written address, optional pin).
         $order = $this->v2Order(null);
         $token = $order->customer_token_encrypted;
         $this->get(route('orders.customer.show', $token))->assertOk()
-            ->assertSeeInOrder(['Alamat pengiriman', 'Kecamatan atau kota tujuan', 'Titik antar', 'Alamat lengkap', 'Pilih pengiriman', 'Ambil di toko', 'Paperbag'])
+            ->assertSeeInOrder(['Alamat pengiriman', 'Daerah pengiriman', 'Detail alamat', 'Pin alamat', 'Pilih pengiriman', 'Ambil di toko', 'Paperbag'])
             ->assertDontSee('Cara menerima pesanan')->assertDontSee('Metode pembayaran ongkir')
             ->assertSee(json_encode(route('orders.customer.shipping', $token)), false);
 
@@ -516,7 +519,7 @@ class BiteshipCourierBookingTest extends TestCase
         $form = ['customer_name' => 'E2E Uji Link', 'customer_phone' => '080000000101', 'customer_address' => 'Jl. Sintetis No. 1, patokan uji',
             'packaging' => 'paperbag', 'payment_preference' => 'qris', 'delivery_area_id' => ''];
         // A made-up option, or one for another delivery type, is refused and nothing changes.
-        $this->post(route('orders.customer.submit', $token), $form + ['delivery' => 'local_delivery', 'shipping_option' => str_repeat('A', 20)])
+        $this->post(route('orders.customer.submit', $token), $form + ['delivery' => 'local_delivery', 'shipping_option' => str_repeat('A', 20), 'pin_latitude' => '-0.8951234', 'pin_longitude' => '119.8561234'])
             ->assertSessionHasErrors('shipping_option');
         $this->post(route('orders.customer.submit', $token), $form + ['delivery' => 'intercity', 'shipping_option' => $options['gosend']['id']])
             ->assertSessionHasErrors('shipping_option');
@@ -547,6 +550,45 @@ class BiteshipCourierBookingTest extends TestCase
 
         // Paid: the link no longer offers prices.
         $this->assertFalse($this->payInFull($order->fresh())->customerPicksShipping());
+    }
+
+    public function test_an_order_link_to_a_palu_kelurahan_needs_the_pin_like_the_checkout(): void
+    {
+        // ORD-30 (Owner 2026-12-07): the shared address block applies the same rule (config pin_required_areas).
+        DB::table(Wilayah::TABLE)->insert([
+            ['kode' => '72.71.02.1009', 'kelurahan' => 'Lere', 'kecamatan' => 'Palu Barat', 'kota' => 'Palu', 'provinsi' => 'Sulawesi Tengah', 'kodepos' => '94221', 'search' => 'lere palu barat palu sulawesi tengah 94221'],
+            ['kode' => '52.06.10.2005', 'kelurahan' => 'Lere', 'kecamatan' => 'Parado', 'kota' => 'Kab. Bima', 'provinsi' => 'Nusa Tenggara Barat', 'kodepos' => '84170', 'search' => 'lere parado kab bima nusa tenggara barat 84170'],
+        ]);
+        // The areas this site resolved for them (ORD-30 review: the kode counts only with its resolved area).
+        Cache::put('wilayah-area-v1:72.71.02.1009', 'IDPALUBARAT94221', now()->addHour());
+        Cache::put('biteship-area-label:IDPALUBARAT94221', 'Palu Barat, Palu, Sulawesi Tengah. 94221', now()->addHour());
+        Cache::put('wilayah-area-v1:52.06.10.2005', 'IDPARADO84170', now()->addHour());
+        Cache::put('biteship-area-label:IDPARADO84170', 'Parado, Bima, Nusa Tenggara Barat. 84170', now()->addHour());
+        $order = $this->v2Order(null);
+        $token = $order->customer_token_encrypted;
+        $form = ['customer_name' => 'E2E Uji Link Pin', 'customer_phone' => '080000000101', 'customer_address' => 'Jl. Sintetis No. 1, patokan uji',
+            'packaging' => 'paperbag', 'payment_preference' => 'qris', 'delivery' => 'intercity', 'shipping_option' => 'manual'];
+        $palu = ['delivery_area_kode' => '72.71.02.1009', 'delivery_area_id' => 'IDPALUBARAT94221'];
+
+        // A Palu kode without its resolved area is not trusted on its own; the area decides (here: none, luar kota).
+        $this->post(route('orders.customer.submit', $this->v2Order(null)->customer_token_encrypted), $form + ['delivery_area_kode' => '72.71.02.1009', 'delivery_area_id' => 'IDPARADO84170'])
+            ->assertSessionHasNoErrors();
+
+        // After a JSON request the refusal still returns to the order page (not to the JSON).
+        $this->getJson(route('cart.data'))->assertOk();
+        $this->post(route('orders.customer.submit', $token), $form + $palu)
+            ->assertRedirect(route('orders.customer.show', $token))->assertSessionHasErrors(['pin_latitude' => 'Tandai titik alamat di peta.']);
+        $this->assertSame('awaiting_customer', $order->fresh()->stage);
+        $this->post(route('orders.customer.submit', $token), $form + $palu + ['pin_latitude' => '-0.4500000', 'pin_longitude' => '119.8000000'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame('https://www.google.com/maps?q=-0.450000,119.800000', $order->fresh()->location_url, 'kept outside the instant area too');
+
+        // Outside the three areas, and Ambil di toko, need none.
+        $other = $this->v2Order(null);
+        $this->post(route('orders.customer.submit', $other->customer_token_encrypted), $form + ['delivery_area_kode' => '52.06.10.2005', 'delivery_area_id' => 'IDPARADO84170'])->assertSessionHasNoErrors();
+        $pickup = $this->v2Order(null);
+        $this->post(route('orders.customer.submit', $pickup->customer_token_encrypted), ['delivery' => 'pickup', 'shipping_option' => 'pickup', 'customer_address' => '', 'delivery_area_kode' => '72.71.02.1009'] + $form)
+            ->assertSessionHasNoErrors();
     }
 
     public function test_an_order_link_with_ongkir_set_by_staff_still_asks_the_pin(): void

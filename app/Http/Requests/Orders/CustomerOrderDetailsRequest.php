@@ -3,8 +3,10 @@
 namespace App\Http\Requests\Orders;
 
 use App\Actions\Orders\ShippingQuotes;
+use App\Actions\Orders\WilayahAreas;
 use App\Models\OnlineOrder;
 use App\Support\DeliveryPin;
+use App\Support\Wilayah;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -33,14 +35,21 @@ class CustomerOrderDetailsRequest extends FormRequest
             return array_merge($rules, [
                 'shipping_option' => ['required', 'string', 'regex:/^(manual|pickup|[A-Za-z0-9]{20})$/'],
                 'delivery_area_id' => ['nullable', 'string', 'max:64'],
+                'delivery_area_kode' => ['nullable', 'string', 'regex:'.Wilayah::KODE_PATTERN],
                 'address' => ['nullable', 'string', 'max:500', 'required_unless:fulfillment,pickup', 'min:10'],
-            ]);
+            ], DeliveryPin::deliveryRules('fulfillment', $this->pinRequired()));
         }
 
         // ORD-10: asked only for a local courier, and only while the link may still set it.
         return $rules + ['shipping_payment' => ['exclude_unless:fulfillment,local_delivery', $this->asksShippingPayment() ? 'required' : 'nullable',
             Rule::in(array_keys(OnlineOrder::CUSTOMER_SHIPPING_PAYMENTS))]]
             + $this->pinRules();
+    }
+
+    /** Like the checkout: a refused form goes back to the order page, never to a JSON lookup it made meanwhile. */
+    protected function getRedirectUrl(): string
+    {
+        return route('orders.customer.show', (string) $this->route('token'));
     }
 
     /** ORD-23 (Owner 2026-11-15): the delivery pin is required with "Pengiriman Dalam Kota" while the link asks for it. */
@@ -70,6 +79,11 @@ class CustomerOrderDetailsRequest extends FormRequest
             }
             $order = $this->order();
             $this->quote = app(ShippingQuotes::class)->forOrder($order)->resolve($option, ShippingQuotes::orderCart($order), (string) $this->input('fulfillment'));
+            // ORD-30 review: a J&T option is priced to one area; it must be the destination posted with it.
+            $quotedArea = $this->quote['destination']['area_id'] ?? null;
+            if ($quotedArea !== null && $quotedArea !== $this->input('delivery_area_id')) {
+                $this->quote = null;
+            }
             if ($this->quote === null) {
                 $validator->errors()->add('shipping_option', 'Pilihan ongkir sudah tidak berlaku (lewat 30 menit atau pesanan berubah). Pilih kurir lagi, lalu kirim.');
             }
@@ -79,7 +93,7 @@ class CustomerOrderDetailsRequest extends FormRequest
     /**
      * ORD-26: what the customer chose on the order link, or null when the link does not offer priced options.
      *
-     * @return array{option: string, quote: ?array, area_label: ?string}|null
+     * @return array{option: string, quote: ?array, area_label: ?string, place: ?array}|null
      */
     public function shipping(): ?array
     {
@@ -91,7 +105,20 @@ class CustomerOrderDetailsRequest extends FormRequest
             'option' => (string) $this->input('shipping_option'),
             'quote' => $this->quote,
             'area_label' => ShippingQuotes::areaLabel((string) $this->input('delivery_area_id')),
+            // ORD-30: the kelurahan picked from the list, when this site resolved it to that very area.
+            'place' => WilayahAreas::destination($this->input('delivery_area_kode'), $this->input('delivery_area_id')),
         ];
+    }
+
+    /** ORD-30: like the checkout: an instant price already carries its pin; otherwise the destination decides. */
+    private function pinRequired(): bool
+    {
+        $option = $this->input('shipping_option');
+        if (is_string($option) && ($order = $this->order()) && app(ShippingQuotes::class)->forOrder($order)->kind($option) === 'instant') {
+            return false;
+        }
+
+        return DeliveryPin::requiredForDestination($this->input('delivery_area_kode'), $this->input('delivery_area_id'), $this->input('fulfillment'));
     }
 
     private function picksShipping(): bool
@@ -110,7 +137,8 @@ class CustomerOrderDetailsRequest extends FormRequest
     {
         // ORD-26: the shared shipping block names its fields as the checkout does.
         if ($this->picksShipping()) {
-            $this->merge(['fulfillment' => $this->input('delivery'), 'address' => $this->input('customer_address')]);
+            $this->merge(['fulfillment' => DeliveryPin::manualDelivery((string) $this->input('delivery'), $this->input('shipping_option'), $this->input('pin_latitude'), $this->input('pin_longitude')),
+                'address' => $this->input('customer_address')]);
         }
         $this->normalizeCustomerDetails();
     }
@@ -125,9 +153,10 @@ class CustomerOrderDetailsRequest extends FormRequest
         return $this->customerDetailMessages() + [
             'payment_preference.required' => 'Pilih metode pembayaran.',
             'shipping_payment.required' => 'Pilih metode pembayaran ongkir.',
-            'pin_latitude.required' => 'Tentukan titik antar di peta.',
-            'pin_latitude.between' => 'Titik antar harus di Palu dan sekitarnya.',
-            'pin_longitude.between' => 'Titik antar harus di Palu dan sekitarnya.',
+            'pin_latitude.required' => $this->picksShipping() ? DeliveryPin::REQUIRED_IN_AREA : 'Tentukan titik antar di peta.',
+            'pin_longitude.required_with' => DeliveryPin::REQUIRED_IN_AREA,
+            'pin_latitude.between' => $this->picksShipping() ? 'Titik alamat tidak terbaca. Pasang titik lagi di peta.' : 'Titik antar harus di Palu dan sekitarnya.',
+            'pin_longitude.between' => $this->picksShipping() ? 'Titik alamat tidak terbaca. Pasang titik lagi di peta.' : 'Titik antar harus di Palu dan sekitarnya.',
             'shipping_option.required' => 'Isi kecamatan atau kota tujuan, lalu pilih pengiriman.',
             'shipping_option.regex' => 'Pilih pengiriman lagi.',
             'address.required_unless' => 'Isi alamat lengkap.',

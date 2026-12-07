@@ -37,7 +37,8 @@ export function bindRecipientRequest(root, win = window) {
     if (!form) return;
     const messages = JSON.parse(root.dataset.messages || '{}');
     const control = (name) => form.querySelector(`[name="${name}"]`);
-    const fulfillment = () => control('fulfillment')?.value ?? '';
+    // ORD-30: "Cara menerima" is a set of radios now (a select elsewhere): the checked one counts.
+    const fulfillment = () => form.querySelector('[name="fulfillment"]:checked, select[name="fulfillment"]')?.value ?? '';
     const message = root.querySelector('[data-ask-message]');
     const status = root.querySelector('[data-ask-status]');
     const link = root.querySelector('[data-ask-whatsapp]');
@@ -104,10 +105,10 @@ export function bindRecipientRequest(root, win = window) {
         showMessage();
         refreshLink();
     });
-    control('fulfillment')?.addEventListener('change', () => {
+    form.querySelectorAll('[name="fulfillment"]').forEach((choice) => choice.addEventListener('change', () => {
         showMessage();
         refreshLink();
-    });
+    }));
     ['input', 'change'].forEach((type) => control('customer_phone')?.addEventListener(type, () => {
         // The old link would open the old number: it goes at once and comes back for the number as typed.
         showLink(null);
