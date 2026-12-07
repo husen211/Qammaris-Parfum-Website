@@ -11,7 +11,8 @@ if not re.fullmatch(r"[a-f0-9]{40}", revision):
 if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != revision:
     raise SystemExit("Revision does not match checkout")
 tracked = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")
-prefixes = ("app/", "bootstrap/", "config/", "database/migrations/", "resources/", "routes/", "public/", "tools/hostinger/")
+# database/data/ holds committed reference files a migration loads (ORD-30 kelurahan list), never runtime data.
+prefixes = ("app/", "bootstrap/", "config/", "database/migrations/", "database/data/", "resources/", "routes/", "public/", "tools/hostinger/")
 roots = {"artisan", "composer.json", "composer.lock"}
 # bootstrap/cache ships only its .gitignore: the folder must exist for artisan run from the package (OPS-DEPLOY-01),
 # but no cache file from the build machine may travel with the release.
