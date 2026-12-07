@@ -430,7 +430,7 @@ class DeliveryPinGuardTest extends TestCase
 
         foreach ($pages as $id => $page) {
             $html = $page->getContent();
-            $page->assertSee('data-pin-card-map', false)->assertSee('Cek di Google Maps')
+            $page->assertSee('data-pin-card-map', false)->assertDontSee('Cek di Google Maps')->assertDontSee('data-pin-maps', false)
                 ->assertDontSee('data-open-map', false)->assertDontSee('data-map-dialog', false)->assertDontSee('data-use-pin', false)->assertDontSee('data-locate-me', false)
                 ->assertDontSee('Pasang titik di peta')->assertDontSee('Ubah titik di peta')->assertDontSee('data-pin-paste-input', false)
                 // The store guard and the kecamatan centres still reach the card's script.
@@ -443,12 +443,10 @@ class DeliveryPinGuardTest extends TestCase
             $this->assertMatchesRegularExpression('/<p id="'.$id.'-status" data-pin-status role="status" aria-live="polite"/', $html);
             // One map per form, labelled for the keyboard.
             $this->assertSame(1, preg_match_all('/<div data-map class="qm-map[^"]*" role="application" aria-label="[^"]+"/', $html), $id);
-            // The Google Maps check link opens the exact point in a new tab and has a decorative icon.
-            $this->assertMatchesRegularExpression('/<a href="[^"]*" target="_blank" rel="noopener noreferrer" data-pin-maps[^>]*>\s*<svg[^>]*aria-hidden="true"[^>]*>.*?<\/svg>\s*Cek di Google Maps<\/a>/s', $html);
+            // Owner 2026-12-07: the card holds the Google map, so there is no "Cek di Google Maps" link beside it.
         }
 
-        // With a pin the map is shown and the link is the exact point; the map hides while another way of receiving is chosen.
-        $pages['location_url']->assertSee('href="https://www.google.com/maps?q=-0.938500,119.905500" target="_blank"', false);
+        // With a pin the map is shown; it hides while another way of receiving is chosen.
         $this->assertMatchesRegularExpression('/<div data-pin-card-map\s*>/', $pages['location_url']->getContent());
         $this->assertMatchesRegularExpression('/<div data-pin-card-map\s+hidden\s*>/', $pages['new-order-location-url']->getContent());
         $pages['new-order-location-url']->assertSee('Tempel Sharelok, link Google Maps, atau koordinat dari customer.');
@@ -484,10 +482,10 @@ class DeliveryPinGuardTest extends TestCase
         $this->get(route('admin.orders.show', $empty))->assertSee('data-pin-state="needed"', false)->assertSee('(wajib)')
             ->assertSee('Belum ada titik antar.');
 
-        // With a pin: what was read, to compare with the written address, and the Google Maps check link.
+        // With a pin: what was read, to compare with the written address; the map in the card replaces the check link.
         $filled = $this->v2Order('local_delivery', ['location_url' => self::PETOBO]);
         $this->get(route('admin.orders.show', $filled))->assertSee('data-pin-state="ok"', false)->assertSee('Titik terbaca: ±6,8 km dari toko · sekitar Palu Selatan')
-            ->assertSee('Cek di Google Maps')->assertSee('https://www.google.com/maps?q=-0.938500,119.905500', false);
+            ->assertDontSee('Cek di Google Maps');
         $this->get(route('admin.orders.v2.edit', $filled))->assertSee('data-pin-state="ok"', false)->assertSee('Titik terbaca: ±6,8 km dari toko · sekitar Palu Selatan');
 
         // An older order with the pin on the store, or a Sharelok that was stored unread: said in the field itself.

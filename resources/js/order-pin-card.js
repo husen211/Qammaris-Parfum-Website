@@ -8,6 +8,7 @@
 import { pinCard, placeTexts, pointFromText } from './checkout-shipping/logic.js';
 import { createPinMap } from './checkout-shipping/pin-map.js';
 import { suggestionList } from './checkout-shipping/suggestion-list.js';
+import { pinTextIntent } from './checkout-shipping/logic.js';
 
 document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) => {
     const input = field.dataset.pinUrl ? document.getElementById(field.dataset.pinUrl) : null;
@@ -65,10 +66,13 @@ document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) =>
     const card = pinCard({ input }, cardConfig, { ...texts, get empty() { return mapShown() ? texts.empty : texts.emptyPlain; } }, { show, readLink, needed, byCustomer, places: Boolean(placesList) });
     card.adopt(field.dataset.pinState);
 
-    // ORD-30: Google place suggestions for typed words; nothing is asked until "Cari" or Enter.
+    // ORD-30: Google place suggestions for typed words. Owner 2026-12-07: they open by themselves a short pause after
+    // typing stops, as on Google Maps; "Cari" and Enter still ask at once. Links and coordinates are never looked up.
     const list = placesList ? suggestionList({ input, list: placesList, idPrefix: `${input.id}-place` }) : null;
     let places = null;
     let asked = 0;
+    let typing = null;
+    const TYPING_PAUSE = 300;
     const lookUp = async () => {
         const query = input.value.trim();
         const run = ++asked;
@@ -103,11 +107,14 @@ document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) =>
         });
         input.addEventListener('input', () => {
             asked += 1;
+            clearTimeout(typing);
             list.close();
             if (input.value.trim() === '') places?.end();
+            if (pinTextIntent(input.value) === 'search') typing = setTimeout(lookUp, TYPING_PAUSE);
         });
         // ORD-30 review: closing the list without a pick ends the Places session.
         input.addEventListener('blur', () => {
+            clearTimeout(typing);
             list.close();
             places?.end();
         });
@@ -133,6 +140,7 @@ document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) =>
         if (result === 'empty') input.focus();
         // ORD-30: words to look up: the suggestions open under the field, which takes the focus for the arrow keys.
         if (result === 'places' && list) {
+            clearTimeout(typing);
             input.focus();
             lookUp();
         }

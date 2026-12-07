@@ -21,8 +21,8 @@
     Dalam Kota is chosen),
     $customerCourier (Owner 2026-12-06: the customer books the courier, so the pin is optional and the field says why).
 
-    ORD-30 (Owner 2026-12-07): with the Google map, words that are no link or coordinates are a place search: "Cari" or
-    Enter shows Google place suggestions under the field, and picking one moves the map (and fills the field) as a
+    ORD-30 (Owner 2026-12-07): with the Google map, words that are no link or coordinates are a place search: Google place
+    suggestions open under the field a short pause after typing stops (Owner 2026-12-07; "Cari" or Enter at once), and picking one moves the map (and fills the field) as a
     paste does. Pasting stays exactly as before.
 --}}
 @php
@@ -40,10 +40,10 @@
     // ORD-30 (Owner 2026-12-07): with the Google map the field also takes an address ("Tempel link atau cari alamat").
     $searchable = $withMap && (bool) config('services.google_maps.browser_key');
     $texts = [
-        'needed' => $searchable ? 'Belum ada titik antar. Tempel link atau ketik alamat, lalu tekan Cari.'
+        'needed' => $searchable ? 'Belum ada titik antar. Tempel link atau ketik alamat, lalu pilih dari daftar.'
             : ($withMap ? 'Belum ada titik antar. Tempel Sharelok dari customer, atau geser peta.' : 'Belum ada titik antar. Tempel Sharelok dari customer.'),
         'emptyPlain' => 'Tempel Sharelok, link Google Maps, atau koordinat dari customer.',
-        'empty' => $searchable ? 'Tempel Sharelok, link Google Maps, atau koordinat; atau ketik alamat lalu tekan Cari.'
+        'empty' => $searchable ? 'Tempel Sharelok, link Google Maps, atau koordinat; atau ketik alamat lalu pilih dari daftar.'
             : 'Tempel Sharelok, link Google Maps, atau koordinat; atau geser peta.',
         'loading' => 'Membaca link Sharelok…',
         'wait' => 'Link Sharelok masih dibaca. Tunggu sampai titiknya terbaca, lalu simpan lagi.',
@@ -52,7 +52,7 @@
         'outside' => 'Koordinat harus di Palu dan sekitarnya.',
         'store' => DeliveryPin::AT_STORE_STAFF,
         'failed' => 'Link belum bisa dibaca sekarang. Coba lagi sebentar, atau tempel koordinatnya.',
-        'searchHint' => 'Tekan Cari untuk mencari alamat ini.',
+        'searchHint' => 'Pilih alamat dari daftar.',
         'ok' => 'Titik terbaca: ',
         'movedGiven' => 'Digeser dari titik yang ditempel; tekan Cari untuk kembali.',
         // The point the page opened with is the saved pin, or what was sent before when the form came back refused.
@@ -130,7 +130,10 @@
         <span data-coverage-text></span>
         <button type="button" data-coverage-switch class="min-h-11 rounded-lg border border-black bg-white px-4 text-sm font-semibold text-gray-900 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black">Ganti</button>
     </div>
-    <a href="{{ $showsPoint ? MapsLink::url($point) : '#' }}" target="_blank" rel="noopener noreferrer" data-pin-maps data-pin-chosen @unless ($showsPoint) hidden @endunless class="mt-1 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-gray-900 underline underline-offset-2"><x-icon name="google-maps" class="text-[1.15rem]" />Cek di Google Maps</a>
+    {{-- Owner 2026-12-07: with the Google map in the card there is no "Cek di Google Maps"; only a card without a map keeps it. --}}
+    @unless ($withMap)
+        <a href="{{ $showsPoint ? MapsLink::url($point) : '#' }}" target="_blank" rel="noopener noreferrer" data-pin-maps data-pin-chosen @unless ($showsPoint) hidden @endunless class="mt-1 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-gray-900 underline underline-offset-2"><x-icon name="google-maps" class="text-[1.15rem]" />Cek di Google Maps</a>
+    @endunless
 </div>
 @once
     @vite('resources/js/order-pin-card.js')

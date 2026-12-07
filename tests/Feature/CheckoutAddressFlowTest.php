@@ -253,8 +253,8 @@ class CheckoutAddressFlowTest extends TestCase
         config(['services.google_maps.browser_key' => 'synthetic-browser-key']);
         $this->get(route('admin.orders.create'))->assertOk()->assertSee('placeholder="Tempel link atau cari alamat"', false)
             ->assertSee('data-pin-places', false)->assertSee('role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="new-order-location-url-places"', false)
-            ->assertSee('Tekan Cari untuk mencari alamat ini.')
-            ->assertSee('Tempel Sharelok, link Google Maps, atau koordinat; atau ketik alamat lalu tekan Cari.')
+            ->assertSee('Pilih alamat dari daftar.')
+            ->assertSee('Tempel Sharelok, link Google Maps, atau koordinat; atau ketik alamat lalu pilih dari daftar.')
             // Paste stays: the signed-in Sharelok reader is still on the card.
             ->assertSee('data-pin-read-url="'.route('admin.orders.pin.read').'"', false);
     }
