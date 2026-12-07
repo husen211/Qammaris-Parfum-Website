@@ -462,6 +462,9 @@ export const MAP_MOVE_PIXELS = 1.5;
  * - ORD-30 (`places`: the page can search Google places): words that are no link or coordinates are a place to look
  *   up, not an error: the line says to press "Cari" (`texts.searchHint`), "Cari"/Enter answer 'places' so the page
  *   shows suggestions, and `choose(point)` takes the picked place like a paste.
+ * - Owner 2026-12-07: `choose(point, name)` keeps the place's name in the field instead of turning it into a link; the
+ *   point is what `value()` answers (the page saves that), a drag moves the point under the same name, and typing
+ *   replaces the name. A link or coordinates staff typed still show as typed.
  *
  * `show(state, text, point)` paints the card (state: empty | needed | loading | error | ok). `map` (attached once
  * it exists) is { center(), zoom(), setView(point, zoom), onSettle(callback) }.
@@ -479,6 +482,8 @@ export function pinCard({ input }, config, texts, { show, readLink, needed = () 
     // field ('' on the store), null while the field holds staff's own text.
     let given = held ? { point: held, opened: true } : null;
     let written = null;
+    // A place picked from the suggestions: the field shows `name`, and `link` is the point that is saved.
+    let label = null;
     const reader = latestRead(readLink, { timeout });
     const paint = (next, text, point = null) => {
         state = next;
@@ -493,13 +498,13 @@ export function pinCard({ input }, config, texts, { show, readLink, needed = () 
     const mapWrote = () => written !== null && input.value.trim() === written;
     // The map was moved off the point staff gave: the line says so and names the way back.
     const away = () => (given && map && mapWrote() && pixelsApart(map.center(), given.point, map.zoom()) > MAP_MOVE_PIXELS
-        ? (given.opened ? texts.movedOpened : texts.movedGiven) : '');
+        ? (given.opened ? texts.movedOpened : given.picked ? (texts.movedPicked ?? texts.movedGiven) : texts.movedGiven) : '');
     const withWayBack = (text, joint = ' ') => (away() ? `${text}${joint}${away()}` : text);
     const none = () => paint(needed() ? 'needed' : 'empty', withWayBack(needed() ? texts.needed : byCustomer() ? texts.emptyCustomer : texts.empty));
-    const settle = (found, { fromLink = false, fromMap = false } = {}) => {
+    const settle = (found, { fromLink = false, fromMap = false, picked = false } = {}) => {
         held = found.kind === 'ok' ? found.point : null;
         // What staff gave replaces the remembered point; what the map wrote does not.
-        if (!fromMap) given = held ? { point: held, opened: false } : null;
+        if (!fromMap) given = held ? { point: held, opened: false, picked } : null;
         switch (found.kind) {
             case 'ok':
                 paint('ok', withWayBack(texts.ok + pinReadText(found.point, config.origin, config.kecamatan), '. '), found.point);
@@ -516,9 +521,14 @@ export function pinCard({ input }, config, texts, { show, readLink, needed = () 
     // "Cari" or Enter on a field the map wrote: back to the point staff gave, which stays the remembered one.
     const goBack = () => {
         stop();
-        written = null;
         held = given.point;
-        input.value = MAPS_URL(held);
+        if (label) {
+            label.link = MAPS_URL(held);
+            written = label.name;
+        } else {
+            written = null;
+            input.value = MAPS_URL(held);
+        }
         paint('ok', texts.ok + pinReadText(held, config.origin, config.kecamatan), held);
         place(held, Math.max(map?.zoom() ?? 0, 17));
     };
@@ -543,6 +553,9 @@ export function pinCard({ input }, config, texts, { show, readLink, needed = () 
     };
     const evaluate = (wait) => {
         stop();
+        // The field still shows the picked place (another way of receiving was chosen): its point is read again.
+        if (label && input.value.trim() === label.name) return settle(pinFieldState(label.link, config), { fromMap: true });
+        label = null;
         written = null;
         const value = input.value.trim();
         const found = pinFieldState(value, config);
@@ -571,13 +584,19 @@ export function pinCard({ input }, config, texts, { show, readLink, needed = () 
         const found = pinFieldState(`${center[0].toFixed(6)}, ${center[1].toFixed(6)}`, config);
         // On the store again: no pin, the field is empty rather than a point nobody may save.
         if (found.kind === 'store') {
+            label = null;
             input.value = '';
             written = '';
 
             return settle({ kind: 'empty' }, { fromMap: true });
         }
-        input.value = MAPS_URL(center);
-        written = input.value;
+        if (label) {
+            label.link = MAPS_URL(center);
+            written = label.name;
+        } else {
+            input.value = MAPS_URL(center);
+            written = input.value;
+        }
         settle(found, { fromMap: true });
     };
 
@@ -615,11 +634,27 @@ export function pinCard({ input }, config, texts, { show, readLink, needed = () 
 
             return places && pinTextIntent(input.value) === 'search' ? 'places' : 'read';
         },
-        /** ORD-30: a place picked from the suggestions is taken like pasted coordinates. */
-        choose: (point) => {
-            input.value = MAPS_URL(point);
-            evaluate(0);
+        /**
+         * ORD-30: a place picked from the suggestions is taken like pasted coordinates. With its name (Owner
+         * 2026-12-07) the field keeps showing the name and `value()` is the point.
+         */
+        choose: (point, name = '') => {
+            const link = MAPS_URL(point);
+            if (!name.trim()) {
+                input.value = link;
+                evaluate(0);
+
+                return;
+            }
+            stop();
+            label = { name: name.trim(), link };
+            input.value = label.name;
+            settle(pinFieldState(link, config), { picked: true });
+            // Set after the line is painted: the map is only now on the point, so it is not "digeser".
+            written = label.name;
         },
+        /** What the form saves: the picked place's point, otherwise the field as it is. */
+        value: () => (label ? label.link : input.value),
         /** "Cara menerima" changed: the same empty card says whether the pin is required. */
         markNeeded: () => { if (['empty', 'needed'].includes(state)) none(); },
         state: () => state,

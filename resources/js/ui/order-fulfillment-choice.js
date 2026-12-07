@@ -78,7 +78,9 @@ export function bindFulfillmentChoice(root) {
     const checkCoverage = () => {
         if (!notice) return;
         // Only a point the card shows as read counts; while it is empty, read or refused there is nothing to compare.
-        const point = pinField && ['ok', 'error'].includes(pinField.dataset.pinState) ? pointFromText(pinInput?.value) : null;
+        // The saved point is the hidden field order-pin-card.js adds (the visible one may show a picked place's name).
+        const pinValue = (pinField?.querySelector('[data-pin-value]') ?? pinInput)?.value;
+        const point = pinField && ['ok', 'error'].includes(pinField.dataset.pinState) ? pointFromText(pinValue) : null;
         offer = pinField?.getClientRects().length ? coverageNotice(chosen(), point, area, labels) : null;
         notice.hidden = !offer;
         if (offer && noticeText.textContent !== offer.text) noticeText.textContent = offer.text;

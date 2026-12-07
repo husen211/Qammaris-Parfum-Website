@@ -26,6 +26,7 @@ const texts = {
     ok: 'Titik terbaca: ',
     movedGiven: 'Digeser dari titik yang ditempel; tekan Cari untuk kembali.',
     movedOpened: 'Digeser dari titik tersimpan; tekan Cari untuk kembali.',
+    movedPicked: 'Digeser dari alamat yang dipilih; tekan Cari untuk kembali.',
     searchHint: 'Tekan Cari untuk mencari tempat ini di Google Maps.',
 };
 const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -517,4 +518,47 @@ test('ORD-30: a picked suggestion is taken like pasted coordinates, and "Cari" c
     assert.notEqual(ui.input.value, PETOBO_URL);
     assert.equal(ui.card.search(), 'read');
     assert.deepEqual(ui.map.at, petobo);
+});
+
+test('Owner 2026-12-07: a picked suggestion keeps its name in the field; the saved value is its point', () => {
+    const ui = cardUi({ places: true });
+    ui.input.value = 'azko palu';
+    ui.card.search();
+    ui.card.choose(petobo, 'AZKO Living Plaza Palu');
+    assert.equal(ui.input.value, 'AZKO Living Plaza Palu');
+    assert.equal(ui.card.value(), PETOBO_URL);
+    assert.deepEqual(ui.map.at, petobo);
+    assert.equal(ui.last().state, 'ok');
+    assert.doesNotMatch(ui.last().text, /Digeser/);
+
+    // A drag moves the saved point under the same name, and the line names the way back.
+    ui.map.dragTo([-0.93, 119.9]);
+    assert.equal(ui.input.value, 'AZKO Living Plaza Palu');
+    assert.equal(ui.card.value(), 'https://www.google.com/maps?q=-0.930000,119.900000');
+    assert.match(ui.last().text, /Digeser dari alamat yang dipilih/);
+    assert.equal(ui.card.search(), 'read');
+    assert.deepEqual(ui.map.at, petobo);
+    assert.equal(ui.input.value, 'AZKO Living Plaza Palu');
+    assert.equal(ui.card.value(), PETOBO_URL);
+
+    // Another way of receiving reads the same point again, not the name.
+    ui.card.refresh();
+    assert.equal(ui.last().state, 'ok');
+    assert.equal(ui.card.value(), PETOBO_URL);
+
+    // Typing replaces the name: the field is what is saved again.
+    ui.input.value = '-0.9385, 119.9055';
+    ui.card.refresh();
+    assert.equal(ui.card.value(), '-0.9385, 119.9055');
+});
+
+test('Owner 2026-12-07: a pasted link or a drag without a picked place still writes the link into the field', () => {
+    const ui = cardUi({ places: true });
+    ui.input.value = PETOBO_URL;
+    ui.card.refresh();
+    ui.map.dragTo([-0.93, 119.9]);
+    assert.equal(ui.input.value, 'https://www.google.com/maps?q=-0.930000,119.900000');
+    assert.equal(ui.card.value(), ui.input.value);
+    ui.card.choose(petobo);
+    assert.equal(ui.input.value, PETOBO_URL);
 });

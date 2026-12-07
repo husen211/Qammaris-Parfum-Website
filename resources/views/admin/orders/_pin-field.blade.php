@@ -22,8 +22,9 @@
     $customerCourier (Owner 2026-12-06: the customer books the courier, so the pin is optional and the field says why).
 
     ORD-30 (Owner 2026-12-07): with the Google map, words that are no link or coordinates are a place search: Google place
-    suggestions open under the field a short pause after typing stops (Owner 2026-12-07; "Cari" or Enter at once), and picking one moves the map (and fills the field) as a
-    paste does. Pasting stays exactly as before.
+    suggestions open under the field a short pause after typing stops (Owner 2026-12-07; "Cari" or Enter at once), and picking one moves the map as a
+    paste does. The field keeps the place's name (Owner 2026-12-07: a link there is confusing); the script saves its
+    point through a hidden `location_url`. Pasting stays exactly as before.
 --}}
 @php
     $value = trim((string) ($pinValue ?? ''));
@@ -55,6 +56,7 @@
         'searchHint' => 'Pilih alamat dari daftar.',
         'ok' => 'Titik terbaca: ',
         'movedGiven' => 'Digeser dari titik yang ditempel; tekan Cari untuk kembali.',
+        'movedPicked' => 'Digeser dari alamat yang dipilih; tekan Cari untuk kembali.',
         // The point the page opened with is the saved pin, or what was sent before when the form came back refused.
         'movedOpened' => session()->hasOldInput('location_url') ? 'Digeser dari titik sebelumnya; tekan Cari untuk kembali.' : 'Digeser dari titik tersimpan; tekan Cari untuk kembali.',
         'required' => '(wajib)',
