@@ -363,11 +363,12 @@ class CheckoutAddressFlowTest extends TestCase
         // A Bima kode with the Palu area: not the pair this site resolved, so the area decides.
         $this->post(route('cart.checkout'), $this->form('intercity', ['shipping_option' => $option(), 'delivery_area_id' => $palu['id'], 'delivery_area_kode' => self::BIMA_LERE]))
             ->assertSessionHasErrors('pin_latitude');
-        // No area, or one this site never answered: nothing vouches for the destination, so the pin is needed.
+        // No area this site can vouch for: Dalam Kota (only ever Palu, Sigi or Donggala) still needs the pin, and a
+        // Palu J&T price sent with an area this site never answered is refused as stale.
         $this->post(route('cart.checkout'), $this->form('local_delivery', ['shipping_option' => 'manual', 'shipping_payment' => 'added_to_transfer']))
             ->assertSessionHasErrors('pin_latitude');
-        $this->post(route('cart.checkout'), $this->form('intercity', ['shipping_option' => $option(), 'delivery_area_id' => 'IDNEVERANSWERED', 'delivery_area_kode' => self::BIMA_LERE]))
-            ->assertSessionHasErrors('pin_latitude');
+        $this->post(route('cart.checkout'), $this->form('intercity', ['shipping_option' => $option(), 'delivery_area_id' => 'IDNEVERANSWERED', 'delivery_area_kode' => self::LERE]))
+            ->assertSessionHasNoErrors()->assertRedirect(route('cart.checkout.show'))->assertSessionHas('error');
         // A J&T price for Palu sent with the Bima area (which needs no pin) is a stale price: refused, nothing made.
         $this->post(route('cart.checkout'), $this->form('intercity', ['shipping_option' => $option(), 'delivery_area_id' => $bima['id'], 'delivery_area_kode' => self::BIMA_LERE]))
             ->assertSessionHasNoErrors()->assertRedirect(route('cart.checkout.show'))->assertSessionHas('error');

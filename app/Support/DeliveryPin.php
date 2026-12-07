@@ -181,10 +181,11 @@ final class DeliveryPin
     /**
      * ORD-30 review: whether a delivery to the posted destination needs a pin, decided from what this site resolved,
      * never from the browser's kode alone. The kelurahan counts only with the Biteship area this site resolved it to;
-     * otherwise Biteship's own label of the posted area decides ("Palu Barat, Palu, Sulawesi Tengah. 94221"). A
-     * destination this site cannot vouch for (no area, or an area it never answered) needs the pin.
+     * otherwise Biteship's own label of the posted area decides ("Palu Barat, Palu, Sulawesi Tengah. 94221"). With
+     * no area this site can vouch for (none posted, or one it never answered), Pengiriman Dalam Kota still needs the
+     * pin: it only exists in those areas. A J&T price is checked against the posted area separately.
      */
-    public static function requiredForDestination(mixed $kode, mixed $areaId): bool
+    public static function requiredForDestination(mixed $kode, mixed $areaId, mixed $delivery = null): bool
     {
         $areaId = is_string($areaId) ? $areaId : null;
         if ($place = WilayahAreas::destination(is_string($kode) ? $kode : null, $areaId)) {
@@ -192,7 +193,7 @@ final class DeliveryPin
         }
         $label = $areaId !== null ? ShippingQuotes::areaLabel($areaId) : null;
 
-        return $label === null || self::requiredForLabel($label);
+        return $label === null ? $delivery === 'local_delivery' : self::requiredForLabel($label);
     }
 
     /** ORD-30 review: the same rule for a Biteship area label: its city (second part) and province (third part). */

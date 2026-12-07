@@ -37,7 +37,7 @@ class CustomerOrderDetailsRequest extends FormRequest
                 'delivery_area_id' => ['nullable', 'string', 'max:64'],
                 'delivery_area_kode' => ['nullable', 'string', 'regex:'.Wilayah::KODE_PATTERN],
                 'address' => ['nullable', 'string', 'max:500', 'required_unless:fulfillment,pickup', 'min:10'],
-            ], DeliveryPin::deliveryRules('fulfillment', DeliveryPin::requiredForDestination($this->input('delivery_area_kode'), $this->input('delivery_area_id'))));
+            ], DeliveryPin::deliveryRules('fulfillment', $this->pinRequired()));
         }
 
         // ORD-10: asked only for a local courier, and only while the link may still set it.
@@ -108,6 +108,17 @@ class CustomerOrderDetailsRequest extends FormRequest
             // ORD-30: the kelurahan picked from the list, when this site resolved it to that very area.
             'place' => WilayahAreas::destination($this->input('delivery_area_kode'), $this->input('delivery_area_id')),
         ];
+    }
+
+    /** ORD-30: like the checkout: an instant price already carries its pin; otherwise the destination decides. */
+    private function pinRequired(): bool
+    {
+        $option = $this->input('shipping_option');
+        if (is_string($option) && ($order = $this->order()) && app(ShippingQuotes::class)->forOrder($order)->kind($option) === 'instant') {
+            return false;
+        }
+
+        return DeliveryPin::requiredForDestination($this->input('delivery_area_kode'), $this->input('delivery_area_id'), $this->input('fulfillment'));
     }
 
     private function picksShipping(): bool

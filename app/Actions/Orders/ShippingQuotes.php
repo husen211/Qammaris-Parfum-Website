@@ -243,6 +243,12 @@ class ShippingQuotes
     }
 
     /** An unexpired option this session was shown. */
+    /** ORD-30 review: the kind of a stored option (instant, jnt), or null when it is unknown or expired. */
+    public function kind(string $id): ?string
+    {
+        return $this->stored($id)['kind'] ?? null;
+    }
+
     private function stored(string $id): ?array
     {
         $key = preg_match('/^[A-Za-z0-9]{20}$/', $id) ? $this->cacheKey($id) : null;

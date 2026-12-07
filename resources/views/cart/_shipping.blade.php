@@ -34,7 +34,7 @@
     // ORD-30 (Owner 2026-12-07): a destination in config pin_required_areas needs the pin, for every courier, decided
     // from the area this site resolved (DeliveryPin::requiredForDestination), never from the posted kode alone.
     $areaKode = old('delivery_area_kode');
-    $pinRequired = $areaLabel && \App\Support\DeliveryPin::requiredForDestination($areaKode, old('delivery_area_id'));
+    $pinRequired = $areaLabel && \App\Support\DeliveryPin::requiredForDestination($areaKode, old('delivery_area_id'), old('delivery'));
     // ORD-30 review: "pin required" and "instant couriers offered" are separate checks; either shows the Pin alamat card.
     $nearStore = $selectedKind === 'instant' || $pinRequired || ((bool) preg_match('/\b(palu|sigi|donggala)\b/i', (string) $areaLabel) && (bool) preg_match('/sulawesi tengah/i', (string) $areaLabel));
     $pinLatitude = $pinPoint[0] ?? null;

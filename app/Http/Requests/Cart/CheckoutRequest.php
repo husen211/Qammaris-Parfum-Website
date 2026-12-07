@@ -65,7 +65,21 @@ class CheckoutRequest extends FormRequest
             // ORD-30: the kelurahan picked from our own list; the server only trusts it with the area it resolved to.
             'delivery_area_kode' => $priced ? ['exclude_if:delivery,pickup', 'nullable', 'string', 'regex:'.Wilayah::KODE_PATTERN] : ['exclude'],
             'checkout_key' => ['required', 'uuid'],
-        ], $priced ? DeliveryPin::deliveryRules('delivery', DeliveryPin::requiredForDestination($this->input('delivery_area_kode'), $this->input('delivery_area_id'))) : []);
+        ], $priced ? DeliveryPin::deliveryRules('delivery', $this->pinRequired()) : []);
+    }
+
+    /**
+     * ORD-30: whether this delivery needs the customer's pin. An instant price is already priced to a pin (it becomes
+     * the order's pin), so only the other options ask.
+     */
+    private function pinRequired(): bool
+    {
+        $option = $this->input('shipping_option');
+        if (is_string($option) && app(ShippingQuotes::class)->kind($option) === 'instant') {
+            return false;
+        }
+
+        return DeliveryPin::requiredForDestination($this->input('delivery_area_kode'), $this->input('delivery_area_id'), $this->input('delivery'));
     }
 
     /** @return array<string, ?string> order details from the validated form */
