@@ -225,6 +225,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin', 'cache.head
             Route::get('/', 'index')->name('index');
             Route::get('{customer}', 'show')->whereNumber('customer')->name('show');
             Route::patch('{customer}', 'update')->whereNumber('customer')->name('update');
+            // ORD-31: staff correct a saved address; orders that used it keep their own copy.
+            Route::patch('{customer}/addresses/{address}', 'updateAddress')->whereNumber(['customer', 'address'])->name('addresses.update');
             Route::post('{customer}/addresses/{address}/archive', 'archiveAddress')->whereNumber(['customer', 'address'])->name('addresses.archive');
             Route::post('{customer}/anonymize', 'anonymize')->whereNumber('customer')->middleware('can:customers.delete')->name('anonymize');
         });

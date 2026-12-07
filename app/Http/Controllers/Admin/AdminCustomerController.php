@@ -6,6 +6,7 @@ use App\Actions\Orders\AnonymizeCustomer;
 use App\Actions\Orders\OnlineOrderCustomers;
 use App\Exceptions\OrderActionNotAllowed;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\CustomerAddressUpdateRequest;
 use App\Models\Customer;
 use App\Models\CustomerAddress;
 use App\Support\PhoneNumber;
@@ -40,7 +41,7 @@ class AdminCustomerController extends Controller
         return view('admin.customers.show', [
             'customer' => $customer,
             'orders' => $customer->orders()->with('items')->limit(50)->get(),
-            'addresses' => $customer->addresses()->get(),
+            'addresses' => $customer->addresses()->with('editor:id,name')->get(),
         ]);
     }
 
@@ -54,6 +55,19 @@ class AdminCustomerController extends Controller
         $customer->update($data);
 
         return redirect()->route('admin.customers.show', $customer)->with('success', 'Data pelanggan disimpan.');
+    }
+
+    /** ORD-31: the request scopes the address to this customer (404 otherwise); old orders keep their own copy. */
+    public function updateAddress(CustomerAddressUpdateRequest $request, Customer $customer, CustomerAddress $address, OnlineOrderCustomers $customers): RedirectResponse
+    {
+        $back = redirect()->to(route('admin.customers.show', $customer).'#alamat-'.$address->id);
+        try {
+            $customers->updateAddress($address, $request->address(), $request->user());
+        } catch (OrderActionNotAllowed $error) {
+            return $back->with('error', $error->getMessage());
+        }
+
+        return $back->with('success', 'Alamat disimpan. Pesanan lama tetap memakai alamat yang tercatat saat itu.');
     }
 
     public function archiveAddress(Request $request, Customer $customer, CustomerAddress $address, OnlineOrderCustomers $customers): RedirectResponse

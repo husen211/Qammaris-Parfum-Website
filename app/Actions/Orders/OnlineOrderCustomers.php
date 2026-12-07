@@ -3,6 +3,7 @@
 namespace App\Actions\Orders;
 
 use App\Exceptions\InvalidOrderTransition;
+use App\Exceptions\OrderActionNotAllowed;
 use App\Exceptions\OrderRevisionConflict;
 use App\Exceptions\OrderValidationFailed;
 use App\Models\Customer;
@@ -12,6 +13,7 @@ use App\Models\User;
 use App\Support\DeliveryPin;
 use App\Support\PhoneNumber;
 use Closure;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -119,6 +121,30 @@ class OnlineOrderCustomers
         if ($address->archived_at === null) {
             $address->forceFill(['archived_at' => now()])->save();
         }
+    }
+
+    /**
+     * ORD-31: staff correct a saved address. Orders that used it keep their own copy; only later picks see the change.
+     * Who edited and when are kept on the address. An archived address is not edited.
+     *
+     * @param  array{label: string, type: string, address: string, postcode: ?string, location_url: ?string}  $values
+     */
+    public function updateAddress(CustomerAddress $address, array $values, User $actor): CustomerAddress
+    {
+        abort_unless($actor->exists && Gate::forUser($actor)->allows('orders.manage'), 403);
+
+        return DB::transaction(function () use ($address, $values, $actor): CustomerAddress {
+            $locked = CustomerAddress::query()->whereKey($address->getKey())->lockForUpdate()->firstOrFail();
+            if ($locked->archived_at !== null) {
+                throw new OrderActionNotAllowed('Alamat ini sudah diarsipkan, jadi tidak bisa diubah.');
+            }
+            $locked->forceFill(Arr::only($values, ['label', 'type', 'address', 'postcode', 'location_url']));
+            if ($locked->isDirty()) {
+                $locked->forceFill(['edited_by' => $actor->id, 'edited_at' => now()])->save();
+            }
+
+            return $locked;
+        });
     }
 
     private function mutate(OnlineOrder $order, int $revision, User $actor, Closure $change): OnlineOrder
