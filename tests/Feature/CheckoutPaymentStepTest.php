@@ -123,15 +123,16 @@ class CheckoutPaymentStepTest extends TestCase
         $this->account('BRI', '0123-01-000000-50-1');
         $checkout = $this->html($this->get(route('cart.checkout.show')));
         $this->assertStringContainsString('value="qris"', $checkout);
-        // The official QRIS mark (ASPI, white on transparent) on its dark tile, beside the written name.
-        $this->assertMatchesRegularExpression('/data-qris-tile><img src="[^"]+\/images\/partners\/qris\.png" alt="" aria-hidden="true" class="w-auto shrink-0 object-contain h-3\.5" decoding="async" data-partner-logo="qris">/', $checkout);
+        // The QRIS mark (black, given by the Owner) beside the written name, the BRI logo's height, no tile.
+        $this->assertMatchesRegularExpression('/<img src="[^"]+\/images\/partners\/qris\.png" alt="" aria-hidden="true" class="w-auto shrink-0 object-contain h-5" decoding="async" data-partner-logo="qris">/', $checkout);
+        $this->assertStringNotContainsString('data-qris-tile', $checkout);
         $this->post(route('cart.checkout'), $this->form(['payment_preference' => 'qris']))->assertSessionHasNoErrors()->assertRedirect();
         $order = OnlineOrder::sole();
         $this->assertSame(['qris', 'draft', 'unpaid'], [$order->payment_preference, $order->lifecycle, $order->payment_status]);
 
         $page = $this->html($this->get(route('orders.customer.show', $order->customer_token_encrypted))->assertOk());
         $this->assertStringContainsString('data-chosen-method="qris"', $page);
-        $this->assertMatchesRegularExpression('/data-chosen-method="qris">.*data-qris-tile>.*data-partner-logo="qris"/', $page);
+        $this->assertMatchesRegularExpression('/data-chosen-method="qris">.*data-partner-logo="qris"/', $page);
         $this->assertMatchesRegularExpression('/<img src="[^"]+" alt="QRIS Qammaris Perfumes" class="mx-auto mt-3 w-full max-w-xs[^"]*" decoding="async" data-qris-image>/', $page);
         $this->assertStringContainsString('Simpan gambar QRIS', $page);
         $this->assertStringContainsString('<input type="hidden" name="payment_preference" value="qris">', $page);

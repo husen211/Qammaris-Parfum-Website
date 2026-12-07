@@ -12,14 +12,14 @@ Since ORD-13 (ADR-057) a priced checkout made the order first and let the custom
 - **The server requires the way to pay.** `CheckoutRequest` validates `payment_preference` against `PaymentMethods::available()`: transfer always, QRIS only while the store QRIS image exists. The same helper now backs `OnlineOrderController::pay` and the new "Ganti metode pembayaran" route, so a method is never offered in one place and refused in another. A refused submit returns to step 2 when only the way to pay was wrong, else to step 1.
 - **One operation.** `CreateOnlineOrder::fromWebsiteCheckout` already stores `payment_preference` inside the order's transaction; nothing is saved before it. The stock-check case (2+ pieces, or ongkir confirmed by staff) keeps "Pesan & minta cek stok" and stores the preference too; paying still waits for staff.
 - **The order page shows the chosen way alone**: QRIS as an image scannable on the page (full width up to 320px, "Simpan gambar QRIS" secondary), or transfer with bank, number, holder and copy buttons; then the existing proof-to-WhatsApp button. "Ganti metode pembayaran" (`POST /pesanan/{token}/cara-bayar`, throttled) saves another available way through `OnlineOrderDetails::choosePaymentByCustomer` without opening WhatsApp; it is refused once paid (and not shown when paid or cancelled). Orders without a preference keep the old chooser.
-- **Logos.** Real logo files only, no generic icons: BRI from `public/images/partners/bri.svg`; QRIS from the official ASPI file `public/images/partners/qris.png` (source in `docs/licenses/partner-logos.txt`). That file is a white mark on transparent, so it is shown unaltered on a dark tile 20px high, the BRI logo's height.
+- **Logos.** Real logo files only, no generic icons: BRI from `public/images/partners/bri.svg`; QRIS from `public/images/partners/qris.png`, the black mark the Owner supplied (source in `docs/licenses/partner-logos.txt`), 20px high like the BRI logo, no tile.
 - The non-priced checkout (pricing off) is unchanged: one step, preference required as before.
 
 ## Consequences
 
 - An abandoned step 2 leaves no order and no WhatsApp message; the checkout key is still used once, so a double tap on "Bayar" returns the same order.
 - Without JavaScript, "Pilih pembayaran" submits directly, the server refuses the missing preference and reopens on step 2, so the order can still be placed.
-- **QRIS logo.** Downloaded with the Owner's approval (2026-12-07) from `https://aspi-indonesia.or.id/files/2021/12/QRIS-logo.png` (PNG 193 × 72, 581 bytes), registered in `PartnerLogos`, source and checksum in `docs/licenses/partner-logos.txt`. The dark tile is this ADR's choice for a white-only file; a dark-on-light official file would replace it without the tile.
+- **QRIS logo.** Downloaded with the Owner's approval (2026-12-07) from `https://aspi-indonesia.or.id/files/2021/12/QRIS-logo.png` (PNG 193 × 72, 581 bytes), registered in `PartnerLogos`, source and checksum in `docs/licenses/partner-logos.txt`. The Owner then supplied a black QRIS mark the same day; it replaced the white file and the dark tile was dropped.
 
 ## Review 2026-12-07
 

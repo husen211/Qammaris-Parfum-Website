@@ -12,8 +12,8 @@ Checked before use: no script, event handler, external reference or embedded ima
 
 QRIS mark (ORD-32, 2026-12-07; download approved by the Owner)
 
-- qris.png   QRIS-logo.png from ASPI (Asosiasi Sistem Pembayaran Indonesia), the QRIS scheme operator's association
-             https://aspi-indonesia.or.id/files/2021/12/QRIS-logo.png
-             Fetched 2026-12-07: PNG 193 x 72, 581 bytes, sha256 8c6143e1e5a8d735fa1f45367729c445ba27cb505fcc604ad2d93967b6296c13.
-             Unaltered. The file is a white mark on a transparent background, so the site shows it on a dark tile.
+- qris.png   Black QRIS mark supplied by the Owner in chat (2026-12-07), replacing the white ASPI file
+             (https://aspi-indonesia.or.id/files/2021/12/QRIS-logo.png, which needed a dark tile).
+             Cropped to the mark and the white background made transparent: PNG 288 x 106, 2192 bytes,
+             sha256 9430f238db91ccd83d3a689f504153de43bd1853c7d4dfed48216004c716dc50. Shown without a tile.
              QRIS is a mark of Bank Indonesia / ASPI; Qammaris shows it only to name the way the customer pays.
