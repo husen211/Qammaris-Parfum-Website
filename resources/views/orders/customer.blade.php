@@ -175,6 +175,8 @@
                         {{-- ORD-32: the way to pay chosen at checkout, shown alone; "Ganti metode pembayaran" is below. --}}
                         <input type="hidden" name="payment_preference" value="{{ $chosenMethod }}">
                         <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-700" data-chosen-method="{{ $chosenMethod }}"><span>Bayar lewat <strong class="text-brand-black">{{ $chosenMethod === 'transfer' ? $transferLabel : \App\Support\PaymentMethods::label($chosenMethod) }}</strong></span>@if ($chosenMethod === 'qris')@include('orders._payment_method_mark', ['method' => 'qris'])@endif</p>
+                        {{-- ORD-32 review: a refused "Ganti metode pembayaran" says why, here by the way to pay. --}}
+                        @error('payment_preference') <p id="payment-method-error" role="alert" class="mt-2 text-sm text-red-700" data-change-error>{{ $message }}</p> @enderror
                     @else
                     <fieldset>
                         <legend class="text-sm font-medium text-brand-black">Pilih cara bayar</legend>

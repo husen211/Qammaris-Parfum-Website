@@ -13,7 +13,7 @@
         @if ($order->fulfillment !== 'pickup')
             <div><dt class="text-gray-500">Alamat</dt><dd class="break-words text-gray-900">{{ $order->address }}{{ $order->subdistrict ? ', '.$order->subdistrict : '' }}{{ $order->district ? ', '.$order->district : '' }}{{ $order->postcode ? ' '.$order->postcode : '' }}</dd></div>
         @endif
-        <div><dt class="text-gray-500">Paperbag · Pembayaran</dt><dd class="text-gray-900">{{ OnlineOrder::PACKAGING[$order->packaging] ?? '-' }} · {{ config('orders.payment_preferences')[$order->payment_preference] ?? 'belum dipilih' }}</dd></div>
+        <div><dt class="text-gray-500">Paperbag · Pembayaran</dt><dd class="text-gray-900">{{ OnlineOrder::PACKAGING[$order->packaging] ?? '-' }} · {{ config('orders.payment_preferences')[$order->payment_preference] ?? 'belum dipilih' }}@include('admin.orders.v2._preference-unavailable')</dd></div>
         @if ($order->customer_note)<div><dt class="text-gray-500">Catatan customer</dt><dd class="break-words text-gray-900">{{ $order->customer_note }}</dd></div>@endif
     </dl>
     {{-- ORD-13: whether the customer may already pay, or what staff must check first. --}}

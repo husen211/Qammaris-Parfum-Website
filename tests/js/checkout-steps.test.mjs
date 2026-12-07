@@ -22,3 +22,15 @@ test('Ambil di toko replaces the address and has no courier line; staff-priced o
     assert.equal(recap({ kind: 'manual', courier: '' }).shipping, 'Ongkir dikonfirmasi admin');
     assert.equal(recap({ kind: 'jnt', courier: 'J&T', charged: null }).shipping, 'J&T');
 });
+
+test('history entries without a step are ignored; Forward to step 2 needs a complete step 1', async () => {
+    const { stepForHistory, STEP_SETTLE_MS } = await import('../../resources/js/checkout-steps/logic.js');
+    const ready = () => true;
+    const notReady = () => false;
+    assert.equal(stepForHistory(null, ready), null, 'the skip link to #main-content');
+    assert.equal(stepForHistory({}, ready), null);
+    assert.equal(stepForHistory({ checkoutStep: 1 }, notReady), 1);
+    assert.equal(stepForHistory({ checkoutStep: 2 }, ready), 2);
+    assert.equal(stepForHistory({ checkoutStep: 2 }, notReady), 1);
+    assert.ok(STEP_SETTLE_MS >= 300 && STEP_SETTLE_MS <= 600);
+});

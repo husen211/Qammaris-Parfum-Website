@@ -45,7 +45,7 @@ class CheckoutPaymentStepTest extends TestCase
         return preg_replace('/\s+/', ' ', $response->getContent());
     }
 
-    public function test_the_checkout_has_two_steps_and_nothing_is_made_before_bayar(): void
+    public function test_the_checkout_has_two_steps_with_nothing_preselected(): void
     {
         $this->account('BRI', '0123-01-000000-50-1');
         $this->review([$this->variant('Oud Sintetis', 425000)->id => 1]);
@@ -63,7 +63,30 @@ class CheckoutPaymentStepTest extends TestCase
         $this->assertStringNotContainsString('value="qris"', $page);
         // Nothing preselected.
         $this->assertDoesNotMatchRegularExpression('/name="payment_preference" value="[a-z]+" checked/', $page);
-        $this->assertSame(0, OnlineOrder::count(), 'step 1 is on the page only');
+        // Step 1 is intercepted only once the step script runs (it sets data-steps-ready); the page never claims it.
+        $this->assertStringNotContainsString('data-steps-ready', $page);
+        $this->assertStringContainsString("orderForm.dataset.stepsReady === 'true'", $page);
+    }
+
+    public function test_what_step_1_sends_makes_no_order_and_only_bayar_makes_one(): void
+    {
+        $this->account('BRI', '0123-01-000000-50-1');
+        $this->review([$this->variant('Oud Sintetis', 425000)->id => 1]);
+
+        // Everything step 1 holds, posted as it is (no JavaScript, or a browser that skipped the step script): no
+        // order, and the page answers on step 2 with what was typed kept.
+        $this->post(route('cart.checkout'), $this->form(['payment_preference' => null, 'customer_name' => 'E2E Langkah Satu']))
+            ->assertRedirect(route('cart.checkout.show'))->assertSessionHasErrors(['payment_preference'])->assertSessionDoesntHaveErrors(['customer_name', 'delivery', 'shipping_option']);
+        $this->assertSame(0, OnlineOrder::count());
+        $page = $this->html($this->get(route('cart.checkout.show'))->assertOk());
+        $this->assertStringContainsString('data-checkout-step="2"', $page);
+        $this->assertStringContainsString('value="E2E Langkah Satu"', $page);
+
+        // "Bayar" with a way to pay makes exactly one order; the same key pressed again shows that order.
+        $this->post(route('cart.checkout'), $this->form(['payment_preference' => 'transfer']))->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame(1, OnlineOrder::count());
+        $this->post(route('cart.checkout'), $this->form(['payment_preference' => 'transfer']));
+        $this->assertSame(1, OnlineOrder::count());
     }
 
     public function test_bayar_without_a_way_to_pay_is_refused_and_reopens_on_step_2(): void
@@ -98,13 +121,17 @@ class CheckoutPaymentStepTest extends TestCase
 
         $this->qris();
         $this->account('BRI', '0123-01-000000-50-1');
-        $this->assertStringContainsString('value="qris"', $this->get(route('cart.checkout.show'))->getContent());
+        $checkout = $this->html($this->get(route('cart.checkout.show')));
+        $this->assertStringContainsString('value="qris"', $checkout);
+        // The official QRIS mark (ASPI, white on transparent) on its dark tile, beside the written name.
+        $this->assertMatchesRegularExpression('/data-qris-tile><img src="[^"]+\/images\/partners\/qris\.png" alt="" aria-hidden="true" class="w-auto shrink-0 object-contain h-3\.5" decoding="async" data-partner-logo="qris">/', $checkout);
         $this->post(route('cart.checkout'), $this->form(['payment_preference' => 'qris']))->assertSessionHasNoErrors()->assertRedirect();
         $order = OnlineOrder::sole();
         $this->assertSame(['qris', 'draft', 'unpaid'], [$order->payment_preference, $order->lifecycle, $order->payment_status]);
 
         $page = $this->html($this->get(route('orders.customer.show', $order->customer_token_encrypted))->assertOk());
         $this->assertStringContainsString('data-chosen-method="qris"', $page);
+        $this->assertMatchesRegularExpression('/data-chosen-method="qris">.*data-qris-tile>.*data-partner-logo="qris"/', $page);
         $this->assertMatchesRegularExpression('/<img src="[^"]+" alt="QRIS Qammaris Perfumes" class="mx-auto mt-3 w-full max-w-xs[^"]*" decoding="async" data-qris-image>/', $page);
         $this->assertStringContainsString('Simpan gambar QRIS', $page);
         $this->assertStringContainsString('<input type="hidden" name="payment_preference" value="qris">', $page);
@@ -158,6 +185,73 @@ class CheckoutPaymentStepTest extends TestCase
             ->assertSessionHas('error', 'Pembayaran untuk pesanan ini belum dibuka atau sudah selesai.');
         $this->assertSame('qris', $order->fresh()->payment_preference);
         $this->get(route('orders.customer.show', $token))->assertOk()->assertDontSee('Ganti metode pembayaran');
+    }
+
+    public function test_ganti_is_refused_on_a_cancelled_order_and_a_token_changes_only_its_own_order(): void
+    {
+        $this->qris();
+        $this->review([$this->variant('Oud Sintetis', 425000)->id => 1]);
+        $this->post(route('cart.checkout'), $this->form(['payment_preference' => 'transfer']));
+        $mine = OnlineOrder::sole();
+        $this->review([$this->variant('Musk Sintetis', 189000)->id => 1]);
+        $this->post(route('cart.checkout'), $this->form(['payment_preference' => 'transfer']));
+        $other = OnlineOrder::query()->whereKeyNot($mine->id)->sole();
+
+        // Another order's token changes that order only; an unknown token changes nothing.
+        $this->post(route('orders.customer.payment-method', $other->customer_token_encrypted), ['payment_preference' => 'qris'])->assertSessionHas('success');
+        $this->assertSame(['transfer', 'qris'], [$mine->fresh()->payment_preference, $other->fresh()->payment_preference]);
+        $this->post(route('orders.customer.payment-method', str_repeat('x', 40)), ['payment_preference' => 'qris'])->assertNotFound();
+        $this->assertSame('transfer', $mine->fresh()->payment_preference);
+
+        // Cancelled: no "Ganti", and a post is refused without a change.
+        $mine->fresh()->forceFill(['lifecycle' => 'cancelled'])->saveQuietly();
+        $token = $mine->customer_token_encrypted;
+        $this->get(route('orders.customer.show', $token))->assertDontSee('Ganti metode pembayaran');
+        $this->post(route('orders.customer.payment-method', $token), ['payment_preference' => 'qris'])->assertSessionMissing('success');
+        $this->assertSame('transfer', $mine->fresh()->payment_preference);
+    }
+
+    public function test_qris_chosen_then_removed_asks_again_and_staff_see_the_pick_with_a_note(): void
+    {
+        $this->qris();
+        $this->account('BRI', '0123-01-000000-50-1');
+        $this->review([$this->variant('Oud Sintetis', 425000)->id => 1]);
+        $this->post(route('cart.checkout'), $this->form(['payment_preference' => 'qris']));
+        $order = OnlineOrder::sole();
+        $token = $order->customer_token_encrypted;
+
+        // The store removes its QRIS image.
+        StoreInfo::getSetting()->forceFill(['qris_image_path' => null])->save();
+
+        // The customer is asked again (the chooser), and switching back to QRIS is refused with the reason in view.
+        $page = $this->html($this->get(route('orders.customer.show', $token))->assertOk());
+        $this->assertStringNotContainsString('data-chosen-method', $page);
+        $this->assertStringContainsString('Pilih cara bayar', $page);
+        $this->assertStringNotContainsString('data-qris-image', $page);
+        $this->post(route('orders.customer.payment-method', $token), ['payment_preference' => 'qris'])
+            ->assertRedirect(route('orders.customer.show', $token))->assertSessionHasErrors(['payment_preference' => 'Pilih cara bayar yang tersedia.']);
+        $this->assertSame('qris', $order->fresh()->payment_preference);
+        $this->assertStringContainsString('Pilih cara bayar yang tersedia.', $this->get(route('orders.customer.show', $token))->getContent());
+
+        // Staff still see what the customer picked, with a note that it is no longer offered.
+        $staff = User::factory()->create(['role' => User::ROLE_STAFF_ORDER])->fresh();
+        $admin = $this->html($this->actingAs($staff)->get(route('admin.orders.show', $order))->assertOk());
+        $this->assertStringContainsString('Pakai paperbag · QRIS', $admin);
+        $this->assertStringContainsString('data-preference-unavailable>QRIS tidak tersedia lagi. Customer diminta memilih cara bayar lagi di halaman pesanan.</p>', $admin);
+    }
+
+    public function test_a_refused_ganti_is_explained_by_the_chosen_method(): void
+    {
+        $this->qris();
+        $this->review([$this->variant('Oud Sintetis', 425000)->id => 1]);
+        $this->post(route('cart.checkout'), $this->form(['payment_preference' => 'qris']));
+        $token = OnlineOrder::sole()->customer_token_encrypted;
+
+        $this->post(route('orders.customer.payment-method', $token), ['payment_preference' => 'tunai'])
+            ->assertRedirect(route('orders.customer.show', $token))->assertSessionHasErrors('payment_preference');
+        $page = $this->html($this->get(route('orders.customer.show', $token))->assertOk());
+        $this->assertStringContainsString('data-chosen-method="qris"', $page);
+        $this->assertStringContainsString('<p id="payment-method-error" role="alert" class="mt-2 text-sm text-red-700" data-change-error>Pilih cara bayar yang tersedia.</p>', $page);
     }
 
     public function test_two_pieces_keep_the_stock_check_button_and_store_the_way_to_pay(): void

@@ -25,6 +25,8 @@ use App\Support\OrderActor;
 use App\Support\PaymentMethods;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 
 /** Customer link: complete or correct recipient details, then follow the order status. */
 class OnlineOrderController extends Controller
@@ -98,7 +100,7 @@ class OnlineOrderController extends Controller
     {
         $order = $this->usableOrder($token);
         abort_unless($order, 404);
-        $method = $this->chosenMethod($request);
+        $method = $this->chosenMethod($request, $token);
 
         try {
             $order = $details->choosePaymentByCustomer($order, $method);
@@ -118,7 +120,7 @@ class OnlineOrderController extends Controller
     {
         $order = $this->usableOrder($token);
         abort_unless($order, 404);
-        $method = $this->chosenMethod($request);
+        $method = $this->chosenMethod($request, $token);
         try {
             $details->choosePaymentByCustomer($order, $method);
         } catch (InvalidOrderTransition $error) {
@@ -129,10 +131,16 @@ class OnlineOrderController extends Controller
             ? PaymentMethods::transferLabel(StorePaymentAccount::query()->usable()->get()) : PaymentMethods::label($method)).'.'));
     }
 
-    private function chosenMethod(Request $request): string
+    /** ORD-32 review: a refused way to pay always returns to the order page, with the error by the method block. */
+    private function chosenMethod(Request $request, string $token): string
     {
-        return $request->validate(['payment_preference' => ['required', 'in:'.implode(',', PaymentMethods::available())]],
-            ['payment_preference.required' => 'Pilih cara bayar dulu.', 'payment_preference.in' => 'Pilih cara bayar yang tersedia.'])['payment_preference'];
+        $validator = Validator::make($request->only('payment_preference'), ['payment_preference' => ['required', 'in:'.implode(',', PaymentMethods::available())]],
+            ['payment_preference.required' => 'Pilih cara bayar dulu.', 'payment_preference.in' => 'Pilih cara bayar yang tersedia.']);
+        if ($validator->fails()) {
+            throw (new ValidationException($validator))->redirectTo(route('orders.customer.show', $token));
+        }
+
+        return $validator->validated()['payment_preference'];
     }
 
     /** ORD-04 "Pesanan Saya": orders this browser session opened; no login, details still behind their tokens. */

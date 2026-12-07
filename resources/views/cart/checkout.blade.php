@@ -378,21 +378,27 @@ orderForm?.querySelectorAll('[data-packaging]').forEach((input) => input.addEven
 orderForm?.addEventListener('change', (event) => { if (event.target.matches?.('[data-shipping-choice]')) syncDelivery(); });
 orderForm?.addEventListener('shipping-options', syncDelivery);
 orderForm?.addEventListener('checkout-step', syncOngkir);
+// ORD-32 review: Forward to step 2 asks whether step 1 is still complete (a courier for a delivery).
+orderForm?.addEventListener('checkout-step-check', (event) => { if (autoShipping && wantsDelivery() && !shippingChoice()) event.preventDefault(); });
 syncDelivery();
 orderForm?.addEventListener('submit', (event) => {
-    // ORD-13: a delivery needs a priced courier (or "dikonfirmasi admin") before anything is sent.
+    // ORD-13: a delivery needs a priced courier (or "dikonfirmasi admin") before anything is sent. ORD-32 review:
+    // step 1 opens first (a requote on step 2 can untick the courier), then the shipping script points at it.
     if (autoShipping && wantsDelivery() && !shippingChoice()) {
         event.preventDefault();
+        orderForm.dispatchEvent(new CustomEvent('checkout-step-back'));
         orderForm.dispatchEvent(new CustomEvent('shipping-missing'));
         return;
     }
-    // ORD-32: step 1 sends nothing; step 2 needs a way to pay before the order is made (checkout-steps.js).
-    if (orderForm.dataset.checkoutStep === '1') {
+    // ORD-32: step 1 sends nothing; step 2 needs a way to pay before the order is made (checkout-steps.js). Only
+    // once that script is running: without it the form posts and the server reopens on step 2.
+    const steps = orderForm.dataset.stepsReady === 'true';
+    if (steps && orderForm.dataset.checkoutStep === '1') {
         event.preventDefault();
         orderForm.dispatchEvent(new CustomEvent('checkout-step-next'));
         return;
     }
-    if (orderForm.dataset.checkoutStep === '2' && !orderForm.querySelector('[data-payment-choice]:checked')) {
+    if (steps && orderForm.dataset.checkoutStep === '2' && !orderForm.querySelector('[data-payment-choice]:checked')) {
         event.preventDefault();
         orderForm.dispatchEvent(new CustomEvent('payment-missing'));
         return;

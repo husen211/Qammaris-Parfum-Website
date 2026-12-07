@@ -18,8 +18,18 @@ Lokal, laptop, Chrome headless lewat DevTools protocol (skrip sementara di scrat
 - Halaman pesanan Transfer, [1440](after-1440-pesanan-transfer.jpg) (bank, nomor, nama, salin) / [390](after-390-pesanan-transfer.jpg).
 - "Ganti metode pembayaran", [390](after-390-ganti-metode.jpg) / [1440](after-1440-ganti-metode.jpg): satu tombol untuk cara lain; setelah ditekan halaman kembali dengan "Cara bayar diganti ke Transfer BRI." (390) / "… ke QRIS." (1440), tanpa membuka WhatsApp.
 
+## Review 2026-12-07
+
+Salinan baru (18 pesanan sebelum, 20 sesudah: dua pesanan dari "Bayar", tidak ada dari langkah lain).
+
+- Logo QRIS resmi (ASPI, tidak diubah; file putih di kotak hitam setinggi logo BRI) di langkah 2, [390](review-390-langkah-2-logo-qris.jpg) / [1440](review-1440-langkah-2-logo-qris.jpg), dan di halaman pesanan QRIS bersama gambar QRIS, [390](review-390-pesanan-qris.jpg). Transfer: [1440](review-1440-pesanan-transfer.jpg).
+- Kurir hilang saat di langkah 2 lalu "Bayar", [390](review-390-bayar-tanpa-kurir.jpg) / [1440](review-1440-bayar-tanpa-kurir.jpg): langkah 1 terbuka dulu, "Pilih salah satu pengiriman di bawah." dan fokus ke pilihan kurir.
+- Ketuk dua kali "Pilih pembayaran": berhenti di langkah 2, tanpa pesan error dan tanpa pesanan.
+- Forward ke langkah 2 dengan nama dikosongkan: tetap di langkah 1. Back/Forward lewat tautan "Lewati ke konten utama": tetap di langkah 2.
+- Tanpa tanda siap dari skrip langkah (dihapus manual): form terkirim, server membuka langkah 2 dengan "Pilih metode pembayaran.", tidak ada pesanan.
+- Ganti metode dengan nilai tidak sah, [390](review-390-ganti-ditolak.jpg) / [1440](review-1440-ganti-ditolak.jpg): "Pilih cara bayar yang tersedia." tepat di bawah cara bayar yang dipilih.
+
 ## Belum terlihat
 
-- Logo QRIS: file resmi ASPI menunggu izin Owner untuk diunduh; pilihan QRIS sementara hanya teks "QRIS".
-- Ganti metode ditolak setelah lunas, dan jalur "Pesan & minta cek stok": diuji di tes PHP, tidak difoto.
+- Ganti metode ditolak setelah lunas atau pada pesanan batal, token pesanan lain, QRIS dihapus admin, dan jalur "Pesan & minta cek stok": diuji di tes PHP, tidak difoto.
 - HP sungguhan belum.

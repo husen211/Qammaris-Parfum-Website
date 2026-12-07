@@ -22,3 +22,17 @@ export function recap({ name = '', phone = '', address = '', area = '', kind = '
             : [courier.trim(), charged === null || charged === undefined || Number.isNaN(charged) ? '' : rupiah(charged)].filter(Boolean).join(' · '),
     };
 }
+
+/** ORD-32 review: a submit this soon after a step change is the second tap of a double tap, not "Bayar". */
+export const STEP_SETTLE_MS = 400;
+
+/**
+ * ORD-32 review: the step a history entry opens. Entries without a step (the skip link's #main-content) are not the
+ * steps' own: null, nothing changes. Step 2 needs step 1 to be complete, else step 1 opens.
+ */
+export function stepForHistory(state, stepOneReady) {
+    const step = state?.checkoutStep;
+    if (step !== 1 && step !== 2) return null;
+
+    return step === 2 && !stepOneReady() ? 1 : step;
+}

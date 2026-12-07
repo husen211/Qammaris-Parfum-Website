@@ -9,3 +9,11 @@ trademarks of their owners; Qammaris shows them only to name the courier or bank
 - bri.svg    File:BRI_2025.svg          https://commons.wikimedia.org/wiki/File:BRI_2025.svg  (viewBox added so it scales)
 
 Checked before use: no script, event handler, external reference or embedded image in any file.
+
+QRIS mark (ORD-32, 2026-12-07; download approved by the Owner)
+
+- qris.png   QRIS-logo.png from ASPI (Asosiasi Sistem Pembayaran Indonesia), the QRIS scheme operator's association
+             https://aspi-indonesia.or.id/files/2021/12/QRIS-logo.png
+             Fetched 2026-12-07: PNG 193 x 72, 581 bytes, sha256 8c6143e1e5a8d735fa1f45367729c445ba27cb505fcc604ad2d93967b6296c13.
+             Unaltered. The file is a white mark on a transparent background, so the site shows it on a dark tile.
+             QRIS is a mark of Bank Indonesia / ASPI; Qammaris shows it only to name the way the customer pays.
