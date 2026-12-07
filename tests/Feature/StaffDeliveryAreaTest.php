@@ -209,11 +209,12 @@ class StaffDeliveryAreaTest extends TestCase
 
     public function test_dalam_kota_keeps_the_checkout_kelurahan_and_ambil_or_a_luar_kota_pick_clears_it(): void
     {
-        // ORD-33 review: a checkout Dalam Kota order stores its kelurahan. Data penerima keeps it, so a staff note still
-        // saves after handover (a cleared kelurahan would count as a changed address there).
+        // ORD-33 review: a checkout Dalam Kota order stores its kelurahan and postcode. Data penerima keeps both, so a staff
+        // note still saves after handover (a cleared one would count as a changed address there).
         $checkout = $this->v2Order('local_delivery', ['address' => 'Jl. Sintetis Palu No. 1', 'location_url' => self::PIN]);
         $checkout->forceFill(['wilayah_kode' => self::LERE])->save();
-        $checkout->forceFill(['postcode' => null, 'handover_status' => 'handed_over'])->saveQuietly();
+        $checkout->forceFill(['handover_status' => 'handed_over'])->saveQuietly();
+        $this->assertSame('94221', $checkout->fresh()->postcode);
         $this->actingAs($this->staff);
         $form = fn (OnlineOrder $order, array $changes = []) => $changes + ['revision' => $order->fresh()->revision, 'customer_name' => $order->customer_name,
             'customer_phone' => $order->customer_phone, 'fulfillment' => $order->fulfillment, 'address' => $order->address, 'packaging' => $order->packaging,
@@ -221,8 +222,8 @@ class StaffDeliveryAreaTest extends TestCase
 
         $this->patch(route('admin.orders.v2.details', $checkout), $form($checkout, ['staff_note' => 'Titip satpam', 'wilayah_kode' => '']))
             ->assertSessionHasNoErrors()->assertSessionHas('order_notice.type', 'success');
-        $this->assertSame([self::LERE, 'Titip satpam', 'Lere', 'Palu Barat'],
-            [$checkout->fresh()->wilayah_kode, $checkout->fresh()->staff_note, $checkout->fresh()->subdistrict, $checkout->fresh()->district]);
+        $this->assertSame([self::LERE, '94221', 'Titip satpam', 'Lere', 'Palu Barat'],
+            [$checkout->fresh()->wilayah_kode, $checkout->fresh()->postcode, $checkout->fresh()->staff_note, $checkout->fresh()->subdistrict, $checkout->fresh()->district]);
 
         // Ubah pesanan keeps it for Dalam Kota too; Ambil di toko clears it.
         $order = $this->v2Order('local_delivery', ['address' => 'Jl. Sintetis Palu No. 2', 'location_url' => self::PIN]);
@@ -230,21 +231,22 @@ class StaffDeliveryAreaTest extends TestCase
         $items = $order->items->map(fn ($item) => ['line_id' => $item->line_id, 'quantity' => $item->quantity])->all();
         $this->post(route('admin.orders.v2.change', $order), ['revision' => $order->fresh()->revision, 'fulfillment' => 'local_delivery', 'address' => 'Jl. Sintetis Palu No. 3',
             'wilayah_kode' => self::BIMA, 'location_url' => $order->location_url, 'items' => $items, 'note' => 'Uji'])->assertSessionHasNoErrors();
-        $this->assertSame([self::LERE, 'Jl. Sintetis Palu No. 3'], [$order->fresh()->wilayah_kode, $order->fresh()->address], 'a posted kelurahan is not taken for Dalam Kota');
+        $this->assertSame([self::LERE, '94221', 'Jl. Sintetis Palu No. 3'], [$order->fresh()->wilayah_kode, $order->fresh()->postcode, $order->fresh()->address],
+            'a posted kelurahan is not taken for Dalam Kota');
         $this->patch(route('admin.orders.v2.details', $order), $form($order->fresh(), ['fulfillment' => 'pickup', 'address' => '']))->assertSessionHasNoErrors();
-        $this->assertNull($order->fresh()->wilayah_kode);
+        $this->assertSame([null, null], [$order->fresh()->wilayah_kode, $order->fresh()->postcode]);
 
         // A kelurahan staff picked for luar kota does not stay when the order becomes Dalam Kota.
         $far = $this->v2Order('intercity', ['address' => 'Jl. Sintetis Bima No. 7', 'wilayah_kode' => self::BIMA]);
         $this->assertSame(self::BIMA, $far->fresh()->wilayah_kode);
         $this->patch(route('admin.orders.v2.details', $far), $form($far->fresh(), ['fulfillment' => 'local_delivery', 'address' => 'Jl. Sintetis Palu No. 4',
             'location_url' => self::PIN]))->assertSessionHasNoErrors();
-        $this->assertSame(['local_delivery', null], [$far->fresh()->fulfillment, $far->fresh()->wilayah_kode]);
+        $this->assertSame(['local_delivery', null, null], [$far->fresh()->fulfillment, $far->fresh()->wilayah_kode, $far->fresh()->postcode]);
         $far2 = $this->v2Order('intercity', ['address' => 'Jl. Sintetis Bima No. 8', 'wilayah_kode' => self::BIMA]);
         $items = $far2->items->map(fn ($item) => ['line_id' => $item->line_id, 'quantity' => $item->quantity])->all();
         $this->post(route('admin.orders.v2.change', $far2), ['revision' => $far2->fresh()->revision, 'fulfillment' => 'local_delivery', 'address' => 'Jl. Sintetis Palu No. 5',
             'location_url' => self::PIN, 'items' => $items])->assertSessionHasNoErrors();
-        $this->assertSame(['local_delivery', null], [$far2->fresh()->fulfillment, $far2->fresh()->wilayah_kode]);
+        $this->assertSame(['local_delivery', null, null], [$far2->fresh()->fulfillment, $far2->fresh()->wilayah_kode, $far2->fresh()->postcode]);
     }
 
     public function test_a_saved_address_takes_a_kelurahan_and_brings_it_to_the_next_order(): void

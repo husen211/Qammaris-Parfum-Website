@@ -24,12 +24,13 @@ trait StaffDestinationRules
         $kode = is_string($this->input('wilayah_kode')) ? trim($this->input('wilayah_kode')) : null;
         $kode = $kode === '' ? null : $kode;
         if ($this->input('fulfillment') !== 'intercity') {
-            // Dalam Kota keeps a kelurahan the checkout stored (the field is not sent, so it stays as it is); Ambil di toko,
-            // and a kelurahan staff picked for luar kota, are cleared.
+            // Dalam Kota keeps the kelurahan and postcode the checkout stored (neither is sent on, so both stay as they are,
+            // and a staff note still saves after handover); Ambil di toko, and a destination picked for luar kota, are cleared.
             if ($this->input('fulfillment') === 'local_delivery' && $stored !== null && $stored['fulfillment'] !== 'intercity') {
-                $this->getInputSource()->remove('wilayah_kode');
-                $this->query->remove('wilayah_kode');
-                $this->merge(['postcode' => null]);
+                foreach (['wilayah_kode', 'postcode'] as $field) {
+                    $this->getInputSource()->remove($field);
+                    $this->query->remove($field);
+                }
 
                 return;
             }
