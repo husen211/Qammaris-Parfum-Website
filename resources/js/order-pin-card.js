@@ -66,8 +66,8 @@ document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) =>
     card.adopt(field.dataset.pinState);
 
     // ORD-30: Google place suggestions for typed words; nothing is asked until "Cari" or Enter.
-    const list = placesList ? suggestionList({ input, list: placesList, idPrefix: `${input.id}-place` }) : null;
     let places = null;
+    const list = placesList ? suggestionList({ input, list: placesList, idPrefix: `${input.id}-place`, onDismiss: () => places?.end() }) : null;
     let asked = 0;
     const lookUp = async () => {
         const query = input.value.trim();
@@ -106,11 +106,7 @@ document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) =>
             list.close();
             if (input.value.trim() === '') places?.end();
         });
-        // ORD-30 review: closing the list without a pick ends the Places session.
-        input.addEventListener('blur', () => {
-            list.close();
-            places?.end();
-        });
+        // Owner 2026-12-07: leaving the field keeps the list (a press outside closes it and ends the Places session).
     }
 
     const markNeeded = () => {

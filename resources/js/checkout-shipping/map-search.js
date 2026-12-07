@@ -28,8 +28,8 @@ export function mapSearch(dialog, { moveTo, locate, say, center }) {
     const input = dialog.querySelector('[data-map-search-input]');
     const status = dialog.querySelector('[data-map-search-status]');
     if (!box || !input) return { enable: async () => false, clear: () => {} };
-    const list = suggestionList({ input, list: dialog.querySelector('[data-map-search-list]'), idPrefix: 'map-search-option' });
     let places = null;
+    const list = suggestionList({ input, list: dialog.querySelector('[data-map-search-list]'), idPrefix: 'map-search-option', area: box, onDismiss: () => places?.end() });
     let timer = null;
     let run = 0;
     const announce = (text) => { if (status) status.textContent = text; };
@@ -80,11 +80,7 @@ export function mapSearch(dialog, { moveTo, locate, say, center }) {
 
     input.addEventListener('focus', update);
     input.addEventListener('input', update);
-    input.addEventListener('blur', () => {
-        clearTimeout(timer);
-        list.close();
-        places?.end();
-    });
+    // Owner 2026-12-07: leaving the field (closing the phone keyboard) keeps the list, so a suggestion can still be tapped.
     input.addEventListener('keydown', (event) => {
         if (list.key(event)) {
             event.preventDefault();
