@@ -118,6 +118,33 @@ class StaffFulfillmentChoiceTest extends TestCase
         $this->assertSame(self::PETOBO, $order->fresh()->location_url);
     }
 
+    public function test_staff_can_save_a_dalam_kota_order_whose_stored_pin_lies_outside_the_box(): void
+    {
+        // An order from before the manual rule: Dalam Kota with a customer pin in north Donggala (outside the box).
+        $far = 'https://www.google.com/maps?q=-0.450000,119.800000';
+        $order = $this->v2Order('local_delivery');
+        $order->forceFill(['location_url' => $far])->saveQuietly();
+        $order = $order->fresh();
+        $this->actingAs($this->staff);
+
+        // Data penerima: the stored pin is kept as it is; another note saves.
+        $this->patch(route('admin.orders.v2.details', $order), ['revision' => $order->revision, 'customer_name' => $order->customer_name,
+            'customer_phone' => $order->customer_phone, 'fulfillment' => 'local_delivery', 'address' => $order->address, 'packaging' => $order->packaging,
+            'location_url' => $far, 'customer_note' => 'Catatan staf baru'])->assertSessionHasNoErrors();
+        $this->assertSame([$far, 'Catatan staf baru'], [$order->fresh()->location_url, $order->fresh()->customer_note]);
+
+        // A new point outside the box is still refused for Dalam Kota.
+        $this->patch(route('admin.orders.v2.details', $order), ['revision' => $order->fresh()->revision, 'customer_name' => $order->customer_name,
+            'customer_phone' => $order->customer_phone, 'fulfillment' => 'local_delivery', 'address' => $order->address, 'packaging' => $order->packaging,
+            'location_url' => 'https://www.google.com/maps?q=-0.300000,119.800000'])->assertSessionHasErrors(['location_url' => 'Koordinat harus di Palu dan sekitarnya.']);
+
+        // Ubah pesanan keeps the same stored pin too.
+        $this->post(route('admin.orders.v2.change', $order), ['revision' => $order->fresh()->revision, 'fulfillment' => 'local_delivery',
+            'address' => 'Jl. Sintetis Donggala No. 2', 'location_url' => $far,
+            'items' => $order->items->map(fn ($item) => ['line_id' => $item->line_id, 'quantity' => $item->quantity])->all()])->assertSessionHasNoErrors();
+        $this->assertSame($far, $order->fresh()->location_url);
+    }
+
     public function test_the_pembayaran_step_no_longer_links_the_checkout_pin_to_maps(): void
     {
         $order = $this->v2Order('local_delivery');

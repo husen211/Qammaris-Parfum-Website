@@ -114,7 +114,7 @@ class CheckoutAddressFlowTest extends TestCase
         Http::fake([self::AREAS => Http::response(['success' => true, 'areas' => [['id' => 'IDNP28IDNC248IDND2564IDZ90141', 'name' => 'Makassar, Makassar, Sulawesi Selatan. 90141']]])]);
 
         $this->getJson(route('cart.checkout.areas', ['q' => 'Makassar']))->assertOk()
-            ->assertExactJson(['areas' => [['id' => 'IDNP28IDNC248IDND2564IDZ90141', 'label' => 'Makassar, Makassar, Sulawesi Selatan. 90141']]]);
+            ->assertExactJson(['areas' => [['id' => 'IDNP28IDNC248IDND2564IDZ90141', 'label' => 'Makassar, Makassar, Sulawesi Selatan. 90141', 'pin_required' => false]]]);
         Http::assertSent(fn (HttpRequest $request) => str_contains(urldecode($request->url()), 'input=makassar'));
     }
 
@@ -143,7 +143,7 @@ class CheckoutAddressFlowTest extends TestCase
 
         // Biteship has no area for the kecamatan and city: its own rows to choose from, nothing remembered.
         $this->getJson(route('cart.checkout.areas', ['kode' => self::TALISE]))->assertOk()->assertExactJson(['area' => null, 'areas' => [
-            ['id' => 'IDPALUTIMUR94111', 'label' => 'Palu Timur, Palu, Sulawesi Tengah. 94111'],
+            ['id' => 'IDPALUTIMUR94111', 'label' => 'Palu Timur, Palu, Sulawesi Tengah. 94111', 'pin_required' => true],
         ]]);
         $this->getJson(route('cart.checkout.areas', ['kode' => '99.99.99.9999']))->assertNotFound();
         $this->getJson(route('cart.checkout.areas', ['kode' => '72.71.02']))->assertUnprocessable();
@@ -346,6 +346,102 @@ class CheckoutAddressFlowTest extends TestCase
         config(['orders.shipping_quotes.pin_required_areas' => [['kota' => 'Kab. Bima', 'provinsi' => 'Nusa Tenggara Barat']]]);
         $this->assertTrue($this->getJson(route('cart.checkout.areas', ['kode' => self::BIMA_LERE]))->json('area.pin_required'));
         $this->assertFalse($this->getJson(route('cart.checkout.areas', ['kode' => self::LERE]))->json('area.pin_required'));
+    }
+
+    public function test_the_pin_rule_follows_the_area_this_site_resolved_never_the_posted_kode(): void
+    {
+        $this->fakeBiteship();
+        $variant = $this->variant('Oud Sintetis', 425000);
+        $this->review([$variant->id => 1]);
+        $palu = $this->getJson(route('cart.checkout.areas', ['kode' => self::LERE]))->json('area');
+        $bima = $this->getJson(route('cart.checkout.areas', ['kode' => self::BIMA_LERE]))->json('area');
+        $option = fn () => $this->postJson(route('cart.checkout.shipping'), ['mode' => 'jnt', 'area_id' => $palu['id']])->assertOk()->json('options.0.id');
+
+        // A Palu area posted without its kode: Biteship's own label of the area says Palu.
+        $this->post(route('cart.checkout'), $this->form('intercity', ['shipping_option' => $option(), 'delivery_area_id' => $palu['id']]))
+            ->assertSessionHasErrors(['pin_latitude' => 'Tandai titik alamat di peta.']);
+        // A Bima kode with the Palu area: not the pair this site resolved, so the area decides.
+        $this->post(route('cart.checkout'), $this->form('intercity', ['shipping_option' => $option(), 'delivery_area_id' => $palu['id'], 'delivery_area_kode' => self::BIMA_LERE]))
+            ->assertSessionHasErrors('pin_latitude');
+        // No area, or one this site never answered: nothing vouches for the destination, so the pin is needed.
+        $this->post(route('cart.checkout'), $this->form('local_delivery', ['shipping_option' => 'manual', 'shipping_payment' => 'added_to_transfer']))
+            ->assertSessionHasErrors('pin_latitude');
+        $this->post(route('cart.checkout'), $this->form('intercity', ['shipping_option' => $option(), 'delivery_area_id' => 'IDNEVERANSWERED', 'delivery_area_kode' => self::BIMA_LERE]))
+            ->assertSessionHasErrors('pin_latitude');
+        // A J&T price for Palu sent with the Bima area (which needs no pin) is a stale price: refused, nothing made.
+        $this->post(route('cart.checkout'), $this->form('intercity', ['shipping_option' => $option(), 'delivery_area_id' => $bima['id'], 'delivery_area_kode' => self::BIMA_LERE]))
+            ->assertSessionHasNoErrors()->assertRedirect(route('cart.checkout.show'))->assertSessionHas('error');
+        $this->assertSame(0, OnlineOrder::count());
+    }
+
+    public function test_biteship_rows_without_a_kelurahan_carry_the_same_pin_rule(): void
+    {
+        $this->fakeBiteship();
+        $variant = $this->variant('Oud Sintetis', 425000);
+        $this->review([$variant->id => 1]);
+        $option = fn () => $this->postJson(route('cart.checkout.shipping'), ['mode' => 'jnt', 'area_id' => 'IDPALUBARAT94221'])->assertOk()->json('options.0.id');
+
+        // When our list finds nothing, Biteship's own rows carry the same rule, and the server applies it on submit.
+        $this->getJson(route('cart.checkout.areas', ['q' => 'Palu Utara Raya']))->assertOk()
+            ->assertJsonPath('areas.0.id', 'IDPALUBARAT94221')->assertJsonPath('areas.0.pin_required', true);
+        $this->getJson(route('cart.checkout.areas', ['q' => 'Parado Raya']))->assertOk()->assertJsonPath('areas.0.pin_required', false);
+        $this->post(route('cart.checkout'), $this->form('intercity', ['shipping_option' => $option(), 'delivery_area_id' => 'IDPALUBARAT94221',
+            'delivery_area_label' => 'Palu Barat, Palu, Sulawesi Tengah. 94221']))->assertSessionHasErrors('pin_latitude');
+        $page = $this->html($this->get(route('cart.checkout.show'))->assertOk());
+        $this->assertStringContainsString('data-instant-pin data-pin-required="true"', $page);
+
+        // With the pin it is accepted; a posted kecamatan and kelurahan never replace what the area says.
+        $this->post(route('cart.checkout'), $this->form('intercity', ['shipping_option' => $option(), 'delivery_area_id' => 'IDPALUBARAT94221',
+            'district' => 'Kecamatan Palsu', 'subdistrict' => 'Kelurahan Palsu'] + self::PIN))->assertSessionHasNoErrors()->assertRedirect();
+        $order = OnlineOrder::sole();
+        $this->assertSame(['Palu Barat', null, '94221'], [$order->district, $order->subdistrict, $order->postcode]);
+    }
+
+    public function test_ongkir_by_admin_with_a_pin_outside_the_instant_box_is_luar_kota(): void
+    {
+        $this->fakeBiteship();
+        $variant = $this->variant('Oud Sintetis', 425000);
+        $this->review([$variant->id => 1]);
+        $area = $this->getJson(route('cart.checkout.areas', ['kode' => self::LALOMBI]))->json('area');
+        $outside = ['pin_latitude' => '-0.4500000', 'pin_longitude' => '119.8000000'];
+
+        // A browser that still sends Dalam Kota with "Ongkir dikonfirmasi admin": the server follows the pin.
+        $this->post(route('cart.checkout'), $this->form('local_delivery', ['shipping_option' => 'manual', 'shipping_payment' => 'cash_to_driver',
+            'delivery_area_id' => $area['id'], 'delivery_area_label' => $area['label'], 'delivery_area_kode' => self::LALOMBI] + $outside))
+            ->assertSessionHasNoErrors()->assertRedirect();
+        $order = OnlineOrder::sole();
+        $this->assertSame(['intercity', 'https://www.google.com/maps?q=-0.450000,119.800000', 'added_to_transfer'], [$order->fulfillment, $order->location_url, $order->shipping_payer]);
+
+        // Inside the box, manual stays Dalam Kota.
+        $this->review([$variant->id => 1]);
+        $this->post(route('cart.checkout'), $this->form('local_delivery', ['shipping_option' => 'manual', 'shipping_payment' => 'cash_to_driver',
+            'delivery_area_id' => $area['id'], 'delivery_area_kode' => self::LALOMBI] + self::PIN))->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame('local_delivery', OnlineOrder::latest('id')->first()->fulfillment);
+    }
+
+    public function test_a_short_leftover_address_never_blocks_ambil_di_toko(): void
+    {
+        $this->fakeBiteship();
+        $variant = $this->variant('Oud Sintetis', 425000);
+        $this->review([$variant->id => 1]);
+        $this->from(route('cart.checkout.show'))->post(route('cart.checkout'), $this->form('pickup', ['customer_name' => 'X', 'shipping_option' => 'pickup', 'customer_address' => 'Jl. A']))
+            ->assertSessionHasErrors('customer_name');
+        $page = $this->html($this->get(route('cart.checkout.show'))->assertOk());
+        $this->assertMatchesRegularExpression('/<textarea id="customer_address" name="customer_address" rows="3" maxlength="500"/', $page);
+    }
+
+    public function test_the_kelurahan_search_needs_real_words_and_the_load_can_run_again(): void
+    {
+        $this->assertSame([], Wilayah::search('a b c'));
+        $this->assertSame([], Wilayah::search('l e r e'));
+        // Beyond four words the rest is ignored; the first four still find Lere.
+        $this->assertSame(self::LERE, Wilayah::search('lere palu barat sulawesi tengah 94221 indonesia raya')[0]['kode'] ?? null);
+
+        // The migration finds the table already there (a load that stopped halfway) and the load upserts again.
+        $before = DB::table(Wilayah::TABLE)->count();
+        (require database_path('migrations/2026_12_07_100000_create_wilayah_kelurahan_table.php'))->up();
+        $this->assertSame($before, Wilayah::import($this->fixture));
+        $this->assertSame($before, DB::table(Wilayah::TABLE)->count());
     }
 
     private function fakeBiteship(): void

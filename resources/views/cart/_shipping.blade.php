@@ -31,11 +31,12 @@
     $sectionTitle = 'font-mayluxa text-xl text-brand-black';
     // On the checkout these are the page's own sections (h2); on the order link they sit under its own h2.
     $heading = ($contactFields ?? false) ? 'h2' : 'h3';
-    // ORD-30 (Owner 2026-12-07): a kelurahan in config pin_required_areas needs the pin, for every courier. A Biteship
-    // row without a kelurahan (no kode) keeps the optional pin around Palu, Sigi and Donggala, as before.
+    // ORD-30 (Owner 2026-12-07): a destination in config pin_required_areas needs the pin, for every courier, decided
+    // from the area this site resolved (DeliveryPin::requiredForDestination), never from the posted kode alone.
     $areaKode = old('delivery_area_kode');
-    $pinRequired = $areaLabel && \App\Support\DeliveryPin::requiredForKode($areaKode);
-    $nearStore = $selectedKind === 'instant' || $pinRequired || (! $areaKode && (bool) preg_match('/(palu|sigi|donggala)/i', (string) $areaLabel) && (bool) preg_match('/sulawesi tengah/i', (string) $areaLabel));
+    $pinRequired = $areaLabel && \App\Support\DeliveryPin::requiredForDestination($areaKode, old('delivery_area_id'));
+    // ORD-30 review: "pin required" and "instant couriers offered" are separate checks; either shows the Pin alamat card.
+    $nearStore = $selectedKind === 'instant' || $pinRequired || ((bool) preg_match('/\b(palu|sigi|donggala)\b/i', (string) $areaLabel) && (bool) preg_match('/sulawesi tengah/i', (string) $areaLabel));
     $pinLatitude = $pinPoint[0] ?? null;
     $pinLongitude = $pinPoint[1] ?? null;
     $pinOutside = $pinPoint && ! \App\Support\MapsLink::inArea(['latitude' => (float) $pinLatitude, 'longitude' => (float) $pinLongitude]);
@@ -73,7 +74,7 @@
             <label for="customer_address" class="block text-sm font-medium text-brand-black">Detail alamat <span aria-hidden="true" data-delivery-mark @if ($pickup) hidden @endif>*</span></label>
             <div class="relative mt-2">
                 <x-icon name="house" class="pointer-events-none absolute left-3 top-3.5 h-5 w-5 text-gray-500" />
-                <textarea id="customer_address" name="customer_address" rows="3" @unless ($pickup) required @endunless minlength="10" maxlength="500" autocomplete="street-address" placeholder="Nama jalan, no. rumah, patokan" @error('customer_address') aria-describedby="customer_address-error" @enderror aria-invalid="{{ $errors->has('customer_address') ? 'true' : 'false' }}" class="w-full resize-y border border-gray-300 bg-white py-3 pl-11 pr-3 text-base leading-6 placeholder:text-gray-400 focus:border-brand-black focus:outline-none focus:ring-1 focus:ring-brand-black aria-[invalid=true]:border-red-700">{{ old('customer_address', $savedAddress ?? null) }}</textarea>
+                <textarea id="customer_address" name="customer_address" rows="3" @unless ($pickup) required minlength="10" @endunless maxlength="500" autocomplete="street-address" placeholder="Nama jalan, no. rumah, patokan" @error('customer_address') aria-describedby="customer_address-error" @enderror aria-invalid="{{ $errors->has('customer_address') ? 'true' : 'false' }}" class="w-full resize-y border border-gray-300 bg-white py-3 pl-11 pr-3 text-base leading-6 placeholder:text-gray-400 focus:border-brand-black focus:outline-none focus:ring-1 focus:ring-brand-black aria-[invalid=true]:border-red-700">{{ old('customer_address', $savedAddress ?? null) }}</textarea>
             </div>
             @error('customer_address') <p id="customer_address-error" class="mt-2 text-sm text-red-700">{{ $message }}</p> @enderror
             @error('address') <p class="mt-2 text-sm text-red-700">{{ $message }}</p> @enderror

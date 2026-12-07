@@ -200,8 +200,9 @@ class CreateOnlineOrder
                 if ($shipping = $details['shipping'] ?? null) {
                     $order->applyShippingQuote($shipping, $details['area_label'] ?? null);
                 }
-                // ORD-30: a kelurahan picked from the list is more precise than the Biteship area's kecamatan and postcode.
-                if (($details['subdistrict'] ?? null) !== null && ($details['district'] ?? null) !== null) {
+                // ORD-30: a kelurahan picked from the list is more precise than the Biteship area's kecamatan and postcode,
+                // but only the one the server matched to that area (never district and subdistrict as posted).
+                if (($details['kelurahan_matched'] ?? false) === true && ($details['district'] ?? null) !== null) {
                     $order->district = $details['district'];
                     $order->postcode = $details['postcode'] ?? $order->postcode;
                 }

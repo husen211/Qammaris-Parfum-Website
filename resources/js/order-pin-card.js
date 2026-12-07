@@ -104,8 +104,13 @@ document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) =>
         input.addEventListener('input', () => {
             asked += 1;
             list.close();
+            if (input.value.trim() === '') places?.end();
         });
-        input.addEventListener('blur', () => list.close());
+        // ORD-30 review: closing the list without a pick ends the Places session.
+        input.addEventListener('blur', () => {
+            list.close();
+            places?.end();
+        });
     }
 
     const markNeeded = () => {

@@ -3,7 +3,7 @@
 // grouped as Instan (GoSend, GrabExpress), Reguler (J&T) or Ambil sendiri (pickup). The server prices and keeps every
 // option; the page only shows them, submits the chosen option id and keeps the hidden `delivery` in step with it.
 // ORD-30: Ambil di toko never hides the address (it only becomes optional), so a courier can always be chosen again.
-import { areaKecamatan, areaListFull, areaParts, deliveryFor, discountText, distanceKm, distanceText, formatRupiah, inServiceArea, kecamatanCenter, locationStep, locationText, pinCardFor, pinMissing, pinSummary, pinWarning, reasonText, storePinGuard } from './checkout-shipping/logic.js';
+import { areaKecamatan, areaListFull, areaParts, deliveryFor, discountText, distanceKm, distanceText, formatRupiah, inServiceArea, instantOffered, kecamatanCenter, locationStep, locationText, pinCardFor, pinMissing, pinSummary, pinWarning, reasonText, storePinGuard } from './checkout-shipping/logic.js';
 import { mapSearch } from './checkout-shipping/map-search.js';
 import { createPinMap, createPreviewMap } from './checkout-shipping/pin-map.js';
 
@@ -47,7 +47,7 @@ function setup(root) {
     const mapMessage = mapDialog.querySelector('[data-map-message]');
     const runs = { instant: 0, jnt: 0 };
     let area = areaIdInput.value && areaLabelInput.value
-        ? { id: areaIdInput.value, label: areaLabelInput.value, ...(areaKodeInput.value ? { kode: areaKodeInput.value, pinRequired: pinBlock.dataset.pinRequired === 'true' } : {}) }
+        ? { id: areaIdInput.value, label: areaLabelInput.value, pinRequired: pinBlock.dataset.pinRequired === 'true', ...(areaKodeInput.value ? { kode: areaKodeInput.value } : {}) }
         : null;
     let map = null;
     let previewMap = null;
@@ -65,12 +65,14 @@ function setup(root) {
     const sync = () => {
         const delivers = receive() === 'delivery';
         address.required = delivers;
+        // ORD-30 review: a short leftover address never blocks Ambil di toko.
+        if (delivers) address.setAttribute('minlength', '10'); else address.removeAttribute('minlength');
         section.querySelector('[data-pickup-note]').hidden = delivers;
         section.querySelectorAll('[data-delivery-mark]').forEach((mark) => { mark.hidden = !delivers; });
         root.querySelectorAll('[data-shipping-choice]').forEach((input) => {
             input.disabled = input === manualInput && manual.hidden;
         });
-        deliveryInput.value = deliveryFor(receive(), selected()?.dataset.kind, area?.label);
+        deliveryInput.value = deliveryFor(receive(), selected()?.dataset.kind, area?.label, outside());
         announce();
     };
 
@@ -172,6 +174,7 @@ function setup(root) {
         pinLatitude.value = point ? point[0].toFixed(7) : '';
         pinLongitude.value = point ? point[1].toFixed(7) : '';
         if (point) showPinError(false);
+        sync();
     };
     const showPinError = (show) => {
         pinError.hidden = !show;
@@ -179,7 +182,7 @@ function setup(root) {
     };
     // ORD-30: the card's label says whether this destination needs the pin.
     const markPin = () => {
-        const required = Boolean(area?.kode && area.pinRequired);
+        const required = Boolean(area?.pinRequired);
         pinBlock.querySelector('[data-pin-required-mark]').hidden = !required;
         pinBlock.querySelector('[data-pin-optional-mark]').hidden = required;
         if (!required) showPinError(false);
@@ -210,7 +213,7 @@ function setup(root) {
         areaButton.removeAttribute('aria-invalid');
         // ORD-30: the pin card waits for a destination; one far from the store has no instant couriers and no pin.
         const near = choice ? pinCardFor(choice) : false;
-        const instant = near && !outside();
+        const instant = instantOffered(choice) && !outside();
         pinBlock.hidden = Boolean(choice) && !near;
         openLocation.disabled = !choice;
         pinLocked.hidden = Boolean(choice);
@@ -406,7 +409,7 @@ function setup(root) {
     };
     const takeArea = (choice) => {
         closeDialog(areaDialog);
-        setArea(choice.kode ? { ...choice, pinRequired: Boolean(choice.pin_required) } : choice);
+        setArea({ ...choice, pinRequired: Boolean(choice.pin_required) });
         areaButton.focus({ preventScroll: true });
     };
     // ORD-30: a kelurahan row is resolved by the server to the Biteship area J&T is priced to; the dialog stays open
@@ -645,7 +648,7 @@ function setup(root) {
     if (pin && !outside()) {
         checkPinKecamatan();
         // A pin sent with J&T comes back without instant prices: ask for them again.
-        if (pinCardFor(area) && !groups.instant.querySelector('[data-shipping-choice]')) quote('instant', { mode: 'instant', latitude: pin[0], longitude: pin[1] });
+        if (instantOffered(area) && !groups.instant.querySelector('[data-shipping-choice]')) quote('instant', { mode: 'instant', latitude: pin[0], longitude: pin[1] });
     }
     sync();
 }

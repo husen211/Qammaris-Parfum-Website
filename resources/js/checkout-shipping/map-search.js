@@ -71,6 +71,7 @@ export function mapSearch(dialog, { moveTo, locate, say, center }) {
         if (placeSearchState(query) === 'idle') {
             run += 1;
             show([]);
+            if (query === '') places?.end();
 
             return;
         }
@@ -82,6 +83,7 @@ export function mapSearch(dialog, { moveTo, locate, say, center }) {
     input.addEventListener('blur', () => {
         clearTimeout(timer);
         list.close();
+        places?.end();
     });
     input.addEventListener('keydown', (event) => {
         if (list.key(event)) {
@@ -124,6 +126,7 @@ export function mapSearch(dialog, { moveTo, locate, say, center }) {
             clearTimeout(timer);
             input.value = '';
             list.close();
+            places?.end();
             announce('');
         },
     };

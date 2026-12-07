@@ -11,10 +11,18 @@ export async function createPlaces(googleKey) {
     const maps = await loadGoogleMaps(googleKey);
     const { AutocompleteSuggestion, AutocompleteSessionToken } = await maps.importLibrary('places');
     let token = new AutocompleteSessionToken();
+    let used = false;
+    // ORD-30 review: a session ends with a pick, or when the search is closed or cleared without one.
+    const renew = () => {
+        if (!used) return;
+        token = new AutocompleteSessionToken();
+        used = false;
+    };
 
     return {
         /** Suggestions for what was typed, near `center` ([lat, lng]): [{ main, secondary, prediction }]. */
         suggest: async (input, center) => {
+            used = true;
             const { suggestions } = await AutocompleteSuggestion.fetchAutocompleteSuggestions({
                 input,
                 sessionToken: token,
@@ -30,9 +38,11 @@ export async function createPlaces(googleKey) {
         locate: async (row) => {
             const place = row.prediction.toPlace();
             await place.fetchFields({ fields: ['location'] });
-            token = new AutocompleteSessionToken();
+            renew();
 
             return place.location ? [place.location.lat(), place.location.lng()] : null;
         },
+        /** The search was closed or cleared without a pick: the next search starts a new session. */
+        end: renew,
     };
 }

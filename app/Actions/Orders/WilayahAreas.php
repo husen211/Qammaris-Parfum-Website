@@ -121,7 +121,7 @@ class WilayahAreas
     }
 
     /** "Kab. Sigi", "Kabupaten Sigi", "Kota Palu" → the bare name Biteship uses ("Sigi", "Palu"). */
-    private static function city(string $name): string
+    public static function city(string $name): string
     {
         return trim(preg_replace('/^\s*(kota|kab\.?|kabupaten)\s+/iu', '', $name) ?? $name);
     }

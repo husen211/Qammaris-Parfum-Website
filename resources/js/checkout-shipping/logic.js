@@ -90,19 +90,27 @@ export function inServiceArea(point, area) {
 }
 
 /**
- * ORD-30 (Owner 2026-12-07): whether a chosen destination shows the Pin alamat card. A kelurahan from our list
- * (with `kode`) shows it when the server says its area needs a pin (config `pin_required_areas`); a Biteship row
- * without a kelurahan keeps the optional card around Palu, Sigi and Donggala.
+ * ORD-30 (Owner 2026-12-07): whether a chosen destination shows the Pin alamat card: when the server says it needs
+ * a pin (`pinRequired`, config `pin_required_areas`), or when instant couriers are offered there. The two are
+ * separate checks, so taking an area off the required list never hides GoSend and GrabExpress.
  */
 export function pinCardFor(area) {
     if (!area) return false;
 
-    return area.kode ? Boolean(area.pinRequired) : instantArea(area.label);
+    return Boolean(area.pinRequired) || instantOffered(area);
 }
 
-/** ORD-30: a delivery to a covered kelurahan cannot be sent without a pin; Ambil di toko never needs one. */
+/** ORD-30 review: GoSend and GrabExpress are asked for a destination around Palu, Sigi and Donggala. */
+export function instantOffered(area) {
+    return Boolean(area) && instantArea(area.label);
+}
+
+/**
+ * ORD-30: a delivery the server marked as needing a pin cannot be sent without one (kelurahan rows and Biteship
+ * rows alike); Ambil di toko never needs one.
+ */
 export function pinMissing(receive, area, pin) {
-    return receive === 'delivery' && Boolean(area?.kode && area.pinRequired) && !pin;
+    return receive === 'delivery' && Boolean(area?.pinRequired) && !pin;
 }
 
 /**
@@ -168,12 +176,15 @@ export function pinTextIntent(text) {
     return value.length >= PLACE_MIN_CHARS ? 'search' : 'short';
 }
 
-/** ORD-16: the order's delivery type follows the chosen option; "manual" follows the destination. */
-export function deliveryFor(receive, kind, areaLabel) {
+/**
+ * ORD-16: the order's delivery type follows the chosen option; "manual" follows the destination. ORD-30 review: a
+ * pin outside the instant service box (`pinOutside`) makes "manual" Kirim ke luar kota (only J&T reaches it there).
+ */
+export function deliveryFor(receive, kind, areaLabel, pinOutside = false) {
     if (receive === 'pickup') return 'pickup';
     if (receive !== 'delivery') return '';
 
-    return { instant: 'local_delivery', jnt: 'intercity', manual: instantArea(areaLabel) ? 'local_delivery' : 'intercity' }[kind] ?? '';
+    return { instant: 'local_delivery', jnt: 'intercity', manual: instantArea(areaLabel) && !pinOutside ? 'local_delivery' : 'intercity' }[kind] ?? '';
 }
 
 /** ORD-16: the Palu kecamatan whose name starts the area label, to open the map there. */

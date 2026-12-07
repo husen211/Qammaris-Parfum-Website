@@ -19,6 +19,9 @@ final class Wilayah
 
     public const LIMIT = 20;
 
+    /** ORD-30 review: words of a search beyond these are ignored. */
+    private const MAX_WORDS = 4;
+
     /** Kota Palu, Kab. Sigi and Kab. Donggala: around the store, listed first when a search matches several places. */
     private const NEAR_STORE = ['72.71.', '72.10.', '72.03.'];
 
@@ -44,7 +47,9 @@ final class Wilayah
      */
     public static function search(string $query): array
     {
-        $words = array_values(array_diff(array_unique(array_filter(explode(' ', self::normalize($query)))), self::FILLER));
+        // ORD-30 review: one-letter words are dropped and at most MAX_WORDS are used, so "a b c" never scans the table.
+        $words = array_values(array_diff(array_unique(array_filter(explode(' ', self::normalize($query)), fn (string $word) => mb_strlen($word) >= 2)), self::FILLER));
+        $words = array_slice($words, 0, self::MAX_WORDS);
         if ($words === [] || mb_strlen(implode('', $words)) < 3) {
             return [];
         }
@@ -84,15 +89,17 @@ final class Wilayah
     }
 
     /**
-     * Loads the committed data file; rows are matched on `kode`, so running it again changes nothing.
+     * Loads the committed data file, read line by line; rows are matched on `kode`, so running it again changes
+     * nothing. Each chunk of 500 rows commits on its own: a load that stops halfway keeps what it wrote, and the next
+     * run (migrate again, or `php artisan qammaris:wilayah-import`) completes it.
      *
      * @return int rows in the file
      */
     public static function import(?string $path = null): int
     {
         $path ??= database_path(self::DATA_FILE);
-        $lines = is_file($path) ? gzfile($path) : false;
-        if ($lines === false) {
+        $file = is_file($path) ? gzopen($path, 'rb') : false;
+        if ($file === false) {
             throw new RuntimeException('Wilayah data file is missing or unreadable.');
         }
         $batch = [];
@@ -103,8 +110,8 @@ final class Wilayah
                 $batch = [];
             }
         };
-        DB::transaction(function () use ($lines, &$batch, &$count, $flush): void {
-            foreach ($lines as $line) {
+        try {
+            while (($line = gzgets($file)) !== false) {
                 $cells = explode("\t", rtrim($line, "\r\n"));
                 if (count($cells) !== 6 || ! preg_match(self::KODE_PATTERN, $cells[0])) {
                     continue;
@@ -119,7 +126,9 @@ final class Wilayah
                 }
             }
             $flush();
-        });
+        } finally {
+            gzclose($file);
+        }
 
         return $count;
     }

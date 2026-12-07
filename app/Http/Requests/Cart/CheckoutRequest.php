@@ -49,8 +49,10 @@ class CheckoutRequest extends FormRequest
             // Pickup needs no address; delivery addresses are checked like before.
             'customer_address' => ['exclude_if:delivery,pickup', 'required', 'string', 'min:10', 'max:500'],
             'customer_postcode' => ['exclude_if:delivery,pickup', 'nullable', 'string', 'regex:/^[0-9]{5}$/'],
-            'district' => ['exclude_if:delivery,pickup', 'nullable', 'string', 'max:80'],
-            'subdistrict' => ['exclude_if:delivery,pickup', 'nullable', 'string', 'max:80'],
+            // ORD-30 review: with checkout pricing the kecamatan and kelurahan come from the area this site resolved
+            // (CartController::placeOrder), never as posted.
+            'district' => $priced ? ['exclude'] : ['exclude_if:delivery,pickup', 'nullable', 'string', 'max:80'],
+            'subdistrict' => $priced ? ['exclude'] : ['exclude_if:delivery,pickup', 'nullable', 'string', 'max:80'],
             'packaging' => ['required', 'string', 'in:paperbag,no_paperbag'],
             // ORD-13: with checkout pricing the customer picks transfer or QRIS on the payment page instead.
             'payment_preference' => $priced ? ['exclude'] : ['required', 'string', 'in:'.implode(',', array_keys(config('orders.payment_preferences')))],
@@ -63,7 +65,7 @@ class CheckoutRequest extends FormRequest
             // ORD-30: the kelurahan picked from our own list; the server only trusts it with the area it resolved to.
             'delivery_area_kode' => $priced ? ['exclude_if:delivery,pickup', 'nullable', 'string', 'regex:'.Wilayah::KODE_PATTERN] : ['exclude'],
             'checkout_key' => ['required', 'uuid'],
-        ], $priced ? DeliveryPin::deliveryRules('delivery', DeliveryPin::requiredForKode($this->input('delivery_area_kode'))) : []);
+        ], $priced ? DeliveryPin::deliveryRules('delivery', DeliveryPin::requiredForDestination($this->input('delivery_area_kode'), $this->input('delivery_area_id'))) : []);
     }
 
     /** @return array<string, ?string> order details from the validated form */
@@ -99,6 +101,9 @@ class CheckoutRequest extends FormRequest
                 $value = trim(preg_replace('/\s+/u', ' ', $value) ?? '');
                 $values[$field] = $field === 'customer_phone' ? self::phone($value) : $value;
             }
+        }
+        if (self::savesOrder() && ShippingQuotes::enabled() && is_string($delivery = $this->input('delivery'))) {
+            $values['delivery'] = DeliveryPin::manualDelivery($delivery, $this->input('shipping_option'), $this->input('pin_latitude'), $this->input('pin_longitude'));
         }
         $this->merge($values);
     }

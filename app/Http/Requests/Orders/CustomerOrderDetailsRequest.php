@@ -37,7 +37,7 @@ class CustomerOrderDetailsRequest extends FormRequest
                 'delivery_area_id' => ['nullable', 'string', 'max:64'],
                 'delivery_area_kode' => ['nullable', 'string', 'regex:'.Wilayah::KODE_PATTERN],
                 'address' => ['nullable', 'string', 'max:500', 'required_unless:fulfillment,pickup', 'min:10'],
-            ], DeliveryPin::deliveryRules('fulfillment', DeliveryPin::requiredForKode($this->input('delivery_area_kode'))));
+            ], DeliveryPin::deliveryRules('fulfillment', DeliveryPin::requiredForDestination($this->input('delivery_area_kode'), $this->input('delivery_area_id'))));
         }
 
         // ORD-10: asked only for a local courier, and only while the link may still set it.
@@ -79,6 +79,11 @@ class CustomerOrderDetailsRequest extends FormRequest
             }
             $order = $this->order();
             $this->quote = app(ShippingQuotes::class)->forOrder($order)->resolve($option, ShippingQuotes::orderCart($order), (string) $this->input('fulfillment'));
+            // ORD-30 review: a J&T option is priced to one area; it must be the destination posted with it.
+            $quotedArea = $this->quote['destination']['area_id'] ?? null;
+            if ($quotedArea !== null && $quotedArea !== $this->input('delivery_area_id')) {
+                $this->quote = null;
+            }
             if ($this->quote === null) {
                 $validator->errors()->add('shipping_option', 'Pilihan ongkir sudah tidak berlaku (lewat 30 menit atau pesanan berubah). Pilih kurir lagi, lalu kirim.');
             }
@@ -121,7 +126,8 @@ class CustomerOrderDetailsRequest extends FormRequest
     {
         // ORD-26: the shared shipping block names its fields as the checkout does.
         if ($this->picksShipping()) {
-            $this->merge(['fulfillment' => $this->input('delivery'), 'address' => $this->input('customer_address')]);
+            $this->merge(['fulfillment' => DeliveryPin::manualDelivery((string) $this->input('delivery'), $this->input('shipping_option'), $this->input('pin_latitude'), $this->input('pin_longitude')),
+                'address' => $this->input('customer_address')]);
         }
         $this->normalizeCustomerDetails();
     }
@@ -138,8 +144,8 @@ class CustomerOrderDetailsRequest extends FormRequest
             'shipping_payment.required' => 'Pilih metode pembayaran ongkir.',
             'pin_latitude.required' => $this->picksShipping() ? DeliveryPin::REQUIRED_IN_AREA : 'Tentukan titik antar di peta.',
             'pin_longitude.required_with' => DeliveryPin::REQUIRED_IN_AREA,
-            'pin_latitude.between' => 'Titik antar harus di Palu dan sekitarnya.',
-            'pin_longitude.between' => 'Titik antar harus di Palu dan sekitarnya.',
+            'pin_latitude.between' => $this->picksShipping() ? 'Titik alamat tidak terbaca. Pasang titik lagi di peta.' : 'Titik antar harus di Palu dan sekitarnya.',
+            'pin_longitude.between' => $this->picksShipping() ? 'Titik alamat tidak terbaca. Pasang titik lagi di peta.' : 'Titik antar harus di Palu dan sekitarnya.',
             'shipping_option.required' => 'Isi kecamatan atau kota tujuan, lalu pilih pengiriman.',
             'shipping_option.regex' => 'Pilih pengiriman lagi.',
             'address.required_unless' => 'Isi alamat lengkap.',

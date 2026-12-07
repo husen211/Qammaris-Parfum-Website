@@ -67,8 +67,13 @@ export function bindFulfillmentChoice(root) {
         if (error) error.hidden = !show;
         // One sentence at a time: the error replaces the prompt.
         if (prompt) prompt.hidden = show || Boolean(chosen());
-        if (show) group?.setAttribute('aria-invalid', 'true');
-        else group?.removeAttribute('aria-invalid');
+        // ORD-30 review: the radios carry aria-invalid and the fieldset names the error, so a screen reader hears it
+        // on the choice itself; the group only shows it (data-invalid).
+        if (show) group?.setAttribute('data-invalid', 'true');
+        else group?.removeAttribute('data-invalid');
+        radios.forEach((radio) => (show ? radio.setAttribute('aria-invalid', 'true') : radio.removeAttribute('aria-invalid')));
+        if (error?.id && show) root.setAttribute('aria-describedby', error.id);
+        else if (error?.id) root.removeAttribute('aria-describedby');
     };
     const checkCoverage = () => {
         if (!notice) return;

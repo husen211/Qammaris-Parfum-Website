@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Actions\Orders\ShippingQuotes;
+use App\Actions\Orders\WilayahAreas;
 use App\Models\OnlineOrder;
 use Closure;
 
@@ -100,17 +101,35 @@ final class DeliveryPin
      *
      * @return list<mixed>
      */
-    public static function staffRules(bool $localDelivery, ?string $kept = null, bool $anywhere = false): array
+    public static function staffRules(bool $localDelivery, ?string $kept = null, bool $anywhere = false, ?string $stored = null): array
     {
-        // ORD-30: with Kirim ke luar kota ($anywhere) the optional pin may lie outside the Palu service area.
-        return [$localDelivery ? 'required' : 'nullable', 'string', 'max:500', $anywhere ? MapsLink::anywhereRule() : MapsLink::rule(), self::staffRule($localDelivery, $kept)];
+        // ORD-30: with Kirim ke luar kota ($anywhere) the optional pin may lie outside the Palu service area. The pin
+        // the order already holds ($stored) is never refused for its area: a checkout pin may lie outside it.
+        $area = $anywhere ? MapsLink::anywhereRule() : MapsLink::rule();
+
+        return [$localDelivery ? 'required' : 'nullable', 'string', 'max:500', function (string $attribute, mixed $value, Closure $fail) use ($area, $stored): void {
+            if (! self::samePin($value, $stored)) {
+                $area($attribute, $value, $fail);
+            }
+        }, self::staffRule($localDelivery, $kept)];
+    }
+
+    /** Whether the typed value is the stored pin again (the same text, or the same readable point). */
+    private static function samePin(mixed $value, ?string $stored): bool
+    {
+        $text = trim((string) $value);
+        if ($stored === null || trim($stored) === '') {
+            return false;
+        }
+
+        return $text === trim($stored) || (($point = MapsLink::fromText($text)) !== null && $point === MapsLink::fromText($stored));
     }
 
     private static function staffRule(bool $mustBeReadable, ?string $kept): Closure
     {
         return function (string $attribute, mixed $value, Closure $fail) use ($mustBeReadable, $kept): void {
             $text = trim((string) $value);
-            if ($kept !== null && ($text === trim($kept) || (MapsLink::fromText($text) ?? false) === MapsLink::fromText($kept))) {
+            if ($kept !== null && self::samePin($text, $kept)) {
                 return;
             }
             $point = MapsLink::fromText($text);
@@ -159,9 +178,39 @@ final class DeliveryPin
         return false;
     }
 
-    public static function requiredForKode(mixed $kode): bool
+    /**
+     * ORD-30 review: whether a delivery to the posted destination needs a pin, decided from what this site resolved,
+     * never from the browser's kode alone. The kelurahan counts only with the Biteship area this site resolved it to;
+     * otherwise Biteship's own label of the posted area decides ("Palu Barat, Palu, Sulawesi Tengah. 94221"). A
+     * destination this site cannot vouch for (no area, or an area it never answered) needs the pin.
+     */
+    public static function requiredForDestination(mixed $kode, mixed $areaId): bool
     {
-        return is_string($kode) && self::requiredFor(Wilayah::find($kode));
+        $areaId = is_string($areaId) ? $areaId : null;
+        if ($place = WilayahAreas::destination(is_string($kode) ? $kode : null, $areaId)) {
+            return self::requiredFor($place);
+        }
+        $label = $areaId !== null ? ShippingQuotes::areaLabel($areaId) : null;
+
+        return $label === null || self::requiredForLabel($label);
+    }
+
+    /** ORD-30 review: the same rule for a Biteship area label: its city (second part) and province (third part). */
+    public static function requiredForLabel(?string $label): bool
+    {
+        $parts = array_map('trim', explode(',', (string) $label));
+        if (count($parts) < 3) {
+            return false;
+        }
+        $city = Wilayah::normalize(WilayahAreas::city($parts[1]));
+        $province = Wilayah::normalize(preg_replace('/\.?\s*\d{5}\s*$/', '', $parts[2]) ?? $parts[2]);
+        foreach ((array) config('orders.shipping_quotes.pin_required_areas', []) as $area) {
+            if ($city === Wilayah::normalize(WilayahAreas::city((string) ($area['kota'] ?? ''))) && $province === Wilayah::normalize((string) ($area['provinsi'] ?? ''))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -175,6 +224,17 @@ final class DeliveryPin
             'pin_latitude' => ['exclude_if:'.$deliveryField.',pickup', $required ? 'required' : 'nullable', 'numeric', 'between:-90,90', self::customerRule('pin_longitude')],
             'pin_longitude' => ['exclude_if:'.$deliveryField.',pickup', 'required_with:pin_latitude', 'nullable', 'numeric', 'between:-180,180'],
         ];
+    }
+
+    /**
+     * ORD-30 review: "Ongkir dikonfirmasi admin" follows the pin. Outside the instant service box only J&T reaches
+     * the customer, so a manual delivery with such a pin is Kirim ke luar kota (logic.js deliveryFor does the same).
+     */
+    public static function manualDelivery(string $delivery, mixed $option, mixed $latitude, mixed $longitude): string
+    {
+        $outside = is_numeric($latitude) && is_numeric($longitude) && ! MapsLink::inArea(['latitude' => (float) $latitude, 'longitude' => (float) $longitude]);
+
+        return $delivery === 'local_delivery' && $option === 'manual' && $outside ? 'intercity' : $delivery;
     }
 
     /** The posted pin as the order's Google Maps link (the same form as an instant quote's pin), or null. */

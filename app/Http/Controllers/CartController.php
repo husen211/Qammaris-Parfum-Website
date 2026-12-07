@@ -248,12 +248,15 @@ class CartController extends Controller
             $details['subdistrict'] = $place['kelurahan'];
             $details['district'] = $place['kecamatan'];
             $details['postcode'] = $place['kodepos'] ?? $details['postcode'];
+            $details['kelurahan_matched'] = true;
         }
         // ORD-13: the picked courier option must be one this session priced for this very cart.
         $option = $request->validated('shipping_option');
         if (is_string($option) && $option !== 'manual') {
             $details['shipping'] = app(ShippingQuotes::class)->resolve($option, $quote, $details['fulfillment']);
-            if ($details['shipping'] === null) {
+            // ORD-30 review: a J&T option is priced to one area; it must be the destination posted with it.
+            $quotedArea = $details['shipping']['destination']['area_id'] ?? null;
+            if ($details['shipping'] === null || ($quotedArea !== null && $quotedArea !== $request->validated('delivery_area_id'))) {
                 return $this->privateResponse(redirect()->route('cart.checkout.show')->withInput($form())
                     ->with('error', 'Pilihan ongkir sudah tidak berlaku (lewat 30 menit atau keranjang berubah). Pasang titik atau pilih kurir lagi, lalu kirim.'));
             }
@@ -377,16 +380,26 @@ class CartController extends Controller
                 $answer = $found ? ['area' => ['id' => $found['id'], 'label' => Wilayah::label($place), 'kode' => $place['kode'], 'kecamatan' => $place['kecamatan'],
                     // ORD-30: a delivery here needs the map pin (config pin_required_areas).
                     'pin_required' => DeliveryPin::requiredFor($place)]]
-                    : ['area' => null, 'areas' => $areas->search(WilayahAreas::query($place))];
+                    : ['area' => null, 'areas' => self::withPinRule($areas->search(WilayahAreas::query($place)))];
             } else {
                 $places = Wilayah::search($data['q']);
-                $answer = ['areas' => $places !== [] ? $places : $areas->search($data['q'])];
+                $answer = ['areas' => $places !== [] ? $places : self::withPinRule($areas->search($data['q']))];
             }
         } catch (RuntimeException) {
             return response()->json(['areas' => [], 'reason' => 'unavailable']);
         }
 
         return response()->json($answer)->header('Cache-Control', 'no-store, private');
+    }
+
+    /**
+     * ORD-30 review: Biteship's own rows (no kelurahan) carry the same pin rule the server applies on submit.
+     *
+     * @param  list<array{id: string, label: string}>  $rows
+     */
+    private static function withPinRule(array $rows): array
+    {
+        return array_map(fn (array $row) => $row + ['pin_required' => DeliveryPin::requiredForLabel($row['label'] ?? null)], $rows);
     }
 
     private function placed(string $token)

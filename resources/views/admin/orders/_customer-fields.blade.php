@@ -29,11 +29,11 @@
     {{-- ORD-30: three large choices instead of a dropdown; address, kode pos and the Titik antar card wait for one (ui/order-fulfillment-choice.js). --}}
     <fieldset class="sm:col-span-2" data-fulfillment-choice @if ($fulfillmentError) aria-describedby="fulfillment-error" @endif>
         <legend class="block text-sm font-medium text-gray-700">Cara menerima</legend>
-        <div data-fulfillment-group data-unchosen="{{ $fulfillment === '' ? 'true' : 'false' }}" @if ($fulfillmentError) aria-invalid="true" @endif
-            class="mt-1 grid gap-2 rounded-xl border border-transparent sm:grid-cols-3 data-[unchosen=true]:border-amber-400 data-[unchosen=true]:bg-amber-50 data-[unchosen=true]:p-2 aria-[invalid=true]:border-red-500! aria-[invalid=true]:bg-red-50!">
+        <div data-fulfillment-group data-unchosen="{{ $fulfillment === '' ? 'true' : 'false' }}" @if ($fulfillmentError) data-invalid="true" @endif
+            class="mt-1 grid gap-2 rounded-xl border border-transparent sm:grid-cols-3 data-[unchosen=true]:border-amber-400 data-[unchosen=true]:bg-amber-50 data-[unchosen=true]:p-2 data-[invalid=true]:border-red-500! data-[invalid=true]:bg-red-50!">
             @foreach (['pickup' => 'store', 'local_delivery' => 'scooter', 'intercity' => 'truck'] as $key => $iconName)
                 <label class="group/choice flex min-h-14 cursor-pointer items-center gap-3 rounded-lg border border-gray-300 bg-white px-4 text-base font-semibold text-gray-900 hover:border-gray-500 has-[:checked]:border-black has-[:checked]:bg-black has-[:checked]:text-white has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-black/30 has-[:focus-visible]:ring-offset-2">
-                    <input type="radio" name="fulfillment" value="{{ $key }}" class="sr-only" data-label="{{ \App\Models\OnlineOrder::FULFILLMENTS[$key] }}" @checked($fulfillment === $key)>
+                    <input type="radio" name="fulfillment" value="{{ $key }}" class="sr-only" data-label="{{ \App\Models\OnlineOrder::FULFILLMENTS[$key] }}" @checked($fulfillment === $key) @if ($fulfillmentError) aria-invalid="true" @endif>
                     <x-icon :name="$iconName" class="h-5 w-5 shrink-0 text-gray-500 group-has-[:checked]/choice:text-white" />
                     <span>{{ \App\Models\OnlineOrder::FULFILLMENTS[$key] }}</span>
                 </label>
