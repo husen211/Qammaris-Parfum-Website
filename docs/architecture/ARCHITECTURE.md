@@ -203,6 +203,7 @@ A route-table test fails if any new `admin.*` route lacks its area ability. ORD-
 - Slice 4:
   - `customers` (normalized phone, indexed, not unique) and `customer_addresses` (confirmed, archived not deleted); `online_orders.customer_id` and `customer_address_id`.
   - `App\Actions\Orders\OnlineOrderCustomers` links a customer, saves a confirmed address, and copies a saved address into an order. Nothing happens automatically.
+  - ORD-31: `OnlineOrderCustomers::updateAddress()` lets staff edit a saved address (Pelanggan page, `CustomerAddressUpdateRequest`); orders keep their copied fields. `customer_addresses.edited_by` / `edited_at` record the last edit.
   - `App\Support\PhoneNumber` is the shared normalizer, also used by checkout.
 - Slice 5:
   - Keep columns on `online_orders`. Ops live in `OnlineOrderFulfillment`; `keepState()` derives `expired`; the V2 normalizer converts/releases the keep.
