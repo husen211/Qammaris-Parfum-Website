@@ -68,10 +68,13 @@ document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) =>
 
     // ORD-30: Google place suggestions for typed words. Owner 2026-12-07: they open by themselves a short pause after
     // typing stops, as on Google Maps; "Cari" and Enter still ask at once. Links and coordinates are never looked up.
-    const list = placesList ? suggestionList({ input, list: placesList, idPrefix: `${input.id}-place` }) : null;
     let places = null;
-    let asked = 0;
     let typing = null;
+    const list = placesList ? suggestionList({ input, list: placesList, idPrefix: `${input.id}-place`, onDismiss: () => {
+        clearTimeout(typing);
+        places?.end();
+    } }) : null;
+    let asked = 0;
     const TYPING_PAUSE = 300;
     const lookUp = async () => {
         const query = input.value.trim();
@@ -112,12 +115,7 @@ document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) =>
             if (input.value.trim() === '') places?.end();
             if (pinTextIntent(input.value) === 'search') typing = setTimeout(lookUp, TYPING_PAUSE);
         });
-        // ORD-30 review: closing the list without a pick ends the Places session.
-        input.addEventListener('blur', () => {
-            clearTimeout(typing);
-            list.close();
-            places?.end();
-        });
+        // Owner 2026-12-07: leaving the field keeps the list (a press outside closes it and ends the Places session).
     }
 
     const markNeeded = () => {
