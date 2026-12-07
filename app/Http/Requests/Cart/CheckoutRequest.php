@@ -5,6 +5,7 @@ namespace App\Http\Requests\Cart;
 use App\Actions\Orders\ShippingQuotes;
 use App\Models\OnlineOrder;
 use App\Support\DeliveryPin;
+use App\Support\PaymentMethods;
 use App\Support\Wilayah;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -54,8 +55,9 @@ class CheckoutRequest extends FormRequest
             'district' => $priced ? ['exclude'] : ['exclude_if:delivery,pickup', 'nullable', 'string', 'max:80'],
             'subdistrict' => $priced ? ['exclude'] : ['exclude_if:delivery,pickup', 'nullable', 'string', 'max:80'],
             'packaging' => ['required', 'string', 'in:paperbag,no_paperbag'],
-            // ORD-13: with checkout pricing the customer picks transfer or QRIS on the payment page instead.
-            'payment_preference' => $priced ? ['exclude'] : ['required', 'string', 'in:'.implode(',', array_keys(config('orders.payment_preferences')))],
+            // ORD-32 (Owner 2026-12-07): with checkout pricing the order is made only once a way to pay is chosen
+            // (step 2), from the methods the store offers now (QRIS only with its image).
+            'payment_preference' => ['required', 'string', 'in:'.implode(',', $priced ? PaymentMethods::available() : array_keys(config('orders.payment_preferences')))],
             // ORD-10: only a local courier is paid either way; J&T ongkir is always part of the transfer.
             'shipping_payment' => ['exclude_unless:delivery,local_delivery', ...($priced ? ['exclude_unless:shipping_option,manual'] : []), 'required', 'string', 'in:'.implode(',', array_keys(OnlineOrder::CUSTOMER_SHIPPING_PAYMENTS))],
             'shipping_option' => $priced ? ['exclude_if:delivery,pickup', 'required', 'string', 'regex:/^(manual|[A-Za-z0-9]{20})$/'] : ['exclude'],
@@ -169,6 +171,7 @@ class CheckoutRequest extends FormRequest
             'delivery.required' => 'Pilih cara menerima, lalu pilih pengiriman.',
             'packaging.required' => 'Pilih pakai paperbag atau tidak.',
             'payment_preference.required' => 'Pilih metode pembayaran.',
+            'payment_preference.in' => 'Pilih metode pembayaran yang tersedia.',
             'shipping_payment.required' => 'Pilih metode pembayaran ongkir.',
             'shipping_option.required' => 'Isi kecamatan atau kota tujuan, lalu pilih pengiriman.',
             'shipping_option.regex' => 'Pilih kurir lagi; ongkir perlu dihitung ulang.',

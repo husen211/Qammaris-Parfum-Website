@@ -171,6 +171,13 @@
                 @endif
                 <form method="POST" action="{{ route('orders.customer.pay', $token) }}" class="mt-4" data-pay-form>
                     @csrf
+                    @if ($chosenMethod)
+                        {{-- ORD-32: the way to pay chosen at checkout, shown alone; "Ganti metode pembayaran" is below. --}}
+                        <input type="hidden" name="payment_preference" value="{{ $chosenMethod }}">
+                        <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-700" data-chosen-method="{{ $chosenMethod }}"><span>Bayar lewat <strong class="text-brand-black">{{ $chosenMethod === 'transfer' ? $transferLabel : \App\Support\PaymentMethods::label($chosenMethod) }}</strong></span>@if ($chosenMethod === 'qris')@include('orders._payment_method_mark', ['method' => 'qris'])@endif</p>
+                        {{-- ORD-32 review: a refused "Ganti metode pembayaran" says why, here by the way to pay. --}}
+                        @error('payment_preference') <p id="payment-method-error" role="alert" class="mt-2 text-sm text-red-700" data-change-error>{{ $message }}</p> @enderror
+                    @else
                     <fieldset>
                         <legend class="text-sm font-medium text-brand-black">Pilih cara bayar</legend>
                         <div class="mt-2 grid grid-cols-2 gap-3">
@@ -185,6 +192,8 @@
                         </div>
                         @error('payment_preference') <p class="mt-2 text-sm text-red-700">{{ $message }}</p> @enderror
                     </fieldset>
+                    @endif
+                    @if (! $chosenMethod || $chosenMethod === 'transfer')
                     <div class="mt-3" data-pay-panel="transfer">
                         @if ($paymentAccounts->isNotEmpty())
                             <p class="text-sm text-gray-700">Transfer ke rekening resmi Qammaris:</p>
@@ -210,16 +219,33 @@
                             <p class="text-sm text-gray-700">Nomor rekening resmi dikirim admin lewat WhatsApp.</p>
                         @endif
                     </div>
-                    @if ($qrisUrl)
+                    @endif
+                    @if ($qrisUrl && (! $chosenMethod || $chosenMethod === 'qris'))
                         <div class="mt-3" data-pay-panel="qris">
                             <p class="text-sm text-gray-700">Scan QRIS ini dengan aplikasi bank atau e-wallet, lalu masukkan total <strong class="text-brand-black">{{ format_rupiah($order->customerTotal()) }}</strong>.</p>
-                            <img src="{{ $qrisUrl }}" alt="QRIS Qammaris Perfumes" class="mx-auto mt-3 w-full max-w-xs border border-gray-200 bg-white p-2" loading="lazy" decoding="async">
+                            {{-- ORD-32: scannable straight from the page: full width up to 320px, never only a link. --}}
+                            <img src="{{ $qrisUrl }}" alt="QRIS Qammaris Perfumes" class="mx-auto mt-3 w-full max-w-xs border border-gray-200 bg-white p-2" @unless ($chosenMethod) loading="lazy" @endunless decoding="async" data-qris-image>
                             <a href="{{ $qrisUrl }}" target="_blank" rel="noopener" download class="mx-auto mt-2 flex min-h-11 max-w-xs items-center justify-center border border-brand-black bg-white px-3 text-xs font-semibold uppercase tracking-widest text-brand-black [touch-action:manipulation] active:bg-gray-100">Simpan gambar QRIS</a>
                         </div>
                     @endif
                     <p class="mt-3 text-sm leading-6 text-gray-700">Sudah bayar? Tekan tombol di bawah, lalu kirim foto atau screenshot bukti bayar di chat WhatsApp. Pesanan disiapkan setelah admin mengecek pembayaran.</p>
                     <button type="submit" class="mt-3 flex min-h-14 w-full items-center justify-center gap-3 bg-[#0D3F33] px-4 text-sm font-semibold uppercase tracking-widest text-white [touch-action:manipulation] active:bg-[#0a2f26] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black" data-proof-whatsapp data-whatsapp-button><x-icon name="whatsapp" class="text-[1.2rem]" /> Kirim bukti bayar ke WhatsApp</button>
                 </form>
+                @if ($chosenMethod && count($payMethods) > 1)
+                    {{-- ORD-32: the other way to pay, saved without opening WhatsApp; only while the order is unpaid. --}}
+                    <details class="mt-3" data-change-method>
+                        <summary class="inline-flex min-h-11 cursor-pointer items-center text-sm text-gray-700 underline underline-offset-4 [touch-action:manipulation] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black">Ganti metode pembayaran</summary>
+                        <form method="POST" action="{{ route('orders.customer.payment-method', $token) }}" class="mt-2 space-y-2">
+                            @csrf
+                            @foreach (array_diff($payMethods, [$chosenMethod]) as $method)
+                                <button type="submit" name="payment_preference" value="{{ $method }}" class="flex min-h-12 w-full items-center gap-3 border border-gray-300 bg-white px-4 text-left text-base text-brand-black [touch-action:manipulation] active:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black" data-change-to="{{ $method }}">
+                                    @include('orders._payment_method_mark', ['method' => $method, 'accounts' => $paymentAccounts])
+                                    <span>Pakai {{ $method === 'transfer' ? $transferLabel : \App\Support\PaymentMethods::label($method) }}</span>
+                                </button>
+                            @endforeach
+                        </form>
+                    </details>
+                @endif
                 @if (session('proof_copy') || ! $proofWhatsappUrl)
                     {{-- ORD-07: no store number in test environments: the proof message is shown for copying. --}}
                     <p class="mt-3 text-xs leading-5 text-gray-600">WhatsApp toko tidak tersedia di sini. Kirim pesan ini beserta bukti bayar ke admin:</p>
@@ -548,7 +574,8 @@
 // ORD-13: show the chosen payment way only.
 (() => {
     const form = document.querySelector('[data-pay-form]');
-    if (!form) return;
+    // ORD-32: a way chosen at checkout is shown alone, without radios; nothing to switch here.
+    if (!form?.querySelector('[data-pay-choice]')) return;
     const sync = () => {
         const choice = form.querySelector('[data-pay-choice]:checked')?.value;
         form.querySelectorAll('[data-pay-panel]').forEach((panel) => { panel.hidden = panel.dataset.payPanel !== choice; });

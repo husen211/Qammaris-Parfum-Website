@@ -126,6 +126,10 @@ class OnlineOrderDetails
         }
 
         return $this->mutateV2($order, null, null, function (OnlineOrder $order) use ($method): bool {
+            // ORD-32 review: checked again on the locked row, so a payment recorded meanwhile wins.
+            if (! $order->customerCanPay()) {
+                throw new InvalidOrderTransition('Pembayaran untuk pesanan ini belum dibuka atau sudah selesai.');
+            }
             if ($order->payment_preference === $method) {
                 return false;
             }

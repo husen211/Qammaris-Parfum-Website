@@ -23,7 +23,10 @@
     }
     // ORD-13: more than one piece of a product needs a stock check before paying (Owner 2026-11-11).
     $needsStockCheck = collect($items)->contains(fn ($item) => $item['quantity'] > 1);
+    // ORD-32: two steps on one page; a refused "Bayar" reopens on step 2 when only the way to pay was wrong.
+    $startStep = $twoSteps && $errors->any() && collect($errors->keys())->diff(['payment_preference'])->isEmpty() ? 2 : 1;
     $submitLabel = match (true) {
+        $twoSteps => $startStep === 1 ? 'Pilih pembayaran' : ($needsStockCheck ? 'Pesan & minta cek stok' : 'Bayar'),
         $autoShipping => $needsStockCheck ? 'Pesan & minta cek stok' : 'Lanjut ke pembayaran',
         $savesOrder && $whatsappAvailable => 'Pesan & lanjut ke WhatsApp',
         $savesOrder => 'Pesan sekarang',
@@ -40,12 +43,22 @@
         @unless ($savesOrder)
             <p class="mt-3 max-w-xl text-sm leading-6 text-gray-600">Lengkapi data penerima. Rincian produk dan alamat akan disiapkan untuk dikirim ke WhatsApp Qammaris.</p>
         @endunless
+        @if ($twoSteps)
+            {{-- ORD-32: 1 Pengiriman · 2 Pembayaran (kliketc.com style); the order is made on step 2. --}}
+            <ol class="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" aria-label="Langkah checkout" data-step-indicator>
+                @foreach ([1 => 'Pengiriman', 2 => 'Pembayaran'] as $number => $label)
+                    <li data-step-mark="{{ $number }}" data-active="{{ $startStep === $number ? 'true' : 'false' }}" @if ($startStep === $number) aria-current="step" @endif class="flex items-center gap-2 text-gray-500 data-[active=true]:font-semibold data-[active=true]:text-brand-black {{ $number > 1 ? "before:text-gray-400 before:content-['·']" : '' }}">
+                        <span class="flex h-6 w-6 items-center justify-center rounded-full border border-current text-xs tabular-nums" aria-hidden="true">{{ $number }}</span>{{ $label }}
+                    </li>
+                @endforeach
+            </ol>
+        @endif
         @if (session('error') || $errors->any())
             <div role="alert" class="mt-6 border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-                {{ session('error') ?? 'Periksa data penerima yang ditandai di bawah.' }}
+                {{ session('error') ?? ($startStep === 2 ? 'Pilih metode pembayaran di bawah.' : 'Periksa data penerima yang ditandai di bawah.') }}
             </div>
         @endif
-        <form action="{{ route('cart.checkout') }}" method="POST" data-order-checkout @if ($autoShipping) data-auto-shipping @endif class="mt-6 grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-12">
+        <form action="{{ route('cart.checkout') }}" method="POST" data-order-checkout @if ($autoShipping) data-auto-shipping @endif @if ($twoSteps) data-checkout-step="{{ $startStep }}" @endif class="mt-6 grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-12">
             @csrf
             <input type="hidden" name="checkout_quote" value="{{ $checkoutQuote }}">
             @if ($savesOrder)
@@ -53,7 +66,8 @@
             @endif
             {{-- ORD-30 (Owner 2026-12-07): with checkout pricing the page starts at "Alamat pengiriman" (name and phone
                  included); there is no separate contact section. --}}
-            <section @unless ($savesOrder && $autoShipping) aria-labelledby="recipient-title" @endunless class="min-w-0">
+            <div class="min-w-0">
+            <section @unless ($savesOrder && $autoShipping) aria-labelledby="recipient-title" @endunless @if ($twoSteps) data-step-panel="1" @if ($startStep !== 1) hidden @endif @endif class="min-w-0">
                 @unless ($savesOrder && $autoShipping)
                     <h2 id="recipient-title" class="font-mayluxa text-2xl text-brand-black">Data penerima</h2>
                     <p class="mt-2 text-xs text-gray-500">{{ $savesOrder ? 'Nama dan nomor HP wajib diisi. Alamat hanya untuk pengiriman.' : 'Nama, nomor HP, dan alamat wajib diisi.' }}</p>
@@ -166,6 +180,38 @@
                     </div>
                 </div>
             </section>
+            @if ($twoSteps)
+                {{-- ORD-32 step 2: the recap with "Ubah", then the ways to pay (none chosen); "Bayar" makes the order. --}}
+                <section data-step-panel="2" @if ($startStep !== 2) hidden @endif aria-labelledby="payment-step-title" class="min-w-0">
+                    <h2 id="payment-step-title" tabindex="-1" data-step-heading class="font-mayluxa text-2xl text-brand-black focus:outline-none">Pembayaran</h2>
+                    <div class="mt-4 flex items-start gap-3 border border-gray-200 p-4" data-step-recap>
+                        <dl class="min-w-0 flex-1 space-y-3 text-sm leading-6">
+                            <div data-recap-row><dt class="text-gray-500">Penerima</dt><dd class="break-words text-brand-black" data-recap="recipient"></dd></div>
+                            <div data-recap-row><dt class="text-gray-500">Alamat</dt><dd class="break-words text-brand-black" data-recap="address"></dd></div>
+                            <div data-recap-row><dt class="text-gray-500">Pengiriman</dt><dd class="break-words text-brand-black" data-recap="shipping"></dd></div>
+                        </dl>
+                        <button type="button" data-step-back class="flex min-h-11 shrink-0 items-center px-2 text-sm font-semibold text-brand-black underline underline-offset-4 [touch-action:manipulation] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black">Ubah</button>
+                    </div>
+                    <fieldset class="mt-6" aria-describedby="payment-error">
+                        <legend class="text-sm font-medium text-brand-black">Metode pembayaran <span aria-hidden="true">*</span></legend>
+                        <div class="mt-3 space-y-3">
+                            @foreach ($payMethods as $method)
+                                <label class="{{ $choiceClass }} items-center">
+                                    <input type="radio" name="payment_preference" value="{{ $method }}" @checked(old('payment_preference') === $method) class="h-5 w-5 shrink-0 accent-brand-black" data-payment-choice>
+                                    <span class="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                                        <span class="text-base font-medium text-brand-black">{{ $method === 'transfer' ? $transferLabel : \App\Support\PaymentMethods::label($method) }}</span>
+                                        <span class="flex items-center gap-2">@include('orders._payment_method_mark', ['method' => $method, 'accounts' => $paymentAccounts])</span>
+                                    </span>
+                                </label>
+                            @endforeach
+                        </div>
+                        <p id="payment-error" data-payment-error role="alert" class="mt-2 text-sm text-red-700" @unless ($errors->has('payment_preference')) hidden @endunless>{{ $errors->first('payment_preference') ?: 'Pilih metode pembayaran.' }}</p>
+                    </fieldset>
+                    <p class="mt-3 text-xs leading-5 text-gray-500">{{ $needsStockCheck ? 'Stok dicek admin dulu. Setelah itu QRIS atau rekening muncul di halaman pesanan.' : 'QRIS atau nomor rekening muncul setelah Anda menekan Bayar.' }}</p>
+                </section>
+                @vite('resources/js/checkout-steps.js')
+            @endif
+            </div>
             <aside class="min-w-0 border border-gray-200 bg-[#FAF8F3] p-5 lg:sticky lg:top-6 lg:p-6" aria-labelledby="order-summary-title">
                 <h2 id="order-summary-title" class="font-mayluxa text-2xl text-brand-black">Pesanan Anda</h2>
                 <div class="mt-5 divide-y divide-gray-200">
@@ -216,14 +262,14 @@
                                 <span class="sr-only">Lihat rincian</span>
                             </button>
                         @endif
-                        <button type="submit" @disabled(! $canSubmit) class="flex min-h-12 items-center justify-center bg-brand-black px-4 text-xs font-semibold uppercase tracking-widest text-white [touch-action:manipulation] hover:bg-gray-800 active:bg-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-600 gap-3 lg:min-h-14 lg:w-full {{ $savesOrder ? 'max-w-[58%] shrink-0 text-center leading-4 lg:max-w-none' : 'w-full' }}" @if ($autoShipping) data-label-check="{{ $needsStockCheck ? 'Pesan & minta cek stok' : 'Pesan & minta cek ongkir' }}" data-label-pay="{{ $submitLabel }}" @endif>@if ($whatsappAvailable && ! $autoShipping)<x-icon name="whatsapp" class="text-[1.2rem]" />@endif<span data-submit-label>{{ $submitLabel }}</span></button>
+                        <button type="submit" @disabled(! $canSubmit) class="flex min-h-12 items-center justify-center bg-brand-black px-4 text-xs font-semibold uppercase tracking-widest text-white [touch-action:manipulation] hover:bg-gray-800 active:bg-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-600 gap-3 lg:min-h-14 lg:w-full {{ $savesOrder ? 'max-w-[58%] shrink-0 text-center leading-4 lg:max-w-none' : 'w-full' }}" @if ($autoShipping) data-label-check="{{ $needsStockCheck ? 'Pesan & minta cek stok' : 'Pesan & minta cek ongkir' }}" data-label-pay="{{ $twoSteps ? 'Bayar' : $submitLabel }}" data-needs-check="{{ $needsStockCheck ? '1' : '0' }}" @if ($twoSteps) data-label-step="Pilih pembayaran" @endif @endif>@if ($whatsappAvailable && ! $autoShipping)<x-icon name="whatsapp" class="text-[1.2rem]" />@endif<span data-submit-label>{{ $submitLabel }}</span></button>
                     </div>
                     <p data-order-feedback role="status" aria-live="polite" class="mx-auto mt-1 max-w-5xl text-xs text-gray-600 empty:hidden lg:mt-2 lg:min-h-5"></p>
                 </div>
                 @if ($autoShipping)
-                    <p class="mt-3 text-xs leading-5 text-gray-600" data-next-hint>{{ $needsStockCheck
+                    <p class="mt-3 text-xs leading-5 text-gray-600" data-next-hint @if ($startStep !== 1) hidden @endif>{{ $needsStockCheck
                         ? 'Stok dicek admin dulu, lalu pesanan bisa dibayar.'
-                        : 'Bayar dengan transfer atau QRIS di langkah berikutnya.' }}</p>
+                        : 'Pilih QRIS atau transfer di langkah berikutnya.' }}</p>
                 @elseif ($savesOrder)
                     <p class="mt-3 text-xs leading-5 text-gray-600">Pesanan diproses setelah admin mengonfirmasi lewat WhatsApp. Data penerima disimpan hanya untuk mengurus pesanan ini dan hanya dapat dilihat tim Qammaris.</p>
                 @else
@@ -290,9 +336,11 @@ const syncOngkir = () => {
     note.textContent = note.hidden ? '' : discount.textContent;
     syncTotal(choice === 'pickup' ? 0 : charged);
     // ORD-13: ongkir confirmed by staff means the order waits for them before paying; the button says so.
+    // ORD-32: step 1's button only moves on ("Pilih pembayaran"); step 2's makes the order.
     if (autoShipping && orderSubmit?.dataset.labelPay) {
-        const waits = orderSubmit.dataset.labelPay !== 'Lanjut ke pembayaran' || (choice !== 'pickup' && option?.value === 'manual');
-        orderLabel.textContent = waits ? orderSubmit.dataset.labelCheck : orderSubmit.dataset.labelPay;
+        const waits = orderSubmit.dataset.needsCheck === '1' || (choice !== 'pickup' && option?.value === 'manual');
+        orderLabel.textContent = orderForm.dataset.checkoutStep === '1' ? orderSubmit.dataset.labelStep
+            : waits ? orderSubmit.dataset.labelCheck : orderSubmit.dataset.labelPay;
     }
 };
 // ORD-04: show the paperbag charge and running total for the chosen option (display only; the server computes).
@@ -329,12 +377,30 @@ orderForm?.querySelectorAll('[data-packaging]').forEach((input) => input.addEven
 // Courier options are added by the shipping script; it announces each change on the form.
 orderForm?.addEventListener('change', (event) => { if (event.target.matches?.('[data-shipping-choice]')) syncDelivery(); });
 orderForm?.addEventListener('shipping-options', syncDelivery);
+orderForm?.addEventListener('checkout-step', syncOngkir);
+// ORD-32 review: Forward to step 2 asks whether step 1 is still complete (a courier for a delivery).
+orderForm?.addEventListener('checkout-step-check', (event) => { if (autoShipping && wantsDelivery() && !shippingChoice()) event.preventDefault(); });
 syncDelivery();
 orderForm?.addEventListener('submit', (event) => {
-    // ORD-13: a delivery needs a priced courier (or "dikonfirmasi admin") before anything is sent.
+    // ORD-13: a delivery needs a priced courier (or "dikonfirmasi admin") before anything is sent. ORD-32 review:
+    // step 1 opens first (a requote on step 2 can untick the courier), then the shipping script points at it.
     if (autoShipping && wantsDelivery() && !shippingChoice()) {
         event.preventDefault();
+        orderForm.dispatchEvent(new CustomEvent('checkout-step-back'));
         orderForm.dispatchEvent(new CustomEvent('shipping-missing'));
+        return;
+    }
+    // ORD-32: step 1 sends nothing; step 2 needs a way to pay before the order is made (checkout-steps.js). Only
+    // once that script is running: without it the form posts and the server reopens on step 2.
+    const steps = orderForm.dataset.stepsReady === 'true';
+    if (steps && orderForm.dataset.checkoutStep === '1') {
+        event.preventDefault();
+        orderForm.dispatchEvent(new CustomEvent('checkout-step-next'));
+        return;
+    }
+    if (steps && orderForm.dataset.checkoutStep === '2' && !orderForm.querySelector('[data-payment-choice]:checked')) {
+        event.preventDefault();
+        orderForm.dispatchEvent(new CustomEvent('payment-missing'));
         return;
     }
     // PWA-01: offline, nothing is sent or queued; the customer presses the button again once online.
@@ -345,11 +411,12 @@ orderForm?.addEventListener('submit', (event) => {
     }
     // A repeated tap resends the same checkout key; the server answers with the same order.
     orderSubmit.disabled = true;
-    orderLabel.textContent = @json($savesOrder ? 'Menyimpan pesanan…' : 'Membuka WhatsApp…');
+    orderLabel.textContent = @json($savesOrder ? ($twoSteps ? 'Memproses…' : 'Menyimpan pesanan…') : 'Membuka WhatsApp…');
     orderFeedback.textContent = 'Menyiapkan rincian pesanan…';
     orderRetryTimer = window.setTimeout(() => {
         orderSubmit.disabled = false;
         orderLabel.textContent = initialOrderLabel;
+        syncOngkir();
         orderFeedback.textContent = @json($savesOrder ? 'Belum ada balasan. Periksa koneksi, lalu coba lagi; pesanan tidak akan tercatat dua kali.' : 'WhatsApp belum terbuka? Periksa koneksi, lalu coba lagi.');
     }, 15000);
 });

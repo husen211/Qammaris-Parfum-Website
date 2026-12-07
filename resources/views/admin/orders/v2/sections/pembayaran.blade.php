@@ -57,6 +57,7 @@
                 </div>
                 @if ($received > 0)<p class="text-sm text-gray-600">Sudah diterima {{ $rp($received) }} · sisa {{ $rp($remainingCents) }}</p>@endif
                 <p class="mt-1 text-sm text-gray-700">Cara bayar: <strong>{{ $order->payment_preference ? (config('orders.payment_preferences')[$order->payment_preference] ?? $order->payment_preference) : 'belum dipilih customer' }}</strong></p>
+                @include('admin.orders.v2._preference-unavailable')
                 @include('admin.orders.v2._payment-deadline')
                 <p class="mt-1 text-xs text-gray-500">Rekening dan QRIS sudah tampil di halaman pesanan customer. Cek bukti bayar di chat WhatsApp, lalu tandai lunas.</p>
                 @if (! $hasPaymentAccount)

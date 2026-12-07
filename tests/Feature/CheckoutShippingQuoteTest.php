@@ -159,16 +159,17 @@ class CheckoutShippingQuoteTest extends TestCase
     {
         Http::fake([self::RATES => Http::response($this->pricing([['grab', 'instant', 15000, '1 - 3', 'hours']]))]);
         $this->review([$this->variant('Oud Sintetis', 425000)->id => 1, $this->variant('Musk Sintetis', 189000)->id => 1]);
-        $this->get(route('cart.checkout.show'))->assertOk()->assertSee('Lanjut ke pembayaran')
-            ->assertDontSee('name="district"', false)->assertDontSee('name="subdistrict"', false)->assertDontSee('name="payment_preference"', false);
+        // ORD-32: step 1's button only moves on; transfer or QRIS is chosen on step 2, before the order is made.
+        $this->get(route('cart.checkout.show'))->assertOk()->assertSee('Pilih pembayaran')
+            ->assertDontSee('name="district"', false)->assertDontSee('name="subdistrict"', false)->assertSee('data-payment-choice', false);
         $id = $this->postJson(route('cart.checkout.shipping'), ['mode' => 'instant', 'latitude' => -0.88, 'longitude' => 119.87])->json('options.0.id');
         $placed = $this->post(route('cart.checkout'), $this->form('local_delivery', ['shipping_option' => $id]));
         $order = OnlineOrder::sole();
-        $this->assertNull($order->payment_preference, 'the customer picks it on the payment page');
+        $this->assertSame('transfer', $order->payment_preference, 'ORD-32: chosen at checkout');
         $this->assertTrue($order->payableBeforeConfirmation());
 
         $page = $this->followRedirects($placed)->assertOk()->assertSee('Langkah berikutnya: pembayaran')->assertSee('Transfer bank')
-            ->assertSee('Segera tersedia')->assertSee('Kirim bukti bayar ke WhatsApp')->assertDontSee('Menunggu admin cek stok')
+            ->assertSee('data-chosen-method="transfer"', false)->assertDontSee('Segera tersedia')->assertSee('Kirim bukti bayar ke WhatsApp')->assertDontSee('Menunggu admin cek stok')
             ->assertSee('Nomor rekening resmi dikirim admin lewat WhatsApp')
             // ORD-25: the order journey says the same next step as the payment card; the locked ongkir is never "confirmed".
             ->assertSee('Bayar lewat transfer atau QRIS, lalu kirim bukti bayar di WhatsApp. Admin mengecek pembayaran dan stok.')
@@ -211,7 +212,8 @@ class CheckoutShippingQuoteTest extends TestCase
             ->assertSee('Dikonfirmasi toko')->assertSee('Admin mengecek stok lewat WhatsApp. Setelah itu Anda bisa membayar.')
             ->assertDontSee('ongkir, dan pembayaran');
         $this->post(route('orders.customer.pay', $token), ['payment_preference' => 'transfer'])->assertSessionHas('error');
-        $this->assertNull($order->fresh()->payment_preference);
+        // ORD-32: the way to pay is kept from checkout; paying itself waits for the stock check.
+        $this->assertSame('transfer', $order->fresh()->payment_preference);
 
         $staff = User::factory()->create(['role' => User::ROLE_STAFF_ORDER])->fresh();
         $this->actingAs($staff)->get(route('admin.orders.show', $order))->assertSee('data-stock-check-note', false)->assertSee('Perlu cek stok');
@@ -247,7 +249,7 @@ class CheckoutShippingQuoteTest extends TestCase
 
         $this->review([$this->variant('Oud Sintetis', 425000)->id => 1]);
         // ORD-26: Ambil di toko is sent as the page now sends it: one of the shipping choices, without an address.
-        $this->post(route('cart.checkout'), $this->form('pickup', ['shipping_option' => 'pickup', 'customer_address' => '', 'delivery_area_id' => '', 'delivery_area_label' => '']))
+        $this->post(route('cart.checkout'), $this->form('pickup', ['shipping_option' => 'pickup', 'customer_address' => '', 'delivery_area_id' => '', 'delivery_area_label' => '', 'payment_preference' => 'qris']))
             ->assertSessionHasNoErrors();
         $this->assertSame(['pickup', null, null], [OnlineOrder::sole()->fulfillment, OnlineOrder::sole()->shipping_quote, OnlineOrder::sole()->shipping_fee]);
         $token = OnlineOrder::sole()->customer_token_encrypted;
@@ -490,7 +492,7 @@ class CheckoutShippingQuoteTest extends TestCase
     {
         return array_replace([
             'customer_name' => 'E2E Pembeli Sintetis', 'customer_phone' => '080000000101', 'delivery' => $delivery,
-            'customer_address' => 'Jl. Sintetis No. 1, patokan uji', 'packaging' => 'paperbag', 'payment_preference' => 'qris',
+            'customer_address' => 'Jl. Sintetis No. 1, patokan uji', 'packaging' => 'paperbag', 'payment_preference' => 'transfer',
             'checkout_quote' => session('checkout_quote'), 'checkout_key' => session('checkout_key'),
         ], $overrides);
     }

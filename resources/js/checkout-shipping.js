@@ -637,10 +637,15 @@ function setup(root) {
         if (!pinMissing(receive(), area, pin)) return;
         event.preventDefault();
         event.stopImmediatePropagation();
+        // ORD-32 review: on the checkout's step 2 the card is hidden; step 1 opens first (checkout-steps.js).
+        form.dispatchEvent(new CustomEvent('checkout-step-back'));
         showPinError(true);
         pinBlock.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' });
         openLocation.focus({ preventScroll: true });
     }, true);
+
+    // ORD-32 review: Forward to the checkout's step 2 asks whether step 1 still has its pin.
+    form.addEventListener('checkout-step-check', (event) => { if (pinMissing(receive(), area, pin)) event.preventDefault(); });
 
     // Back from a failed submit: the area is known again; J&T is priced again (an instant option stays as chosen).
     if (pin) showPin();
