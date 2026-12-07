@@ -20,3 +20,10 @@ Lokal, laptop, Chrome headless lewat DevTools protocol (skrip sementara di scrat
 9. Alamat tersimpan pelanggan (luar kota lama), form Ubah: [390](390-9-alamat-tersimpan.jpg) / [1440](1440-9-alamat-tersimpan.jpg). Field yang sama dengan "Kode pos tercatat: 90111.".
 
 Tidak diubah: Ambil di toko dan Pengiriman Dalam Kota, kartu titik antar, dan pemberitahuan cakupan dengan [Ganti].
+
+## Setelah PR #224 digabung (2026-12-07)
+
+PR #224 memindahkan `name="location_url"` ke field tersembunyi `[data-pin-value]`, karena kolom yang terlihat bisa berisi nama tempat. Dua skrip halaman masih memakai field yang lama. Keduanya diperbaiki dan dicek pada salinan database baru (nama satu pelanggan diganti di salinan saja):
+
+- Buat pesanan, memilih alamat tersimpan yang punya titik. Sebelum diperbaiki, titik hilang: kartu tetap "Belum ada titik antar" dan nilai tersimpan kosong ([390](before-390-pin-alamat-tersimpan.jpg)). Sesudahnya titik tampil di kartu, terbaca ±3,6 km, dan nilai tersimpan sama dengan yang terlihat ([390](review-390-pin-alamat-tersimpan.jpg); 1440 sama).
+- Ubah pesanan, "Hitung ongkir otomatis" untuk Pengiriman Dalam Kota membaca titik dari field tersembunyi: GrabExpress Rp 11.000 dan GoSend Rp 15.000 ([1440](review-1440-ubah-kurir-instan.jpg); 390 sama).

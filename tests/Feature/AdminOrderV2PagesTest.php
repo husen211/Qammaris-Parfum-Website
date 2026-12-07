@@ -311,6 +311,18 @@ class AdminOrderV2PagesTest extends TestCase
         $this->actingAs($this->owner)->get('/admin/orders?status=reconcile')->assertSee($legacy->code)->assertSee('Rekonsiliasi');
     }
 
+    public function test_page_scripts_set_the_pin_through_the_visible_field(): void
+    {
+        // PR #224: order-pin-card.js moves `name="location_url"` to a hidden field it keeps in step with the visible one.
+        // A script that writes the hidden field (a saved address's pin in Buat pesanan) is overwritten and the pin lost;
+        // one that reads the visible field (the instant quote in Ubah pesanan) may get a place name instead of a point.
+        $create = File::get(resource_path('views/admin/orders/create.blade.php'));
+        $this->assertStringNotContainsString("setField('location_url'", $create);
+        $this->assertStringNotContainsString("querySelector('[name=\"location_url\"]')", $create);
+        $this->assertStringContainsString("form.querySelector('#new-order-location-url')", $create);
+        $this->assertStringContainsString("form.querySelector('[data-pin-value]') ?? form.querySelector('#change-location-url')", File::get(resource_path('views/admin/orders/v2/edit.blade.php')));
+    }
+
     public function test_no_admin_form_field_is_named_method(): void
     {
         // A field called "method" shadows form.method in the browser and broke the submit guard (found in ORD-02d browser checks).

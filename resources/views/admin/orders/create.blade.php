@@ -281,10 +281,12 @@
                 setField('address', address.address);
                 // ORD-33: "Daerah pengiriman" takes the saved kelurahan (an older address has none: staff pick one).
                 form.querySelector('[data-area-field]')?.dispatchEvent(new CustomEvent('area:set', { detail: address.area ?? null }));
-                // Card #209: the saved pin comes with the address, and "Titik antar" shows at once where it is.
-                setField('location_url', address.location_url ?? '');
+                // Card #209: the saved pin comes with the address, and "Titik antar" shows at once where it is. It goes in
+                // the visible field: order-pin-card.js reads it and keeps the hidden `location_url` in step (PR #224).
+                const pinInput = form.querySelector('#new-order-location-url');
+                if (pinInput) pinInput.value = address.location_url ?? '';
                 form.querySelector('[name="fulfillment"]:checked')?.dispatchEvent(new Event('change', { bubbles: true }));
-                form.querySelector('[name="location_url"]')?.dispatchEvent(new Event('input', { bubbles: true }));
+                pinInput?.dispatchEvent(new Event('input', { bubbles: true }));
             });
             const text = el('span'); text.append(el('span', 'block font-semibold', address.label), el('span', 'block text-gray-600', `${address.address} ${address.postcode ?? ''}`));
             label.append(radio, text);

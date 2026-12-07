@@ -289,7 +289,8 @@
         body.append('_token', form.querySelector('[name=_token]').value);
         [...lines.children].forEach((row, i) => row.querySelectorAll('input[name$="[line_id]"], input[name$="[variant_id]"], input[name$="[quantity]"]').forEach((input) => body.append(input.name, input.value)));
         if (fulfillment() === 'local_delivery') {
-            const point = (form.querySelector('#change-location-url').value.match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/) || []);
+            // The saved point is the hidden `[data-pin-value]` (PR #224): the visible field may show a picked place's name.
+            const point = ((form.querySelector('[data-pin-value]') ?? form.querySelector('#change-location-url')).value.match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/) || []);
             if (!point[1]) { quoteStatus.textContent = 'Pasang titik antar di peta dulu (Sharelok pendek tidak berisi koordinat).'; return; }
             body.append('mode', 'instant'); body.append('latitude', point[1]); body.append('longitude', point[2]);
         } else {
