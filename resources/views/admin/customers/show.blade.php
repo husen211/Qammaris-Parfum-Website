@@ -191,8 +191,7 @@ document.querySelectorAll('[data-customer-address]').forEach((item) => {
     });
     form.querySelector('[data-address-cancel]').addEventListener('click', () => {
         form.reset();
-        // The pin card and Daerah pengiriman follow the restored values as they do after typing.
-        form.querySelector('[name="location_url"]')?.dispatchEvent(new Event('input', { bubbles: true }));
+        // The pin card reads the restored field by itself (order-pin-card.js listens for the reset); the type follows here.
         types.find((radio) => radio.checked)?.dispatchEvent(new Event('change', { bubbles: true }));
         open(false);
         toggle.focus();

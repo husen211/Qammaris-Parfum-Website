@@ -278,7 +278,8 @@
     form.querySelectorAll('[data-fulfillment]').forEach((radio) => radio.addEventListener('change', () => { dropQuote(); form.querySelector('[data-quote-options]')?.replaceChildren(); syncDelivery(); }));
     fee.addEventListener('input', () => { dropQuote(); refresh(); });
     payer.addEventListener('change', refresh);
-    form.querySelector('#change-location-url')?.addEventListener('input', dropQuote);
+    // Any new point drops the price: typing, a picked place or a drag (order-pin-card.js says so with pin:shown).
+    form.querySelector('[data-pin-field]')?.addEventListener('pin:shown', dropQuote);
     form.querySelector('[data-area-kode]')?.addEventListener('change', dropQuote);
 
     const quoteButton = form.querySelector('[data-quote]');

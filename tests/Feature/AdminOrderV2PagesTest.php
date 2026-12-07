@@ -320,7 +320,13 @@ class AdminOrderV2PagesTest extends TestCase
         $this->assertStringNotContainsString("setField('location_url'", $create);
         $this->assertStringNotContainsString("querySelector('[name=\"location_url\"]')", $create);
         $this->assertStringContainsString("form.querySelector('#new-order-location-url')", $create);
-        $this->assertStringContainsString("form.querySelector('[data-pin-value]') ?? form.querySelector('#change-location-url')", File::get(resource_path('views/admin/orders/v2/edit.blade.php')));
+        $edit = File::get(resource_path('views/admin/orders/v2/edit.blade.php'));
+        $this->assertStringContainsString("form.querySelector('[data-pin-value]') ?? form.querySelector('#change-location-url')", $edit);
+        // A picked place or a drag fires no `input`: the price is dropped on any new point the card shows.
+        $this->assertStringContainsString("querySelector('[data-pin-field]')?.addEventListener('pin:shown', dropQuote)", $edit);
+        // "Batal" on a saved address: no script talks to the hidden field; the card follows the form reset itself.
+        $this->assertStringNotContainsString('[name="location_url"]', File::get(resource_path('views/admin/customers/show.blade.php')));
+        $this->assertStringContainsString("input.form?.addEventListener('reset'", File::get(resource_path('js/order-pin-card.js')));
     }
 
     public function test_no_admin_form_field_is_named_method(): void

@@ -173,6 +173,12 @@ document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) =>
         status.textContent = texts.wait;
         input.focus();
     });
+    // A form reset ("Batal" on a saved address) restores the field but not the hidden point the script set: once the
+    // reset is done the card reads the restored field, which puts the point, the map and the line back with it.
+    input.form?.addEventListener('reset', () => setTimeout(() => {
+        list?.close();
+        card.refresh();
+    }));
     controls.forEach((control) => control.addEventListener('change', choiceChanged));
     markNeeded();
 
