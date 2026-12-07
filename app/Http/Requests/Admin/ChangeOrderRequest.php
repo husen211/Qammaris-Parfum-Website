@@ -14,6 +14,8 @@ use Illuminate\Validation\Validator;
 /** ORD-27 "Ubah pesanan": the order's lines after the change and how it is delivered. */
 class ChangeOrderRequest extends FormRequest
 {
+    use StaffDestinationRules;
+
     public function authorize(): bool
     {
         return (bool) $this->user()?->can('orders.manage');
@@ -29,20 +31,27 @@ class ChangeOrderRequest extends FormRequest
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:99'],
             'fulfillment' => ['required', Rule::in(array_keys(OnlineOrder::FULFILLMENTS))],
             'address' => ['nullable', 'string', 'max:500', 'required_if:fulfillment,intercity', 'min:'.($this->input('fulfillment') === 'intercity' ? 15 : 3)],
-            'postcode' => ['nullable', 'string', 'regex:/^[0-9]{5}$/'],
             // Card #209: required and readable for Pengiriman Dalam Kota, and never a point on the store.
             'location_url' => DeliveryPin::staffRules($this->input('fulfillment') === 'local_delivery' && $this->pinRequired(), $this->pinStillMatters() ? null : $this->route('order')?->location_url, $this->input('fulfillment') === 'intercity', $this->route('order')?->location_url),
             'shipping_fee' => ['nullable', 'numeric', 'min:0', 'max:10000000', 'regex:'.Rupiah::WHOLE_PRICE_PATTERN],
             'shipping_payer' => ['nullable', Rule::in(array_keys(OnlineOrder::SHIPPING_PAYERS))],
             'shipping_option' => ['nullable', 'string', 'regex:/^[A-Za-z0-9]{20}$/'],
             'note' => ['nullable', 'string', 'max:200'],
-        ];
+        ] + $this->destinationRules($this->stored());
+    }
+
+    /** ORD-33: the order as saved, so one from before the kelurahan list keeps its postcode while its address stays. */
+    private function stored(): ?array
+    {
+        $order = $this->route('order');
+
+        return $order instanceof OnlineOrder ? $order->only(['fulfillment', 'address', 'postcode', 'wilayah_kode']) : null;
     }
 
     protected function prepareForValidation(): void
     {
         $values = [];
-        foreach (['address', 'postcode', 'location_url', 'shipping_fee', 'shipping_option', 'note'] as $field) {
+        foreach (['address', 'location_url', 'shipping_fee', 'shipping_option', 'note'] as $field) {
             $value = $this->input($field);
             if (is_string($value)) {
                 $value = trim(preg_replace('/\s+/u', ' ', $value) ?? '');
@@ -53,6 +62,7 @@ class ChangeOrderRequest extends FormRequest
             $values['location_url'] = MapsLink::normalise($values['location_url']);
         }
         $this->merge($values);
+        $this->prepareDestination($this->stored());
     }
 
     public function after(): array
@@ -88,7 +98,7 @@ class ChangeOrderRequest extends FormRequest
         return hash('sha256', json_encode($key, JSON_THROW_ON_ERROR));
     }
 
-    /** @return array{fulfillment: string, address: ?string, postcode: ?string, location_url: ?string, shipping_fee: ?string, shipping_payer: ?string, quote: ?array, area_label: ?string} */
+    /** @return array{fulfillment: string, address: ?string, postcode: ?string, wilayah_kode: ?string, location_url: ?string, shipping_fee: ?string, shipping_payer: ?string, quote: ?array, area_label: ?string} */
     public function shipping(): array
     {
         $data = $this->validated();
@@ -99,6 +109,7 @@ class ChangeOrderRequest extends FormRequest
             'fulfillment' => $data['fulfillment'],
             'address' => $data['address'] ?? null,
             'postcode' => $data['postcode'] ?? null,
+            'wilayah_kode' => $data['wilayah_kode'] ?? null,
             'location_url' => $data['location_url'] ?? null,
             'shipping_fee' => isset($data['shipping_fee']) ? (string) $data['shipping_fee'] : null,
             'shipping_payer' => $data['fulfillment'] === 'pickup' ? null : ($data['shipping_payer'] ?? null),
@@ -109,7 +120,7 @@ class ChangeOrderRequest extends FormRequest
 
     public function attributes(): array
     {
-        return ['items' => 'produk', 'fulfillment' => 'cara menerima', 'address' => 'alamat', 'postcode' => 'kode pos',
+        return ['items' => 'produk', 'fulfillment' => 'cara menerima', 'address' => 'alamat', 'postcode' => 'kode pos', 'wilayah_kode' => 'daerah pengiriman',
             'location_url' => 'titik antar', 'shipping_fee' => 'ongkir', 'shipping_payer' => 'pembayar ongkir', 'note' => 'catatan'];
     }
 
@@ -121,7 +132,7 @@ class ChangeOrderRequest extends FormRequest
             'address.required_if' => 'Isi alamat lengkap untuk pengiriman ke luar kota.',
             'postcode.regex' => 'Kode pos harus 5 angka.',
             'min' => ':attribute minimal :min karakter.',
-        ];
+        ] + $this->destinationMessages();
     }
 
     /** Card #209: whether a courier can still be sent to this order's pin (not handed over, closed or already booked). */

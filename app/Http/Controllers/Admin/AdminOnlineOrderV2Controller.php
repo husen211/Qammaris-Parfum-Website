@@ -37,6 +37,7 @@ use App\Support\PhoneNumber;
 use App\Support\RecipientRequest;
 use App\Support\Rupiah;
 use App\Support\SearchMatcher;
+use App\Support\Wilayah;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -124,15 +125,33 @@ class AdminOnlineOrderV2Controller extends Controller
         $customers = Customer::with('addresses')->whereNull('anonymized_at')
             ->where(fn ($query) => $phone ? $query->where('phone', $phone)->orWhere('name', 'like', $like) : $query->where('name', 'like', $like))
             ->orderBy('name')->limit(8)->get();
+        // ORD-33: a saved luar kota address brings its kelurahan into "Daerah pengiriman".
+        $places = Wilayah::findMany($customers->flatMap(fn (Customer $customer) => $customer->addresses->pluck('wilayah_kode'))->filter()->unique()->values()->all());
 
         return response()->json(['items' => $customers->map(fn (Customer $customer) => [
             'id' => $customer->id, 'name' => $customer->name, 'phone' => PhoneNumber::local($customer->phone),
             'addresses' => $customer->addresses->map(fn ($address) => [
                 'id' => $address->id, 'label' => $address->label, 'type' => $address->type, 'address' => $address->address, 'postcode' => $address->postcode,
+                'area' => ($place = $places[$address->wilayah_kode] ?? null) ? ['kode' => $place['kode'], 'label' => Wilayah::label($place), 'near_store' => DeliveryPin::requiredFor($place)] : null,
                 // Card #209: the saved pin fills "Titik antar" with the address, so staff see it before saving.
                 'location_url' => DeliveryPin::withoutStorePin($address->location_url),
             ])->values(),
         ])->values()]);
+    }
+
+    /**
+     * ORD-33: "Daerah pengiriman" for the staff forms: kelurahan rows from the same list as the checkout. Each row says
+     * whether it lies where every courier needs the pin (Palu, Sigi, Donggala: config pin_required_areas), so the form
+     * can offer Pengiriman Dalam Kota. The Biteship area is resolved on the server when J&T is priced, not here.
+     */
+    public function areas(Request $request): JsonResponse
+    {
+        $data = $request->validate(['q' => ['required', 'string', 'min:3', 'max:60']]);
+        $rows = Wilayah::search($data['q']);
+        $places = Wilayah::findMany(array_column($rows, 'kode'));
+
+        return response()->json(['areas' => array_map(fn (array $row) => $row + ['near_store' => DeliveryPin::requiredFor($places[$row['kode']] ?? null)], $rows)])
+            ->header('Cache-Control', 'no-store, private');
     }
 
     /**
@@ -271,7 +290,7 @@ class AdminOnlineOrderV2Controller extends Controller
         return $this->attempt($order, 'pengiriman', function () use ($order, $biteship) {
             try {
                 $biteship->refresh($order);
-            } catch (\RuntimeException $failure) {
+            } catch (RuntimeException $failure) {
                 throw new InvalidOrderTransition('Status belum bisa diperbarui: '.BiteshipCourier::reason($failure->getMessage()));
             }
         }, 'Status kurir diperbarui dari Biteship.');
@@ -323,12 +342,12 @@ class AdminOnlineOrderV2Controller extends Controller
         }, 'Ongkir disimpan.');
     }
 
-    /** ORD-26 (Owner 2026-11-16, A): Biteship prices for an order staff filled: instant to the pin, J&T to the postcode. */
+    /** ORD-26 (Owner 2026-11-16, A): Biteship prices for an order staff filled: instant to the pin, J&T to the kelurahan (ORD-33). */
     public function priceShipping(Request $request, OnlineOrder $order, ShippingQuotes $quotes): RedirectResponse
     {
         return $this->attempt($order, $this->ongkirSection($request), function () use ($request, $order, $quotes) {
             if (! $order->staffPricesShipping() || ! $request->user()->can('orders.charge-shipping', $order)) {
-                throw new InvalidOrderTransition('Ongkir pesanan ini tidak bisa dihitung otomatis (sudah ada pembayaran, kurir dipesan, atau titik/kode pos belum ada).');
+                throw new InvalidOrderTransition('Ongkir pesanan ini tidak bisa dihitung otomatis (sudah ada pembayaran, kurir dipesan, atau titik/daerah pengiriman belum ada).');
             }
             // Card #209: an older order may still hold a pin on the store; it is never priced.
             if ($order->fulfillment === 'local_delivery' && $order->pinAtStore()) {
@@ -341,7 +360,7 @@ class AdminOnlineOrderV2Controller extends Controller
                 $pin = $order->deliveryPin();
                 $options = $order->fulfillment === 'local_delivery'
                     ? $scoped->instant($items, $cart, $pin['latitude'], $pin['longitude'])
-                    : $scoped->jntToPostcode($items, $cart, (string) $order->postcode);
+                    : $scoped->jntToDestination($items, $cart, $order->wilayah_kode, $order->postcode);
             } catch (RuntimeException) {
                 throw new InvalidOrderTransition('Biteship belum menjawab. Coba lagi sebentar, atau isi ongkir manual.');
             }
@@ -393,7 +412,8 @@ class AdminOnlineOrderV2Controller extends Controller
             'mode' => ['required', 'in:instant,jnt'],
             'latitude' => ['exclude_unless:mode,instant', 'required', 'numeric', 'between:-90,90'],
             'longitude' => ['exclude_unless:mode,instant', 'required', 'numeric', 'between:-180,180'],
-            'postcode' => ['exclude_unless:mode,jnt', 'required', 'regex:/^[0-9]{5}$/'],
+            // ORD-33: the kelurahan picked on the page; an older order without one is priced to its stored postcode.
+            'wilayah_kode' => ['exclude_unless:mode,jnt', 'nullable', 'string', 'regex:'.Wilayah::KODE_PATTERN],
         ]);
         abort_unless($order->isV2() && ShippingQuotes::pricesOrders(), 409);
         $lines = array_values(array_map(fn ($item) => [
@@ -420,8 +440,15 @@ class AdminOnlineOrderV2Controller extends Controller
         if ($data['mode'] === 'instant') {
             return response()->json($scoped->answer(['mode' => 'instant', 'latitude' => $data['latitude'], 'longitude' => $data['longitude']], $items, $cart));
         }
+        $kode = $data['wilayah_kode'] ?? null;
+        if ($kode !== null && Wilayah::find($kode) === null) {
+            return response()->json(['options' => [], 'reason' => 'area'], 422);
+        }
+        if ($kode === null && ($order->wilayah_kode !== null || preg_match('/^[0-9]{5}$/', (string) $order->postcode) !== 1)) {
+            return response()->json(['options' => [], 'reason' => 'area'], 422);
+        }
         try {
-            $options = $scoped->jntToPostcode($items, $cart, $data['postcode']);
+            $options = $scoped->jntToDestination($items, $cart, $kode, $kode === null ? $order->postcode : null);
         } catch (RuntimeException) {
             return response()->json(['options' => [], 'reason' => 'unavailable']);
         }

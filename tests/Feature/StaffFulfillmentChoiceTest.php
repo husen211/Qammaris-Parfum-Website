@@ -8,6 +8,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Tests\Concerns\BuildsV2Orders;
+use Tests\Concerns\SeedsWilayah;
 use Tests\TestCase;
 
 /**
@@ -16,7 +17,7 @@ use Tests\TestCase;
  */
 class StaffFulfillmentChoiceTest extends TestCase
 {
-    use BuildsV2Orders, RefreshDatabase;
+    use BuildsV2Orders, RefreshDatabase, SeedsWilayah;
 
     private const PETOBO = 'https://www.google.com/maps?q=-0.938500,119.905500';
 
@@ -28,6 +29,7 @@ class StaffFulfillmentChoiceTest extends TestCase
     {
         parent::setUp();
         $this->withoutVite();
+        $this->seedWilayah();
         config(['orders.v2_enabled' => true, 'orders.simple_ux' => true, 'orders.shipping_quotes.enabled' => true, 'services.google_maps.browser_key' => null]);
         $this->staff = User::factory()->create(['role' => User::ROLE_STAFF_ORDER])->fresh();
         Http::fake(fn (Request $request) => Http::response(['success' => false], 500));
@@ -79,7 +81,7 @@ class StaffFulfillmentChoiceTest extends TestCase
     {
         $this->v2Order(null);
         $payload = ['items' => [['variant_id' => array_key_first($this->orderLines), 'quantity' => 1]], 'fill_customer' => '1',
-            'customer_name' => 'E2E Uji Luar Kota', 'customer_phone' => '080000000302', 'address' => 'Jl. Sintetis Makassar No. 1', 'packaging' => 'paperbag'];
+            'customer_name' => 'E2E Uji Luar Kota', 'customer_phone' => '080000000302', 'address' => 'Jl. Sintetis Makassar No. 1', 'wilayah_kode' => self::KARUWISI, 'packaging' => 'paperbag'];
         $this->actingAs($this->staff);
 
         $this->post(route('admin.orders.store'), $payload + ['fulfillment' => 'local_delivery', 'location_url' => self::MAKASSAR])
@@ -113,7 +115,7 @@ class StaffFulfillmentChoiceTest extends TestCase
         }
 
         $this->post(route('admin.orders.v2.change', $order), ['revision' => $order->fresh()->revision, 'fulfillment' => 'intercity',
-            'address' => 'Jl. Sintetis Makassar No. 1', 'postcode' => '90111', 'location_url' => self::PETOBO,
+            'address' => 'Jl. Sintetis Makassar No. 1', 'wilayah_kode' => self::KARUWISI, 'location_url' => self::PETOBO,
             'items' => $order->items->map(fn ($item) => ['line_id' => $item->line_id, 'quantity' => $item->quantity])->all()])->assertSessionHasNoErrors();
         $this->assertSame(self::PETOBO, $order->fresh()->location_url);
     }

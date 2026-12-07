@@ -24,7 +24,7 @@ class OnlineOrderDetails
 
     private const FINANCIAL_FIELDS = ['shipping_fee', 'shipping_payer', 'driver_funding'];
 
-    private const ADMIN_FIELDS = [...self::CUSTOMER_FIELDS, 'location_url', 'recorded_in_majoo', 'staff_note', ...self::FINANCIAL_FIELDS];
+    private const ADMIN_FIELDS = [...self::CUSTOMER_FIELDS, 'wilayah_kode', 'location_url', 'recorded_in_majoo', 'staff_note', ...self::FINANCIAL_FIELDS];
 
     public function __construct(private readonly OnlineOrderChangeRequests $changeRequests, private readonly RememberCustomer $customers) {}
 
@@ -55,6 +55,8 @@ class OnlineOrderDetails
             $setsShippingPayment = $order->customerSetsShippingPayment();
             $order->fill(array_intersect_key($details, array_flip(self::CUSTOMER_FIELDS)));
             if ($shipping = $details['shipping'] ?? null) {
+                // ORD-33: the kelurahan the link resolved, or none (a Biteship row, or Ambil di toko).
+                $order->wilayah_kode = $order->fulfillment !== 'pickup' ? ($shipping['place']['kode'] ?? null) : null;
                 // ORD-26: the price chosen on the link, or none yet (Ambil di toko, or ongkir confirmed by the admin).
                 if ($shipping['quote']) {
                     $order->applyShippingQuote($shipping['quote'], $shipping['area_label'], 'customer_link');
@@ -156,14 +158,16 @@ class OnlineOrderDetails
                         ? 'Ongkir hanya bisa diubah sebelum ada pembayaran. Setelah itu, ajukan penyesuaian harga untuk disetujui Super Admin.'
                         : 'Perubahan ongkir atau pendanaan driver hanya dapat dilakukan Super Admin.');
                 }
-                if ($order->isDirty([...self::CUSTOMER_FIELDS, 'location_url'])
+                if ($order->isDirty([...self::CUSTOMER_FIELDS, 'wilayah_kode', 'location_url'])
                     && (in_array($order->lifecycle, ['completed', 'cancelled'], true) || $order->handover_status === 'handed_over')) {
                     throw new OrderActionNotAllowed('Data penerima tidak dapat diubah setelah pesanan diserahkan atau ditutup. Hubungi Super Admin.');
                 }
             }
             // ORD-26: a price chosen for the old pin no longer fits a moved pin; staff or the customer choose again.
-            $droppedPrice = $order->isDirty('location_url') && ($order->shipping_quote['kind'] ?? null) === 'instant' && isset($order->shipping_quote['chosen_by'])
-                && OnlineOrderMoney::totals($order)['received'] === 0;
+            // ORD-33: so does a J&T price chosen for another kelurahan.
+            $droppedPrice = (($order->isDirty('location_url') && ($order->shipping_quote['kind'] ?? null) === 'instant')
+                    || ($order->isDirty('wilayah_kode') && ($order->shipping_quote['kind'] ?? null) === 'jnt'))
+                && isset($order->shipping_quote['chosen_by']) && OnlineOrderMoney::totals($order)['received'] === 0;
             if ($droppedPrice) {
                 $order->dropChosenShippingQuote();
             }

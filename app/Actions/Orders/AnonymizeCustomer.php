@@ -43,7 +43,7 @@ final class AnonymizeCustomer
             foreach ($orders as $order) {
                 $order->forceFill([
                     'customer_name' => self::NAME, 'customer_phone' => null, 'address' => null, 'postcode' => null, 'district' => null,
-                    'subdistrict' => null, 'location_url' => null, 'customer_note' => null, 'customer_address_id' => null,
+                    'subdistrict' => null, 'wilayah_kode' => null, 'location_url' => null, 'customer_note' => null, 'customer_address_id' => null,
                 ]);
                 $order->revision++;
                 $order->save();
@@ -56,7 +56,7 @@ final class AnonymizeCustomer
                 ->where(fn ($rows) => $rows->whereNotNull('delivered_at')->orWhereNotNull('failed_at'))
                 ->update(['body' => json_encode(['redacted' => 'customer_anonymized'])]);
             CustomerAddress::where('customer_id', $customer->id)->get()->each(fn (CustomerAddress $address) => $address->forceFill([
-                'label' => 'Dihapus', 'address' => '-', 'postcode' => null, 'location_url' => null, 'archived_at' => $address->archived_at ?? now(),
+                'label' => 'Dihapus', 'address' => '-', 'postcode' => null, 'wilayah_kode' => null, 'location_url' => null, 'archived_at' => $address->archived_at ?? now(),
             ])->save());
             $customer->forceFill(['name' => self::NAME, 'phone' => '', 'note' => null, 'anonymized_at' => now(), 'anonymized_by' => $actor->id])->save();
         });

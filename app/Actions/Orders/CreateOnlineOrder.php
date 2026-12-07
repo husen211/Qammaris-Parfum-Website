@@ -71,6 +71,8 @@ class CreateOnlineOrder
                 $customer = array_merge($customer ?? [], [
                     'fulfillment' => CustomerAddress::TYPES[$address->type], 'address' => $address->address,
                     'postcode' => $address->type === 'intercity' ? $address->postcode : null,
+                    // ORD-33: an older saved address has no kelurahan; then the one staff picked in the form stays.
+                    'wilayah_kode' => $address->type === 'intercity' ? ($address->wilayah_kode ?? ($customer['wilayah_kode'] ?? null)) : null,
                     // ORD-23: a pin staff just placed on the map wins over the saved address's link.
                     'location_url' => ($customer['location_url'] ?? null) ?: DeliveryPin::withoutStorePin($address->location_url),
                 ]);
@@ -205,6 +207,7 @@ class CreateOnlineOrder
                 if (($details['kelurahan_matched'] ?? false) === true && ($details['district'] ?? null) !== null) {
                     $order->district = $details['district'];
                     $order->postcode = $details['postcode'] ?? $order->postcode;
+                    $order->wilayah_kode = $details['wilayah_kode'] ?? null;
                 }
                 $order->save();
                 $order->code = 'QAM-'.str_pad((string) $order->id, 4, '0', STR_PAD_LEFT);

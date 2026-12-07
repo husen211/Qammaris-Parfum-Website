@@ -256,6 +256,8 @@ class CartController extends Controller
             $details['district'] = $place['kecamatan'];
             $details['postcode'] = $place['kodepos'] ?? $details['postcode'];
             $details['kelurahan_matched'] = true;
+            // ORD-33: kept on the order, so staff can price J&T again from the same kelurahan.
+            $details['wilayah_kode'] = $place['kode'];
         }
         // ORD-13: the picked courier option must be one this session priced for this very cart.
         $option = $request->validated('shipping_option');

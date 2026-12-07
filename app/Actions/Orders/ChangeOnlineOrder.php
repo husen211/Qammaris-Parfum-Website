@@ -25,7 +25,7 @@ class ChangeOnlineOrder
 
     /**
      * @param  list<array{line_id?: ?string, variant_id: int, quantity: int}>  $lines  the order's lines after the change
-     * @param  array{fulfillment: string, address?: ?string, postcode?: ?string, location_url?: ?string, shipping_fee?: ?string, shipping_payer?: ?string, quote?: ?array, area_label?: ?string}  $shipping
+     * @param  array{fulfillment: string, address?: ?string, postcode?: ?string, wilayah_kode?: ?string, location_url?: ?string, shipping_fee?: ?string, shipping_payer?: ?string, quote?: ?array, area_label?: ?string}  $shipping
      */
     public function handle(OnlineOrder $order, int $revision, User $actor, array $lines, array $shipping, ?string $note = null): OnlineOrder
     {
@@ -172,7 +172,21 @@ class ChangeOnlineOrder
         $fulfillment = $shipping['fulfillment'];
         $order->fulfillment = $fulfillment;
         $order->address = $fulfillment === 'pickup' ? null : ($shipping['address'] ?? null);
-        $order->postcode = $fulfillment === 'intercity' ? ($shipping['postcode'] ?? null) : null;
+        // ORD-33: the kelurahan staff picked (its postcode is written from the list when the order is saved). Dalam Kota
+        // keeps the kelurahan and postcode the checkout stored; Ambil di toko, and a luar kota destination, are cleared.
+        $keeps = $fulfillment === 'local_delivery' && $order->getOriginal('fulfillment') !== 'intercity';
+        $order->postcode = match (true) {
+            $fulfillment === 'intercity' => $shipping['postcode'] ?? null,
+            $keeps => $order->getOriginal('postcode'),
+            default => null,
+        };
+        if (array_key_exists('wilayah_kode', $shipping)) {
+            $order->wilayah_kode = match (true) {
+                $fulfillment === 'intercity' => $shipping['wilayah_kode'],
+                $keeps => $order->getOriginal('wilayah_kode'),
+                default => null,
+            };
+        }
         // ORD-30: luar kota keeps a pin too (optional there), so staff can see where the parcel goes.
         if (array_key_exists('location_url', $shipping) && in_array($fulfillment, ['local_delivery', 'intercity'], true)) {
             $order->location_url = $shipping['location_url'];
@@ -213,6 +227,6 @@ class ChangeOnlineOrder
             $order->courier_provider = null;
         }
 
-        return $order->isDirty(['fulfillment', 'address', 'postcode', 'location_url', 'shipping_fee', 'shipping_payer', 'shipping_quote']);
+        return $order->isDirty(['fulfillment', 'address', 'postcode', 'wilayah_kode', 'location_url', 'shipping_fee', 'shipping_payer', 'shipping_quote']);
     }
 }

@@ -89,6 +89,20 @@ final class Wilayah
     }
 
     /**
+     * ORD-33: several kelurahan at once, keyed by kode.
+     *
+     * @param  list<string>  $kodes
+     * @return array<string, array{kode: string, kelurahan: string, kecamatan: string, kota: string, provinsi: string, kodepos: ?string}>
+     */
+    public static function findMany(array $kodes): array
+    {
+        $kodes = array_values(array_filter($kodes, fn ($kode) => is_string($kode) && preg_match(self::KODE_PATTERN, $kode)));
+
+        return $kodes === [] ? [] : DB::table(self::TABLE)->whereIn('kode', $kodes)
+            ->get(['kode', 'kelurahan', 'kecamatan', 'kota', 'provinsi', 'kodepos'])->mapWithKeys(fn ($row) => [$row->kode => (array) $row])->all();
+    }
+
+    /**
      * Loads the committed data file, read line by line; rows are matched on `kode`, so running it again changes
      * nothing. Each chunk of 500 rows commits on its own: a load that stops halfway keeps what it wrote, and the next
      * run (migrate again, or `php artisan qammaris:wilayah-import`) completes it.

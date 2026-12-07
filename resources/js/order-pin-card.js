@@ -4,10 +4,12 @@
 // Card #213: "Cari" and Enter read what staff typed; on a field the map wrote they bring the map back to the point
 // staff gave (logic.js pinCard remembers it).
 // ORD-30 (Owner 2026-12-07): with the Google map, words that are no link or coordinates are looked up as a place:
-// "Cari"/Enter shows Google suggestions under the field and picking one moves the map like a paste.
+// "Cari"/Enter shows Google suggestions under the field and picking one moves the map like a paste, while the field
+// keeps the place's name (Owner 2026-12-07).
 import { pinCard, placeTexts, pointFromText } from './checkout-shipping/logic.js';
 import { createPinMap } from './checkout-shipping/pin-map.js';
 import { suggestionList } from './checkout-shipping/suggestion-list.js';
+import { pinTextIntent } from './checkout-shipping/logic.js';
 
 document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) => {
     const input = field.dataset.pinUrl ? document.getElementById(field.dataset.pinUrl) : null;
@@ -28,9 +30,21 @@ document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) =>
     const needed = () => field.dataset.pinStrict === '1' && local();
     // Owner 2026-12-06: the customer books the courier, so the pin is optional for Dalam Kota and the card says why.
     const byCustomer = () => field.dataset.pinCustomerCourier === '1' && !needed() && local();
+    // Owner 2026-12-07: a place picked from the suggestions stays in the field by its name, so what is saved (the
+    // point, `card.value()`) goes in a hidden field that takes over the field's name. Without this script the field
+    // itself is sent, as before.
+    const saved = document.createElement('input');
+    saved.type = 'hidden';
+    saved.name = input.name;
+    saved.value = input.value;
+    saved.dataset.pinValue = '';
+    input.removeAttribute('name');
+    input.after(saved);
+    let card = null;
 
     const show = (state, text, point) => {
         const loading = state === 'loading';
+        saved.value = card ? card.value() : input.value;
         field.dataset.pinState = state;
         // While a Sharelok is read the card says only that: the map is covered, "Cari" waits, no old point or link.
         ['aria-busy'].forEach((name) => (loading ? field.setAttribute(name, 'true') : field.removeAttribute(name)));
@@ -62,13 +76,19 @@ document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) =>
     let map = null;
     const placesList = field.querySelector('[data-pin-places]');
     const cardConfig = { ...config, get serviceArea() { return local() ? config.serviceArea : null; } };
-    const card = pinCard({ input }, cardConfig, { ...texts, get empty() { return mapShown() ? texts.empty : texts.emptyPlain; } }, { show, readLink, needed, byCustomer, places: Boolean(placesList) });
+    card = pinCard({ input }, cardConfig, { ...texts, get empty() { return mapShown() ? texts.empty : texts.emptyPlain; } }, { show, readLink, needed, byCustomer, places: Boolean(placesList) });
     card.adopt(field.dataset.pinState);
 
-    // ORD-30: Google place suggestions for typed words; nothing is asked until "Cari" or Enter.
+    // ORD-30: Google place suggestions for typed words. Owner 2026-12-07: they open by themselves a short pause after
+    // typing stops, as on Google Maps; "Cari" and Enter still ask at once. Links and coordinates are never looked up.
     let places = null;
-    const list = placesList ? suggestionList({ input, list: placesList, idPrefix: `${input.id}-place`, onDismiss: () => places?.end() }) : null;
+    let typing = null;
+    const list = placesList ? suggestionList({ input, list: placesList, idPrefix: `${input.id}-place`, onDismiss: () => {
+        clearTimeout(typing);
+        places?.end();
+    } }) : null;
     let asked = 0;
+    const TYPING_PAUSE = 300;
     const lookUp = async () => {
         const query = input.value.trim();
         const run = ++asked;
@@ -90,7 +110,7 @@ document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) =>
             const point = await places.locate(row);
             if (run !== asked) return;
             if (!point) throw new Error('no-location');
-            card.choose(point);
+            card.choose(point, row.main ?? '');
         } catch {
             if (run === asked) status.textContent = placeTexts.lost;
         }
@@ -103,8 +123,10 @@ document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) =>
         });
         input.addEventListener('input', () => {
             asked += 1;
+            clearTimeout(typing);
             list.close();
             if (input.value.trim() === '') places?.end();
+            if (pinTextIntent(input.value) === 'search') typing = setTimeout(lookUp, TYPING_PAUSE);
         });
         // Owner 2026-12-07: leaving the field keeps the list (a press outside closes it and ends the Places session).
     }
@@ -119,7 +141,7 @@ document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) =>
     // A point outside the service area is refused for Dalam Kota only, so it is read again when the choice changes.
     const choiceChanged = () => {
         markNeeded();
-        const point = pointFromText(input.value);
+        const point = pointFromText(card.value());
         const area = config.serviceArea;
         if (point && area && (point[0] < area.south || point[0] > area.north || point[1] < area.west || point[1] > area.east)) card.refresh();
     };
@@ -129,6 +151,7 @@ document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) =>
         if (result === 'empty') input.focus();
         // ORD-30: words to look up: the suggestions open under the field, which takes the focus for the arrow keys.
         if (result === 'places' && list) {
+            clearTimeout(typing);
             input.focus();
             lookUp();
         }
@@ -150,6 +173,12 @@ document.querySelectorAll('[data-pin-field][data-pin-texts]').forEach((field) =>
         status.textContent = texts.wait;
         input.focus();
     });
+    // A form reset ("Batal" on a saved address) restores the field but not the hidden point the script set: once the
+    // reset is done the card reads the restored field, which puts the point, the map and the line back with it.
+    input.form?.addEventListener('reset', () => setTimeout(() => {
+        list?.close();
+        card.refresh();
+    }));
     controls.forEach((control) => control.addEventListener('change', choiceChanged));
     markNeeded();
 

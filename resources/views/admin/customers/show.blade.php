@@ -126,14 +126,10 @@
                                     </div>
                                     @if ($fieldError('address'))<p id="{{ $key }}-address-error" class="mt-1 text-sm text-red-700">{{ $fieldError('address') }}</p>@endif
                                 </div>
+                                {{-- ORD-33: luar kota names its kelurahan with the checkout's search; the server writes its postcode. --}}
                                 <div data-address-postcode @if ($type !== 'intercity') hidden @endif>
-                                    <label for="{{ $key }}-postcode" class="block text-sm font-medium text-gray-700">Kode pos <span class="font-normal text-gray-500">(opsional)</span></label>
-                                    <div class="relative mt-1">
-                                        {!! $addressIcon('hash') !!}
-                                        <input id="{{ $key }}-postcode" name="postcode" value="{{ $editing ? old('postcode') : $address->postcode }}" inputmode="numeric" maxlength="5" pattern="[0-9]{5}" autocomplete="off" placeholder="94111" class="{{ $iconInput }} aria-[invalid=true]:border-red-500"
-                                            @if ($fieldError('postcode')) aria-invalid="true" aria-describedby="{{ $key }}-postcode-error" @endif>
-                                    </div>
-                                    @if ($fieldError('postcode'))<p id="{{ $key }}-postcode-error" class="mt-1 text-sm text-red-700">{{ $fieldError('postcode') }}</p>@endif
+                                    @include('admin.orders._area-field', ['key' => $key, 'kode' => $editing ? old('wilayah_kode') : $address->wilayah_kode,
+                                        'postcode' => $address->type === 'intercity' ? $address->postcode : null, 'error' => $fieldError('wilayah_kode') ?: null, 'inputClass' => $input])
                                 </div>
                                 {{-- The admin pin card as is; it reads `$errors`, so only the refused form gets this form's errors. --}}
                                 @include('admin.orders._pin-field', ['urlInputId' => $key.'-location-url', 'pinValue' => $editing ? old('location_url') : $address->location_url,
@@ -195,8 +191,7 @@ document.querySelectorAll('[data-customer-address]').forEach((item) => {
     });
     form.querySelector('[data-address-cancel]').addEventListener('click', () => {
         form.reset();
-        // The pin card and Kode pos follow the restored values as they do after typing.
-        form.querySelector('[name="location_url"]')?.dispatchEvent(new Event('input', { bubbles: true }));
+        // The pin card reads the restored field by itself (order-pin-card.js listens for the reset); the type follows here.
         types.find((radio) => radio.checked)?.dispatchEvent(new Event('change', { bubbles: true }));
         open(false);
         toggle.focus();

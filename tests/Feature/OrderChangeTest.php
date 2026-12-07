@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Actions\Orders\OnlineOrderFulfillment;
-use App\Models\OnlineOrder;
 use App\Models\Product;
 use App\Models\User;
 use App\Support\OnlineOrderMoney;
@@ -11,6 +10,7 @@ use App\Support\OrderActor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\Concerns\BuildsV2Orders;
+use Tests\Concerns\SeedsWilayah;
 use Tests\TestCase;
 
 /** ORD-27 (Owner 2026-11-17): staff change products and delivery after the order was made, with the difference. */
@@ -18,6 +18,7 @@ class OrderChangeTest extends TestCase
 {
     use BuildsV2Orders;
     use RefreshDatabase;
+    use SeedsWilayah;
 
     private User $staff;
 
@@ -25,6 +26,7 @@ class OrderChangeTest extends TestCase
     {
         parent::setUp();
         $this->withoutVite();
+        $this->seedWilayah();
         config(['orders.simple_ux' => true]);
         $this->staff = User::factory()->create(['role' => User::ROLE_STAFF_ORDER])->fresh();
     }
@@ -117,24 +119,24 @@ class OrderChangeTest extends TestCase
     public function test_staff_price_the_changed_order_with_biteship_and_the_price_is_the_servers(): void
     {
         config(['orders.shipping_quotes.enabled' => true, 'services.biteship.key' => 'biteship_test.fake', 'services.biteship.base_url' => 'https://api.biteship.com']);
-        Http::fake(['*/v1/rates/couriers' => Http::response(['success' => true, 'pricing' => [
+        Http::fake(['*/v1/maps/areas*' => Http::response(['success' => true, 'areas' => []]), '*/v1/rates/couriers' => Http::response(['success' => true, 'pricing' => [
             ['courier_code' => 'jnt', 'courier_service_code' => 'ez', 'price' => 30000, 'shipment_duration_range' => '2 - 3', 'shipment_duration_unit' => 'days'],
         ]])]);
         $order = $this->v2Order('pickup');
         $items = $order->items->map(fn ($item) => ['line_id' => $item->line_id, 'variant_id' => $item->variant_id, 'quantity' => $item->quantity])->all();
         $this->actingAs($this->staff);
 
-        $options = $this->postJson(route('admin.orders.v2.change.quotes', $order), ['items' => $items, 'mode' => 'jnt', 'postcode' => '90111'])->assertOk()->json('options');
+        $options = $this->postJson(route('admin.orders.v2.change.quotes', $order), ['items' => $items, 'mode' => 'jnt', 'wilayah_kode' => self::KARUWISI])->assertOk()->json('options');
         $this->assertSame(['J&T', 21000], [$options[0]['label'], $options[0]['charged']]);
         // An option priced for other products is refused.
         $other = $items;
         $other[0]['quantity']++;
         $this->post(route('admin.orders.v2.change', $order), ['revision' => $order->revision, 'items' => $other, 'fulfillment' => 'intercity',
-            'address' => 'Jl. Sintetis 1, Makassar Sulawesi Selatan', 'postcode' => '90111', 'shipping_fee' => '1', 'shipping_option' => $options[0]['id']])
+            'address' => 'Jl. Sintetis 1, Makassar Sulawesi Selatan', 'wilayah_kode' => self::KARUWISI, 'shipping_fee' => '1', 'shipping_option' => $options[0]['id']])
             ->assertSessionHasErrors('shipping_option');
 
         $this->post(route('admin.orders.v2.change', $order), ['revision' => $order->revision, 'items' => $items, 'fulfillment' => 'intercity',
-            'address' => 'Jl. Sintetis 1, Makassar Sulawesi Selatan', 'postcode' => '90111', 'shipping_fee' => '1', 'shipping_option' => $options[0]['id']])
+            'address' => 'Jl. Sintetis 1, Makassar Sulawesi Selatan', 'wilayah_kode' => self::KARUWISI, 'shipping_fee' => '1', 'shipping_option' => $options[0]['id']])
             ->assertSessionHas('order_change');
         $order->refresh();
         $this->assertSame(['intercity', '21000.00', 'added_to_transfer', 'staff'], [$order->fulfillment, $order->shipping_fee, $order->shipping_payer, $order->shipping_quote['chosen_by']]);

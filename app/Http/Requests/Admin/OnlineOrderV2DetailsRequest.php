@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Models\OnlineOrder;
 use Illuminate\Support\Arr;
 
 /**
@@ -10,8 +11,34 @@ use Illuminate\Support\Arr;
  */
 class OnlineOrderV2DetailsRequest extends OnlineOrderUpdateRequest
 {
+    use StaffDestinationRules;
+
     public function rules(): array
     {
-        return Arr::except(parent::rules(), ['courier', 'courier_booked_by', 'tracking_number', 'payment_method']);
+        // ORD-33: luar kota names its kelurahan ("Daerah pengiriman") instead of a typed postcode.
+        return $this->destinationRules($this->stored()) + Arr::except(parent::rules(), ['courier', 'courier_booked_by', 'tracking_number', 'payment_method']);
+    }
+
+    protected function prepareForValidation(): void
+    {
+        parent::prepareForValidation();
+        $this->prepareDestination($this->stored());
+    }
+
+    public function attributes(): array
+    {
+        return ['wilayah_kode' => 'daerah pengiriman'] + parent::attributes();
+    }
+
+    public function messages(): array
+    {
+        return $this->destinationMessages() + parent::messages();
+    }
+
+    private function stored(): ?array
+    {
+        $order = $this->route('order');
+
+        return $order instanceof OnlineOrder ? $order->only(['fulfillment', 'address', 'postcode', 'wilayah_kode']) : null;
     }
 }

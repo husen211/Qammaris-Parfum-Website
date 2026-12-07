@@ -18,7 +18,7 @@ use Illuminate\Validation\Rule;
  */
 class CustomerAddressUpdateRequest extends FormRequest
 {
-    use OnlineOrderDetailRules;
+    use OnlineOrderDetailRules, StaffDestinationRules;
 
     /** Its own bag, so the page's other forms (and their alert) do not show this form's errors. */
     protected $errorBag = 'address';
@@ -44,9 +44,8 @@ class CustomerAddressUpdateRequest extends FormRequest
             'label' => ['required', 'string', 'max:40'],
             'fulfillment' => ['required', Rule::in(array_values(CustomerAddress::TYPES))],
             'address' => ['required', ...$address],
-            'postcode' => $details['postcode'],
             'location_url' => DeliveryPin::staffRules(false),
-        ];
+        ] + $this->destinationRules($this->stored());
     }
 
     protected function prepareForValidation(): void
@@ -65,6 +64,16 @@ class CustomerAddressUpdateRequest extends FormRequest
             $values['location_url'] = MapsLink::normalise($values['location_url']);
         }
         $this->merge($values);
+        $this->prepareDestination($this->stored());
+    }
+
+    /** ORD-33: the address as saved, so one from before the kelurahan list keeps its postcode while its text stays. */
+    private function stored(): ?array
+    {
+        $address = $this->route('address');
+
+        return $address instanceof CustomerAddress ? ['fulfillment' => CustomerAddress::TYPES[$address->type] ?? null, 'address' => $address->address,
+            'postcode' => $address->postcode, 'wilayah_kode' => $address->wilayah_kode] : null;
     }
 
     /**
@@ -76,7 +85,7 @@ class CustomerAddressUpdateRequest extends FormRequest
         return route('admin.customers.show', $this->route('customer'));
     }
 
-    /** @return array{label: string, type: string, address: string, postcode: ?string, location_url: ?string} */
+    /** @return array{label: string, type: string, address: string, postcode: ?string, wilayah_kode: ?string, location_url: ?string} */
     public function address(): array
     {
         $data = $this->validated();
@@ -86,18 +95,19 @@ class CustomerAddressUpdateRequest extends FormRequest
             'type' => (string) array_search($data['fulfillment'], CustomerAddress::TYPES, true),
             'address' => $data['address'],
             'postcode' => $data['fulfillment'] === 'intercity' ? ($data['postcode'] ?? null) : null,
+            'wilayah_kode' => $data['fulfillment'] === 'intercity' ? ($data['wilayah_kode'] ?? null) : null,
             'location_url' => $data['location_url'] ?? null,
         ];
     }
 
     public function attributes(): array
     {
-        return $this->customerDetailAttributes() + ['label' => 'nama alamat', 'fulfillment' => 'jenis alamat', 'location_url' => 'titik antar'];
+        return $this->customerDetailAttributes() + ['wilayah_kode' => 'daerah pengiriman', 'label' => 'nama alamat', 'fulfillment' => 'jenis alamat', 'location_url' => 'titik antar'];
     }
 
     public function messages(): array
     {
-        return $this->customerDetailMessages() + [
+        return $this->destinationMessages() + $this->customerDetailMessages() + [
             'label.required' => 'Beri nama alamat, misalnya Rumah atau Kantor.',
             'fulfillment.required' => 'Pilih Dalam kota atau Luar kota.',
             'fulfillment.in' => 'Pilih Dalam kota atau Luar kota.',

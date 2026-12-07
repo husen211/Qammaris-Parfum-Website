@@ -17,12 +17,13 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Tests\Concerns\PaysOrders;
+use Tests\Concerns\SeedsWilayah;
 use Tests\TestCase;
 
 /** ORD-02d: Admin PWA pages for V2 orders, through real routes and permissions. */
 class AdminOrderV2PagesTest extends TestCase
 {
-    use PaysOrders, RefreshDatabase;
+    use PaysOrders, RefreshDatabase, SeedsWilayah;
 
     private User $owner;
 
@@ -36,6 +37,7 @@ class AdminOrderV2PagesTest extends TestCase
     {
         parent::setUp();
         $this->withoutVite();
+        $this->seedWilayah();
         config(['orders.v2_enabled' => true]);
         $this->owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN, 'name' => 'Pemilik'])->fresh();
         $this->staff = User::factory()->create(['role' => User::ROLE_STAFF_ORDER, 'name' => 'Andi Staf'])->fresh();
@@ -94,7 +96,7 @@ class AdminOrderV2PagesTest extends TestCase
                 'data-step-panel="1"', 'Langkah 1 dari 2', 'Produk dan pelanggan', '1. Produk', 'id="product-search"', '2. Pelanggan', 'id="customer-search"', 'Lewati saja',
                 'data-step-next-status', 'data-step-next', 'Selanjutnya</button>',
                 'data-step-panel="2"', 'Langkah 2 dari 2', 'Data penerima', 'data-step-summary hidden', 'name="fill_customer" value="1"', 'name="fill_customer" value="0"',
-                'data-link-hint', 'name="customer_name"', 'name="customer_phone"', 'name="fulfillment"', 'name="address"', 'name="postcode"', 'name="packaging"', 'name="customer_note"',
+                'data-link-hint', 'name="customer_name"', 'name="customer_phone"', 'name="fulfillment"', 'name="address"', 'name="wilayah_kode"', 'name="packaging"', 'name="customer_note"',
                 'Opsi lanjutan', 'name="source"', 'Buat pesanan</button>', 'data-step-back', 'Kembali</button>',
             ], false);
         $html = $page->getContent();
@@ -140,7 +142,7 @@ class AdminOrderV2PagesTest extends TestCase
 
         $search = $this->actingAs($this->staff)->getJson('/admin/orders/customer-search?q=0852 0000 0000')->assertOk()->json('items');
         $this->assertSame([['id' => $customer->id, 'name' => 'Budi Langganan', 'phone' => '085200000000', 'addresses' => [
-            ['id' => $address->id, 'label' => 'Rumah', 'type' => 'intercity', 'address' => 'Jl. Makassar 10', 'postcode' => '90111', 'location_url' => null]]]], $search);
+            ['id' => $address->id, 'label' => 'Rumah', 'type' => 'intercity', 'address' => 'Jl. Makassar 10', 'postcode' => '90111', 'area' => null, 'location_url' => null]]]], $search);
         $this->assertSame([], $this->getJson('/admin/orders/customer-search?q=ab')->json('items'), 'Short terms return nothing');
 
         $this->post('/admin/orders', $this->orderPayload(['customer_id' => $customer->id, 'customer_address_id' => $address->id, 'fill_customer' => '0']));
@@ -309,6 +311,24 @@ class AdminOrderV2PagesTest extends TestCase
         $this->actingAs($this->owner)->get('/admin/orders?status=reconcile')->assertSee($legacy->code)->assertSee('Rekonsiliasi');
     }
 
+    public function test_page_scripts_set_the_pin_through_the_visible_field(): void
+    {
+        // PR #224: order-pin-card.js moves `name="location_url"` to a hidden field it keeps in step with the visible one.
+        // A script that writes the hidden field (a saved address's pin in Buat pesanan) is overwritten and the pin lost;
+        // one that reads the visible field (the instant quote in Ubah pesanan) may get a place name instead of a point.
+        $create = File::get(resource_path('views/admin/orders/create.blade.php'));
+        $this->assertStringNotContainsString("setField('location_url'", $create);
+        $this->assertStringNotContainsString("querySelector('[name=\"location_url\"]')", $create);
+        $this->assertStringContainsString("form.querySelector('#new-order-location-url')", $create);
+        $edit = File::get(resource_path('views/admin/orders/v2/edit.blade.php'));
+        $this->assertStringContainsString("form.querySelector('[data-pin-value]') ?? form.querySelector('#change-location-url')", $edit);
+        // A picked place or a drag fires no `input`: the price is dropped on any new point the card shows.
+        $this->assertStringContainsString("querySelector('[data-pin-field]')?.addEventListener('pin:shown', dropQuote)", $edit);
+        // "Batal" on a saved address: no script talks to the hidden field; the card follows the form reset itself.
+        $this->assertStringNotContainsString('[name="location_url"]', File::get(resource_path('views/admin/customers/show.blade.php')));
+        $this->assertStringContainsString("input.form?.addEventListener('reset'", File::get(resource_path('js/order-pin-card.js')));
+    }
+
     public function test_no_admin_form_field_is_named_method(): void
     {
         // A field called "method" shadows form.method in the browser and broke the submit guard (found in ORD-02d browser checks).
@@ -335,7 +355,7 @@ class AdminOrderV2PagesTest extends TestCase
         return array_merge([
             'customer_name' => 'Siti Sintetis', 'customer_phone' => '081234567890', 'fulfillment' => $fulfillment,
             'address' => $fulfillment === 'pickup' ? '' : ($fulfillment === 'intercity' ? 'Jl. Contoh 1 No. 5, Makassar' : 'Jl. Contoh 1'),
-            'postcode' => $fulfillment === 'intercity' ? '90111' : '', 'packaging' => 'no_paperbag', 'customer_note' => '',
+            'wilayah_kode' => $fulfillment === 'intercity' ? self::KARUWISI : '', 'packaging' => 'no_paperbag', 'customer_note' => '',
         ], $override);
     }
 }

@@ -104,14 +104,16 @@
                         <textarea name="address" rows="2" maxlength="500" placeholder="Nama jalan, no. rumah, patokan" class="{{ $field }} pl-11">{{ old('address', $order->address) }}</textarea>
                     </span>
                 </label>
+                {{-- ORD-33: luar kota names its kelurahan with the checkout's search; J&T is priced to its Biteship area. --}}
+                <div data-intercity-fields @if ($fulfillment !== 'intercity') hidden @endif>
+                    @include('admin.orders._area-field', ['key' => 'change', 'kode' => old('wilayah_kode', $order->wilayah_kode), 'postcode' => $order->fulfillment === 'intercity' ? $order->postcode : null,
+                        'error' => $errors->first('wilayah_kode') ?: null, 'inputClass' => $field])
+                </div>
                 {{-- ORD-30: the pin card and its map for both deliveries. --}}
                 <div class="space-y-3">
                     @include('admin.orders._pin-field', ['urlInputId' => 'change-location-url', 'strict' => $order->staffFormNeedsPin(), 'customerCourier' => $order->customerBooksCourier(), 'localNow' => $fulfillment === 'local_delivery', 'fulfillmentNow' => $fulfillment, 'fulfillmentControl' => '[data-fulfillment]',
                         'pinValue' => old('location_url', $order->location_url ?: (($pin = $order->deliveryPin()) ? 'https://www.google.com/maps?q='.$pin['latitude'].','.$pin['longitude'] : ''))])
                 </div>
-                <label class="block text-sm font-medium text-gray-700" data-intercity-fields @if ($fulfillment !== 'intercity') hidden @endif>Kode pos
-                    <input name="postcode" inputmode="numeric" maxlength="5" pattern="[0-9]{5}" value="{{ old('postcode', $order->postcode) }}" class="{{ $field }}" data-postcode>
-                </label>
 
                 <div class="rounded-lg border border-gray-200 p-3">
                     <p class="text-sm font-medium text-gray-700">Ongkir</p>
@@ -276,8 +278,9 @@
     form.querySelectorAll('[data-fulfillment]').forEach((radio) => radio.addEventListener('change', () => { dropQuote(); form.querySelector('[data-quote-options]')?.replaceChildren(); syncDelivery(); }));
     fee.addEventListener('input', () => { dropQuote(); refresh(); });
     payer.addEventListener('change', refresh);
-    form.querySelector('#change-location-url')?.addEventListener('input', dropQuote);
-    form.querySelector('[data-postcode]')?.addEventListener('input', dropQuote);
+    // Any new point drops the price: typing, a picked place or a drag (order-pin-card.js says so with pin:shown).
+    form.querySelector('[data-pin-field]')?.addEventListener('pin:shown', dropQuote);
+    form.querySelector('[data-area-kode]')?.addEventListener('change', dropQuote);
 
     const quoteButton = form.querySelector('[data-quote]');
     quoteButton?.addEventListener('click', async () => {
@@ -287,20 +290,24 @@
         body.append('_token', form.querySelector('[name=_token]').value);
         [...lines.children].forEach((row, i) => row.querySelectorAll('input[name$="[line_id]"], input[name$="[variant_id]"], input[name$="[quantity]"]').forEach((input) => body.append(input.name, input.value)));
         if (fulfillment() === 'local_delivery') {
-            const point = (form.querySelector('#change-location-url').value.match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/) || []);
+            // The saved point is the hidden `[data-pin-value]` (PR #224): the visible field may show a picked place's name.
+            const point = ((form.querySelector('[data-pin-value]') ?? form.querySelector('#change-location-url')).value.match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/) || []);
             if (!point[1]) { quoteStatus.textContent = 'Pasang titik antar di peta dulu (Sharelok pendek tidak berisi koordinat).'; return; }
             body.append('mode', 'instant'); body.append('latitude', point[1]); body.append('longitude', point[2]);
         } else {
-            const postcode = form.querySelector('[data-postcode]').value.trim();
-            if (!/^\d{5}$/.test(postcode)) { quoteStatus.textContent = 'Isi kode pos 5 angka dulu.'; return; }
-            body.append('mode', 'jnt'); body.append('postcode', postcode);
+            // ORD-33: J&T to the kelurahan's Biteship area; an older order without one, to the postcode it keeps.
+            const kode = form.querySelector('[data-area-kode]')?.value ?? '';
+            const older = form.querySelector('[data-area-older]');
+            if (!kode && (!older || older.hidden)) { quoteStatus.textContent = 'Pilih daerah pengiriman dulu.'; return; }
+            body.append('mode', 'jnt');
+            if (kode) body.append('wilayah_kode', kode);
         }
         quoteButton.disabled = true; quoteStatus.textContent = 'Menghitung ongkir…'; box.replaceChildren();
         try {
             const response = await fetch(config.quoteUrl, { method: 'POST', body, headers: { Accept: 'application/json' } });
             const data = await response.json().catch(() => ({}));
             if (!response.ok || !data.options?.length) {
-                quoteStatus.textContent = { outside_area: 'Titik di luar jangkauan kurir instan Palu.', no_courier: 'Tidak ada kurir yang menjangkau tujuan ini. Isi ongkir manual.', cart: 'Produk berubah. Hitung lagi.' }[data.reason] || 'Biteship belum menjawab. Coba lagi, atau isi ongkir manual.';
+                quoteStatus.textContent = { outside_area: 'Titik di luar jangkauan kurir instan Palu.', area: 'Pilih daerah pengiriman dulu.', no_courier: 'Tidak ada kurir yang menjangkau tujuan ini. Isi ongkir manual.', cart: 'Produk berubah. Hitung lagi.' }[data.reason] || 'Biteship belum menjawab. Coba lagi, atau isi ongkir manual.';
                 return;
             }
             quoteStatus.textContent = 'Pilih salah satu:';

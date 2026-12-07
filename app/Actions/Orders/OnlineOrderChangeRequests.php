@@ -80,6 +80,10 @@ class OnlineOrderChangeRequests
             } elseif ($order->fulfillment === 'local_delivery') {
                 $order->postcode = null;
             }
+            // ORD-33: a kelurahan picked earlier no longer names a changed address.
+            if ($order->isDirty(['fulfillment', 'address', 'postcode'])) {
+                $order->wilayah_kode = null;
+            }
             $request->update(['status' => 'approved', 'reviewed_by' => $actor->id, 'reviewed_at' => now(), 'review_note' => $note === null ? null : Str::limit(trim($note), 297)]);
             $this->orderEvent($order, $actor, 'change_approved', 'Disetujui: '.implode(', ', array_keys($changes)));
 
