@@ -1,9 +1,22 @@
 // ORD-30: the list under a search field (ARIA combobox + listbox). Rows are options (bold main text, secondary line);
 // a message row is plain text. Arrow keys move the highlight, Enter picks it, Escape closes the list. Rows are picked
 // with pointerdown prevented, so the field keeps its focus (and the phone keyboard) until a row is chosen.
-export function suggestionList({ input, list, idPrefix }) {
+// Owner 2026-12-07 (live bug on phones): the list no longer closes when the field loses focus. Closing the phone
+// keyboard, or a tap that blurs the field before its click arrives, used to hide the list first, so the tap landed on
+// the map under it and no place was picked. It now closes on a pick, Escape, or a press outside `area` (the search
+// box), and then calls `onDismiss` (the caller ends its Places session).
+export function suggestionList({ input, list, idPrefix, area = null, onDismiss = () => {} }) {
     let rows = [];
     let active = -1;
+    const inside = (target) => list.contains(target) || input.contains(target) || Boolean(area?.contains(target));
+    document.addEventListener('pointerdown', (event) => {
+        if (list.hidden || inside(event.target)) return;
+        list.hidden = true;
+        input.setAttribute('aria-expanded', 'false');
+        input.removeAttribute('aria-activedescendant');
+        active = -1;
+        onDismiss();
+    }, true);
     const options = () => [...list.querySelectorAll('[role="option"]')];
     const highlight = (index) => {
         active = index;
