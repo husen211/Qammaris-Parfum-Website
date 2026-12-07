@@ -34,6 +34,8 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(30)->by('shipping-area-min|'.$request->ip()),
             Limit::perHour(300)->by('shipping-area-hour|'.$request->ip()),
         ]);
+        // ORD-33: staff "Daerah pengiriman" search, per signed-in user (only the local kelurahan table is read).
+        RateLimiter::for('staff-area', fn (Request $request) => Limit::perMinute(60)->by('staff-area|'.($request->user()?->id ?? $request->ip())));
         // Card #209: a guest pastes a Sharelok into the pin map; each unread link is one request to Google.
         RateLimiter::for('pin-read', fn (Request $request) => [
             Limit::perMinute(10)->by('pin-read-min|'.$request->ip()),

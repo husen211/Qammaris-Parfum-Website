@@ -17,12 +17,13 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Tests\Concerns\PaysOrders;
+use Tests\Concerns\SeedsWilayah;
 use Tests\TestCase;
 
 /** ORD-02d: Admin PWA pages for V2 orders, through real routes and permissions. */
 class AdminOrderV2PagesTest extends TestCase
 {
-    use PaysOrders, RefreshDatabase;
+    use PaysOrders, RefreshDatabase, SeedsWilayah;
 
     private User $owner;
 
@@ -36,6 +37,7 @@ class AdminOrderV2PagesTest extends TestCase
     {
         parent::setUp();
         $this->withoutVite();
+        $this->seedWilayah();
         config(['orders.v2_enabled' => true]);
         $this->owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN, 'name' => 'Pemilik'])->fresh();
         $this->staff = User::factory()->create(['role' => User::ROLE_STAFF_ORDER, 'name' => 'Andi Staf'])->fresh();
@@ -94,7 +96,7 @@ class AdminOrderV2PagesTest extends TestCase
                 'data-step-panel="1"', 'Langkah 1 dari 2', 'Produk dan pelanggan', '1. Produk', 'id="product-search"', '2. Pelanggan', 'id="customer-search"', 'Lewati saja',
                 'data-step-next-status', 'data-step-next', 'Selanjutnya</button>',
                 'data-step-panel="2"', 'Langkah 2 dari 2', 'Data penerima', 'data-step-summary hidden', 'name="fill_customer" value="1"', 'name="fill_customer" value="0"',
-                'data-link-hint', 'name="customer_name"', 'name="customer_phone"', 'name="fulfillment"', 'name="address"', 'name="postcode"', 'name="packaging"', 'name="customer_note"',
+                'data-link-hint', 'name="customer_name"', 'name="customer_phone"', 'name="fulfillment"', 'name="address"', 'name="wilayah_kode"', 'name="packaging"', 'name="customer_note"',
                 'Opsi lanjutan', 'name="source"', 'Buat pesanan</button>', 'data-step-back', 'Kembali</button>',
             ], false);
         $html = $page->getContent();
@@ -140,7 +142,7 @@ class AdminOrderV2PagesTest extends TestCase
 
         $search = $this->actingAs($this->staff)->getJson('/admin/orders/customer-search?q=0852 0000 0000')->assertOk()->json('items');
         $this->assertSame([['id' => $customer->id, 'name' => 'Budi Langganan', 'phone' => '085200000000', 'addresses' => [
-            ['id' => $address->id, 'label' => 'Rumah', 'type' => 'intercity', 'address' => 'Jl. Makassar 10', 'postcode' => '90111', 'location_url' => null]]]], $search);
+            ['id' => $address->id, 'label' => 'Rumah', 'type' => 'intercity', 'address' => 'Jl. Makassar 10', 'postcode' => '90111', 'area' => null, 'location_url' => null]]]], $search);
         $this->assertSame([], $this->getJson('/admin/orders/customer-search?q=ab')->json('items'), 'Short terms return nothing');
 
         $this->post('/admin/orders', $this->orderPayload(['customer_id' => $customer->id, 'customer_address_id' => $address->id, 'fill_customer' => '0']));
@@ -335,7 +337,7 @@ class AdminOrderV2PagesTest extends TestCase
         return array_merge([
             'customer_name' => 'Siti Sintetis', 'customer_phone' => '081234567890', 'fulfillment' => $fulfillment,
             'address' => $fulfillment === 'pickup' ? '' : ($fulfillment === 'intercity' ? 'Jl. Contoh 1 No. 5, Makassar' : 'Jl. Contoh 1'),
-            'postcode' => $fulfillment === 'intercity' ? '90111' : '', 'packaging' => 'no_paperbag', 'customer_note' => '',
+            'wilayah_kode' => $fulfillment === 'intercity' ? self::KARUWISI : '', 'packaging' => 'no_paperbag', 'customer_note' => '',
         ], $override);
     }
 }

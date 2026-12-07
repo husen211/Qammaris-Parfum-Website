@@ -62,6 +62,7 @@ final class RememberCustomer
             $address = new CustomerAddress([
                 'label' => Str::limit(($type === 'intercity' ? 'Luar kota' : 'Dalam kota').' · '.$order->code, 40, ''),
                 'type' => $type, 'address' => $text, 'postcode' => $order->postcode, 'location_url' => $location,
+                'wilayah_kode' => $type === 'intercity' ? $order->wilayah_kode : null,
             ]);
             $address->customer_id = $order->customer_id;
             $order->events()->create(['kind' => 'address_saved', 'stage' => $order->stage, 'actor_type' => 'admin', 'note' => Str::limit($address->label, 197)]);

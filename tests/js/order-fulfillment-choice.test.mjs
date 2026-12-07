@@ -12,10 +12,10 @@ const sigiBiromaru = [-1.0, 119.92];
 const makassar = [-5.1477, 119.4327];
 
 test('nothing chosen shows no address, kode pos or pin; pickup shows none; kode pos only for luar kota', () => {
-    assert.deepEqual(fieldsFor(''), { chosen: false, address: false, postcode: false, pin: false });
-    assert.deepEqual(fieldsFor('pickup'), { chosen: true, address: false, postcode: false, pin: false });
-    assert.deepEqual(fieldsFor('local_delivery'), { chosen: true, address: true, postcode: false, pin: true });
-    assert.deepEqual(fieldsFor('intercity'), { chosen: true, address: true, postcode: true, pin: true });
+    assert.deepEqual(fieldsFor(''), { chosen: false, address: false, area: false, pin: false });
+    assert.deepEqual(fieldsFor('pickup'), { chosen: true, address: false, area: false, pin: false });
+    assert.deepEqual(fieldsFor('local_delivery'), { chosen: true, address: true, area: false, pin: true });
+    assert.deepEqual(fieldsFor('intercity'), { chosen: true, address: true, area: true, pin: true });
 });
 
 test('data-show-for lists the choices an element belongs to; nothing chosen hides every one', () => {

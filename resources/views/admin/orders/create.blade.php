@@ -278,7 +278,9 @@
             const radio = el('input', 'mt-0.5 h-5 w-5'); Object.assign(radio, { type: 'radio', name: 'customer_address_id', value: address.id });
             radio.addEventListener('change', () => {
                 setField('fulfillment', address.type === 'intercity' ? 'intercity' : 'local_delivery');
-                setField('address', address.address); setField('postcode', address.postcode ?? '');
+                setField('address', address.address);
+                // ORD-33: "Daerah pengiriman" takes the saved kelurahan (an older address has none: staff pick one).
+                form.querySelector('[data-area-field]')?.dispatchEvent(new CustomEvent('area:set', { detail: address.area ?? null }));
                 // Card #209: the saved pin comes with the address, and "Titik antar" shows at once where it is.
                 setField('location_url', address.location_url ?? '');
                 form.querySelector('[name="fulfillment"]:checked')?.dispatchEvent(new Event('change', { bubbles: true }));

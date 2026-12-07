@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 use Tests\Concerns\BuildsV2Orders;
+use Tests\Concerns\SeedsWilayah;
 use Tests\TestCase;
 
 /**
@@ -24,7 +25,7 @@ use Tests\TestCase;
  */
 class DeliveryPinGuardTest extends TestCase
 {
-    use BuildsV2Orders, RefreshDatabase;
+    use BuildsV2Orders, RefreshDatabase, SeedsWilayah;
 
     /** The store's own coordinates (the saved pin of QAM-0073 was 2–3 m from here). */
     private const STORE = 'https://www.google.com/maps?q=-0.898113,119.859484';
@@ -41,6 +42,7 @@ class DeliveryPinGuardTest extends TestCase
     {
         parent::setUp();
         $this->withoutVite();
+        $this->seedWilayah();
         config([
             'orders.v2_enabled' => true, 'orders.simple_ux' => true, 'orders.shipping_quotes.enabled' => true,
             'services.biteship.key' => 'biteship_test.fake', 'services.biteship.base_url' => 'https://api.biteship.com',
@@ -86,7 +88,7 @@ class DeliveryPinGuardTest extends TestCase
 
         // Ambil di toko, luar kota and "Customer isi via link" need no pin.
         $create(['customer_name' => 'E2E Uji Ambil', 'fulfillment' => 'pickup', 'address' => null])->assertSessionHasNoErrors();
-        $create(['customer_name' => 'E2E Uji Luar', 'fulfillment' => 'intercity', 'address' => 'Jl. Sintetis No. 1, Makassar', 'postcode' => '90111'])->assertSessionHasNoErrors();
+        $create(['customer_name' => 'E2E Uji Luar', 'fulfillment' => 'intercity', 'address' => 'Jl. Sintetis No. 1, Makassar', 'wilayah_kode' => self::KARUWISI])->assertSessionHasNoErrors();
         $this->post(route('admin.orders.store'), ['items' => $this->newOrder([])['items'], 'fill_customer' => '0'])->assertSessionHasNoErrors();
 
         // Without courier prices and Biteship (the flag off) the form has no pin field, so none is asked.

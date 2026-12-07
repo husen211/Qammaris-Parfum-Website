@@ -6,6 +6,7 @@ use App\Http\Requests\Cart\CheckoutRequest;
 use App\Models\OnlineOrder;
 use App\Services\BiteshipClient;
 use App\Support\DeliveryPin;
+use App\Support\Wilayah;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -140,6 +141,26 @@ class ShippingQuotes
     public function jnt(array $items, string $cart, string $areaId, string $areaLabel): array
     {
         return $this->jntTo(['destination_area_id' => $areaId], $items, $cart, ['area_id' => $areaId, 'area_label' => $areaLabel]);
+    }
+
+    /**
+     * ORD-33: the J&T option for a staff order: to the Biteship area of its kelurahan (resolved here, the same way as
+     * the checkout); to the postcode only for an older order without a kelurahan, or a kelurahan Biteship has no area for.
+     *
+     * @return list<array<string, mixed>>
+     *
+     * @throws RuntimeException when Biteship cannot answer
+     */
+    public function jntToDestination(array $items, string $cart, ?string $kode, ?string $postcode): array
+    {
+        if (($place = Wilayah::find($kode)) !== null) {
+            if (($area = app(WilayahAreas::class)->resolve($place)) !== null) {
+                return $this->jnt($items, $cart, $area['id'], $area['label']);
+            }
+            $postcode = $place['kodepos'] ?? $postcode;
+        }
+
+        return preg_match('/^[0-9]{5}$/', (string) $postcode) === 1 ? $this->jntToPostcode($items, $cart, (string) $postcode) : [];
     }
 
     /** ORD-26: the J&T option for an order staff filled with a postcode (no area searched). */

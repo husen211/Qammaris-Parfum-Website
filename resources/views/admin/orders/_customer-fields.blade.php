@@ -26,7 +26,7 @@
         </div>
         @error('customer_phone')<p class="mt-1 text-sm text-red-700">{{ $message }}</p>@enderror
     </div>
-    {{-- ORD-30: three large choices instead of a dropdown; address, kode pos and the Titik antar card wait for one (ui/order-fulfillment-choice.js). --}}
+    {{-- ORD-30: three large choices instead of a dropdown; address, Daerah pengiriman and the Titik antar card wait for one (ui/order-fulfillment-choice.js). --}}
     <fieldset class="sm:col-span-2" data-fulfillment-choice @if ($fulfillmentError) aria-describedby="fulfillment-error" @endif>
         <legend class="block text-sm font-medium text-gray-700">Cara menerima</legend>
         <div data-fulfillment-group data-unchosen="{{ $fulfillment === '' ? 'true' : 'false' }}" @if ($fulfillmentError) data-invalid="true" @endif
@@ -50,11 +50,10 @@
         </div>
         @error('address')<p class="mt-1 text-sm text-red-700">{{ $message }}</p>@enderror
     </div>
-    {{-- The server keeps a kode pos only for luar kota (OnlineOrderDetailRules), so it is asked only there. --}}
-    <div data-show-for="intercity" @unless ($fulfillment === 'intercity') hidden @endunless>
-        <label for="postcode" class="block text-sm font-medium text-gray-700">Kode pos <span class="font-normal text-gray-500">(opsional)</span></label>
-        <input id="postcode" name="postcode" value="{{ $value('postcode') }}" inputmode="numeric" maxlength="5" placeholder="94xxx" class="{{ $input }}">
-        @error('postcode')<p class="mt-1 text-sm text-red-700">{{ $message }}</p>@enderror
+    {{-- ORD-33: luar kota names its kelurahan with the checkout's search; the server writes its postcode. --}}
+    <div class="sm:col-span-2" data-show-for="intercity" @unless ($fulfillment === 'intercity') hidden @endunless>
+        @include('admin.orders._area-field', ['key' => 'customer', 'kode' => $value('wilayah_kode'), 'postcode' => $order?->fulfillment === 'intercity' ? $order->postcode : null,
+            'error' => $errors->first('wilayah_kode') ?: null, 'inputClass' => $input])
     </div>
     <div>
         <label for="packaging" class="block text-sm font-medium text-gray-700">Paperbag</label>

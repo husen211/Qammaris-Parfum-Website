@@ -11,12 +11,13 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\Concerns\BuildsV2Orders;
+use Tests\Concerns\SeedsWilayah;
 use Tests\TestCase;
 
 /** ORD-31: staff edit a customer's saved address from the Pelanggan page; old orders keep their own copy. */
 class CustomerAddressEditTest extends TestCase
 {
-    use BuildsV2Orders, RefreshDatabase;
+    use BuildsV2Orders, RefreshDatabase, SeedsWilayah;
 
     private User $staff;
 
@@ -28,6 +29,7 @@ class CustomerAddressEditTest extends TestCase
     {
         parent::setUp();
         $this->withoutVite();
+        $this->seedWilayah();
         Queue::fake();
         config(['orders.v2_enabled' => true, 'orders.simple_ux' => true]);
         $this->staff = User::factory()->create(['role' => User::ROLE_STAFF_ORDER])->fresh();
@@ -57,16 +59,17 @@ class CustomerAddressEditTest extends TestCase
         $this->assertSame('2026-12-07 02:30:00', $home->edited_at->format('Y-m-d H:i:s'));
         $this->get(route('admin.customers.show', $this->customer))->assertSee('Diubah 7 Des 2026, 10.30 oleh '.$this->staff->name);
 
-        // Dalam kota → Luar kota keeps the kode pos; an unchanged save does not move the attribution.
+        // Dalam kota → Luar kota takes the kode pos of the picked Daerah pengiriman (ORD-33); an unchanged save does not move the attribution.
         $this->travel(1)->hours();
         $this->patch(route('admin.customers.addresses.update', [$this->customer, $this->home]), [
-            'label' => 'Rumah Ibu', 'fulfillment' => 'intercity', 'address' => 'Jl. Sintetis 9, rumah cat biru, Donggala', 'postcode' => '94351', 'location_url' => '',
+            'label' => 'Rumah Ibu', 'fulfillment' => 'intercity', 'address' => 'Jl. Sintetis 9, rumah cat biru, Donggala', 'wilayah_kode' => self::KARUWISI, 'postcode' => '94351', 'location_url' => '',
         ])->assertSessionHasNoErrors();
-        $this->assertSame(['intercity', '94351', null], [$this->home->fresh()->type, $this->home->fresh()->postcode, $this->home->fresh()->location_url]);
+        $this->assertSame(['intercity', self::KARUWISI, '90111', null], [$this->home->fresh()->type, $this->home->fresh()->wilayah_kode, $this->home->fresh()->postcode, $this->home->fresh()->location_url],
+            'the kode pos comes from the picked kelurahan, never from the browser');
         $editedAt = $this->home->fresh()->edited_at;
         $this->travel(1)->hours();
         $this->patch(route('admin.customers.addresses.update', [$this->customer, $this->home]), [
-            'label' => 'Rumah Ibu', 'fulfillment' => 'intercity', 'address' => 'Jl. Sintetis 9, rumah cat biru, Donggala', 'postcode' => '94351',
+            'label' => 'Rumah Ibu', 'fulfillment' => 'intercity', 'address' => 'Jl. Sintetis 9, rumah cat biru, Donggala', 'wilayah_kode' => self::KARUWISI, 'postcode' => '94351',
         ])->assertSessionHasNoErrors();
         $this->assertTrue($editedAt->equalTo($this->home->fresh()->edited_at));
     }
@@ -103,11 +106,11 @@ class CustomerAddressEditTest extends TestCase
         ])->assertRedirect(route('admin.customers.show', $this->customer))
             ->assertSessionHasErrorsIn('address', ['label', 'fulfillment', 'address']);
 
-        // Luar kota: the order forms' 15-character minimum and the five-digit kode pos.
-        $this->patch($url, ['editing_address' => $this->home->id, 'label' => 'Kantor', 'fulfillment' => 'intercity', 'address' => 'Jl. Pendek', 'postcode' => '12'])
-            ->assertSessionHasErrorsIn('address', ['address', 'postcode']);
+        // Luar kota: the order forms' 15-character minimum and a Daerah pengiriman from the list (ORD-33).
+        $this->patch($url, ['editing_address' => $this->home->id, 'label' => 'Kantor', 'fulfillment' => 'intercity', 'address' => 'Jl. Pendek', 'wilayah_kode' => '99.99.99.9999'])
+            ->assertSessionHasErrorsIn('address', ['address', 'wilayah_kode']);
         $page = $this->get(route('admin.customers.show', $this->customer));
-        $page->assertSee('Kode pos harus 5 angka.')->assertSee('Alamat minimal 15 karakter.')->assertSee('data-address-refused', false)
+        $page->assertSee('Pilih daerah pengiriman dari daftar.')->assertSee('Alamat minimal 15 karakter.')->assertSee('data-address-refused', false)
             ->assertDontSee('role="alert"', false); // the page's own alert is for the other forms
 
         // The pin follows the admin forms: a pin on the store is refused, something unreadable too.
@@ -130,7 +133,7 @@ class CustomerAddressEditTest extends TestCase
         $this->assertSame(['Jl. Lama 3', $address->id], [$copy['address'], $copy['customer_address_id']]);
 
         $this->actingAs($this->staff)->patch(route('admin.customers.addresses.update', [$customer, $address]), [
-            'label' => 'Kantor', 'fulfillment' => 'intercity', 'address' => 'Jl. Baru Sekali No. 99, Makassar', 'postcode' => '90231', 'location_url' => '',
+            'label' => 'Kantor', 'fulfillment' => 'intercity', 'address' => 'Jl. Baru Sekali No. 99, Makassar', 'wilayah_kode' => self::KARUWISI, 'location_url' => '',
         ])->assertSessionHasNoErrors();
 
         $this->assertSame('Jl. Baru Sekali No. 99, Makassar', $address->fresh()->address);

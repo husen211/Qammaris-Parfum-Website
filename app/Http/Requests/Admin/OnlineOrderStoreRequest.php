@@ -13,7 +13,7 @@ use Illuminate\Validation\Rule;
 
 class OnlineOrderStoreRequest extends FormRequest
 {
-    use OnlineOrderDetailRules;
+    use OnlineOrderDetailRules, StaffDestinationRules;
 
     public function authorize(): bool
     {
@@ -25,7 +25,8 @@ class OnlineOrderStoreRequest extends FormRequest
         // ORD-23/24: the pin from the map, or a pasted Sharelok / Google Maps link / coordinates.
         // Card #209: required and readable for Pengiriman Dalam Kota, and never a point on the store.
         $customer = $this->boolean('fill_customer') ? $this->customerDetailRules()
-            + ['location_url' => DeliveryPin::staffRules(OnlineOrder::pinsDeliveries() && $this->input('fulfillment') === 'local_delivery', anywhere: $this->input('fulfillment') === 'intercity')] : [];
+            + ['location_url' => DeliveryPin::staffRules(OnlineOrder::pinsDeliveries() && $this->input('fulfillment') === 'local_delivery', anywhere: $this->input('fulfillment') === 'intercity')]
+            + $this->destinationRules(null) : [];
 
         return [
             'items' => ['required', 'array', 'min:1', 'max:20'],
@@ -64,6 +65,12 @@ class OnlineOrderStoreRequest extends FormRequest
                     ->whereNull('archived_at')->value('location_url');
             }
             $this->merge(['location_url' => blank($location) ? null : (MapsLink::point($location) ? MapsLink::normalise($location) : $location)]);
+            // ORD-33: a chosen saved luar kota address brings its kelurahan too (one saved before ORD-33 has none).
+            if (blank($this->input('wilayah_kode')) && $this->filled('customer_id') && $this->filled('customer_address_id')) {
+                $this->merge(['wilayah_kode' => CustomerAddress::query()->whereKey((int) $this->input('customer_address_id'))->where('customer_id', (int) $this->input('customer_id'))
+                    ->whereNull('archived_at')->where('type', 'intercity')->value('wilayah_kode')]);
+            }
+            $this->prepareDestination(null);
         }
     }
 
@@ -81,18 +88,18 @@ class OnlineOrderStoreRequest extends FormRequest
     public function customer(): ?array
     {
         return $this->boolean('fill_customer')
-            ? $this->safe()->only(['customer_name', 'customer_phone', 'fulfillment', 'address', 'postcode', 'packaging', 'customer_note', 'location_url'])
+            ? $this->safe()->only(['customer_name', 'customer_phone', 'fulfillment', 'address', 'postcode', 'wilayah_kode', 'packaging', 'customer_note', 'location_url'])
             : null;
     }
 
     public function attributes(): array
     {
-        return $this->customerDetailAttributes() + ['items' => 'produk', 'items.*.quantity' => 'jumlah', 'location_url' => 'titik antar'];
+        return $this->customerDetailAttributes() + ['wilayah_kode' => 'daerah pengiriman', 'items' => 'produk', 'items.*.quantity' => 'jumlah', 'location_url' => 'titik antar'];
     }
 
     public function messages(): array
     {
-        return ['location_url.required' => DeliveryPin::REQUIRED] + $this->customerDetailMessages() + [
+        return ['location_url.required' => DeliveryPin::REQUIRED] + $this->destinationMessages() + $this->customerDetailMessages() + [
             'items.required' => 'Pilih minimal satu produk.',
             'items.*.variant_id.distinct' => 'Produk yang sama dipilih dua kali; ubah jumlahnya saja.',
             'items.*.quantity.min' => 'Jumlah minimal 1.',

@@ -10,6 +10,7 @@ use App\Support\OnlineOrderStepper;
 use App\Support\OnlineOrderV2State;
 use App\Support\OrderApi\OrderWebhookOutbox;
 use App\Support\Rupiah;
+use App\Support\Wilayah;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -64,7 +65,7 @@ class OnlineOrder extends Model
     public const CUSTOMER_LINK_DAYS = 7;
 
     protected $fillable = [
-        'customer_name', 'customer_phone', 'fulfillment', 'address', 'postcode', 'location_url', 'packaging',
+        'customer_name', 'customer_phone', 'fulfillment', 'address', 'postcode', 'wilayah_kode', 'location_url', 'packaging',
         'customer_note', 'courier', 'courier_booked_by', 'tracking_number', 'shipping_fee', 'shipping_payer',
         'driver_funding', 'payment_method', 'recorded_in_majoo', 'staff_note',
     ];
@@ -120,6 +121,15 @@ class OnlineOrder extends Model
         static::updated(function (OnlineOrder $order): void {
             if ($order->isV2() && $order->wasChanged('revision')) {
                 OrderWebhookOutbox::record($order);
+            }
+        });
+
+        // ORD-33: a kelurahan from the list writes its own kelurahan, kecamatan and postcode (never the browser's).
+        static::saving(function (OnlineOrder $order): void {
+            if ($order->isDirty('wilayah_kode') && ($place = Wilayah::find($order->wilayah_kode)) !== null) {
+                $order->subdistrict = mb_substr($place['kelurahan'], 0, 80);
+                $order->district = mb_substr($place['kecamatan'], 0, 80);
+                $order->postcode = $place['kodepos'] ?? $order->postcode;
             }
         });
 
@@ -425,7 +435,8 @@ class OnlineOrder extends Model
 
     /**
      * ORD-26 (Owner 2026-11-16, A): staff price an order they filled themselves with the same Biteship prices and
-     * discount as the checkout: an instant courier to the pin, or J&T to the postcode. Only before any payment, before
+     * discount as the checkout: an instant courier to the pin, or J&T to the kelurahan's Biteship area (ORD-33; the
+     * postcode for an older order without one). Only before any payment, before
      * a courier is booked, and never over a checkout price or a free delivery.
      */
     public function staffPricesShipping(): bool
@@ -436,7 +447,7 @@ class OnlineOrder extends Model
             && $this->shipping_payer !== 'store_free' && ($this->shipping_quote === null || isset($this->shipping_quote['chosen_by']))
             && OnlineOrderMoney::totals($this)['received'] === 0
             && (($this->fulfillment === 'local_delivery' && $this->deliveryPin() !== null)
-                || ($this->fulfillment === 'intercity' && preg_match('/^[0-9]{5}$/', (string) $this->postcode) === 1));
+                || ($this->fulfillment === 'intercity' && ($this->wilayah_kode !== null || preg_match('/^[0-9]{5}$/', (string) $this->postcode) === 1)));
     }
 
     /**
@@ -452,6 +463,10 @@ class OnlineOrder extends Model
     /** The kecamatan and postcode of a Biteship area label ("Makassar, Makassar, Sulawesi Selatan. 90141"). */
     public function setDestinationArea(?string $label): void
     {
+        // ORD-33: a kelurahan picked from the list is more precise than the Biteship area's kecamatan and postcode.
+        if ($this->wilayah_kode !== null) {
+            return;
+        }
         if (preg_match('/^([^,]+),.*?(\d{5})$/u', (string) $label, $area)) {
             $this->district = mb_substr(trim($area[1]), 0, 80);
             $this->postcode = $area[2];

@@ -166,7 +166,7 @@ class CheckoutAddressFlowTest extends TestCase
         $this->post(route('cart.checkout'), $this->form('intercity', ['shipping_option' => $option['id'], 'delivery_area_id' => $area['id'],
             'delivery_area_label' => $area['label'], 'delivery_area_kode' => self::UJUNA] + self::PIN))->assertRedirect();
         $order = OnlineOrder::latest('id')->first();
-        $this->assertSame(['Ujuna', 'Palu Barat', '94222', 'intercity'], [$order->subdistrict, $order->district, $order->postcode, $order->fulfillment]);
+        $this->assertSame(['Ujuna', 'Palu Barat', '94222', 'intercity', self::UJUNA], [$order->subdistrict, $order->district, $order->postcode, $order->fulfillment, $order->wilayah_kode]);
         $this->assertSame('Palu Barat, Palu, Sulawesi Tengah. 94222', $order->shipping_quote['destination']['area_label'], 'J&T is priced to Biteship\'s own area');
 
         // Another kelurahan's code posted with this area: not the pair this site resolved, so only Biteship's area counts.
@@ -174,7 +174,7 @@ class CheckoutAddressFlowTest extends TestCase
         $option = $this->postJson(route('cart.checkout.shipping'), ['mode' => 'jnt', 'area_id' => $area['id']])->json('options.0');
         $this->post(route('cart.checkout'), $this->form('intercity', ['shipping_option' => $option['id'], 'delivery_area_id' => $area['id'], 'delivery_area_kode' => self::LERE] + self::PIN))->assertRedirect();
         $order = OnlineOrder::latest('id')->first();
-        $this->assertSame([null, 'Palu Barat', '94222'], [$order->subdistrict, $order->district, $order->postcode]);
+        $this->assertSame([null, 'Palu Barat', '94222', null], [$order->subdistrict, $order->district, $order->postcode, $order->wilayah_kode]);
     }
 
     public function test_ambil_di_toko_keeps_the_address_on_screen_and_a_courier_can_be_chosen_again(): void

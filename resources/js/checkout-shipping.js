@@ -3,7 +3,8 @@
 // grouped as Instan (GoSend, GrabExpress), Reguler (J&T) or Ambil sendiri (pickup). The server prices and keeps every
 // option; the page only shows them, submits the chosen option id and keeps the hidden `delivery` in step with it.
 // ORD-30: Ambil di toko never hides the address (it only becomes optional), so a courier can always be chosen again.
-import { areaKecamatan, areaListFull, areaParts, deliveryFor, discountText, distanceKm, distanceText, formatRupiah, inServiceArea, instantOffered, kecamatanCenter, locationStep, locationText, pinCardFor, pinMissing, pinSummary, pinWarning, reasonText, storePinGuard } from './checkout-shipping/logic.js';
+import { createAreaSearch } from './checkout-shipping/area-search.js';
+import { areaKecamatan, deliveryFor, discountText, distanceKm, distanceText, formatRupiah, inServiceArea, instantOffered, kecamatanCenter, locationStep, locationText, pinCardFor, pinMissing, pinSummary, pinWarning, reasonText, storePinGuard } from './checkout-shipping/logic.js';
 import { mapSearch } from './checkout-shipping/map-search.js';
 import { createPinMap, createPreviewMap } from './checkout-shipping/pin-map.js';
 
@@ -26,9 +27,6 @@ function setup(root) {
     const areaButton = root.querySelector('[data-area-open]');
     const areaText = root.querySelector('[data-area-text]');
     const areaDialog = document.querySelector('[data-area-dialog]');
-    const areaSearch = areaDialog.querySelector('#area-search');
-    const areaResults = areaDialog.querySelector('#area-results');
-    const areaState = areaDialog.querySelector('[data-area-state]');
     const preview = root.querySelector('[data-pin-preview]');
     const mismatch = root.querySelector('[data-pin-mismatch]');
     const areaIdInput = root.querySelector('[data-area-id]');
@@ -373,169 +371,13 @@ function setup(root) {
         pinBlock.querySelector('[data-change-pin]').focus({ preventScroll: true });
     });
 
-    // ORD-17/18: kecamatan/kota search screen. Typing searches after a short pause ("Mencari…" at once); the keyboard's
-    // Search key searches straight away and closes the keyboard so the results can be read and scrolled; the customer
-    // always taps the result. Results are kept per query in the page and cached on the server.
-    const areaCache = new Map();
-    const areaMore = areaDialog.querySelector('[data-area-more]');
-    let areaItems = [];
-    let areaActive = -1;
-    let areaTimer;
-    let areaController;
-    const fetchAreas = async (query) => {
-        const key = query.toLowerCase();
-        if (areaCache.has(key)) return areaCache.get(key);
-        areaController?.abort();
-        areaController = new AbortController();
-        const response = await fetch(`${config.areaUrl}?q=${encodeURIComponent(query)}`, { headers: { Accept: 'application/json' }, signal: areaController.signal });
-        const data = await response.json().catch(() => ({}));
-        if (response.status === 429) throw Object.assign(new Error('busy'), { reason: 'busy' });
-        if (!response.ok || data.reason) throw new Error('areas');
-        areaCache.set(key, data.areas ?? []);
-
-        return data.areas ?? [];
-    };
-    const areaRows = () => [...areaResults.querySelectorAll('[role="option"]')];
-    const highlightArea = (index) => {
-        areaActive = index;
-        areaRows().forEach((row, position) => row.setAttribute('aria-selected', String(position === index)));
-        const row = areaRows()[index];
-        if (row) {
-            areaSearch.setAttribute('aria-activedescendant', row.id);
-            row.scrollIntoView({ block: 'nearest' });
-        } else {
-            areaSearch.removeAttribute('aria-activedescendant');
-        }
-    };
-    const takeArea = (choice) => {
-        closeDialog(areaDialog);
-        setArea({ ...choice, pinRequired: Boolean(choice.pin_required) });
-        areaButton.focus({ preventScroll: true });
-    };
-    // ORD-30: a kelurahan row is resolved by the server to the Biteship area J&T is priced to; the dialog stays open
-    // meanwhile. When Biteship has no area for its kecamatan, its own rows are offered instead.
-    let resolving = 0;
-    const chooseArea = async (choice) => {
-        if (!choice) return;
-        if (!choice.kode || choice.id) {
-            takeArea(choice);
-
-            return;
-        }
-        const asked = ++resolving;
-        areaState.textContent = `Menyiapkan ${areaParts(choice.label).title}…`;
-        areaResults.setAttribute('aria-busy', 'true');
-        try {
-            const response = await fetch(`${config.areaUrl}?kode=${encodeURIComponent(choice.kode)}`, { headers: { Accept: 'application/json' } });
-            const data = await response.json().catch(() => ({}));
-            if (asked !== resolving) return;
-            if (response.status === 429) throw Object.assign(new Error('busy'), { reason: 'busy' });
-            if (response.ok && data.area?.id) {
-                takeArea(data.area);
-            } else if (response.ok && data.areas?.length) {
-                showAreas(data.areas, '', `Pilih kecamatan untuk ${areaParts(choice.label).title}:`);
-            } else {
-                throw new Error('resolve');
-            }
-        } catch (error) {
-            if (asked === resolving) failedAreas(error);
-        } finally {
-            if (asked === resolving) areaResults.removeAttribute('aria-busy');
-        }
-    };
-    const optionRow = (id, title, detail, onPick) => {
-        const row = document.createElement('li');
-        row.id = id;
-        row.setAttribute('role', 'option');
-        row.setAttribute('aria-selected', 'false');
-        row.className = 'flex min-h-14 cursor-pointer flex-col justify-center gap-0.5 border-b border-gray-100 px-3 py-2 [touch-action:manipulation] last:border-b-0 aria-selected:bg-[#FAF8F3] active:bg-[#FAF8F3]';
-        row.append(Object.assign(document.createElement('span'), { className: 'text-base font-medium leading-6 text-brand-black', textContent: title }));
-        if (detail) row.append(Object.assign(document.createElement('span'), { className: 'text-sm leading-5 text-gray-600', textContent: detail }));
-        row.addEventListener('click', onPick);
-
-        return row;
-    };
-    const showIntro = () => {
-        resolving += 1;
-        areaItems = [];
-        areaResults.replaceChildren();
-        areaMore.hidden = true;
-        areaState.textContent = 'Ketik kelurahan, kecamatan, kota, atau kode pos tujuan.';
-        highlightArea(-1);
-    };
-    const showAreas = (found, query, intro = null) => {
-        resolving += 1;
-        areaItems = found;
-        areaState.textContent = intro ?? (found.length ? `${found.length} hasil untuk "${query}". Ketuk yang sesuai.` : `Belum ada hasil untuk "${query}". Coba kelurahan, kecamatan, kota, atau kode pos lain.`);
-        areaResults.replaceChildren(...found.map((entry, index) => {
-            const { title, detail } = areaParts(entry.label);
-
-            return optionRow(`area-${index}`, title, detail, () => chooseArea(entry));
-        }));
-        areaResults.scrollTop = 0;
-        // A full list (20 kelurahan, or Biteship's 10) means a more precise search may find the right one.
-        areaMore.hidden = intro !== null || !areaListFull(found);
-        highlightArea(-1);
-    };
-    const failedAreas = (error) => {
-        areaItems = [];
-        areaResults.replaceChildren();
-        areaMore.hidden = true;
-        areaState.textContent = error?.reason === 'busy' ? reasonText('busy') : 'Pencarian gagal, coba lagi sebentar.';
-    };
-    const runAreaSearch = async (query) => {
-        try {
-            const found = await fetchAreas(query);
-            if (areaSearch.value.trim() === query) showAreas(found, query);
-        } catch (error) {
-            if (error.name !== 'AbortError') failedAreas(error);
-        }
-    };
-    const searchAreas = (query, now = false) => {
-        clearTimeout(areaTimer);
-        if (!query) {
-            showIntro();
-
-            return;
-        }
-        if (query.length < 3) {
-            areaItems = [];
-            areaResults.replaceChildren();
-            areaMore.hidden = true;
-            areaState.textContent = 'Ketik minimal 3 huruf.';
-
-            return;
-        }
-        const cached = areaCache.get(query.toLowerCase());
-        if (cached) {
-            showAreas(cached, query);
-
-            return;
-        }
-        areaState.textContent = 'Mencari…';
-        if (now) runAreaSearch(query);
-        else areaTimer = setTimeout(() => runAreaSearch(query), 250);
-    };
-    // On phones the full-screen search is exactly as tall as the space above the keyboard and follows the visible
-    // area when the browser shifts it, so the results scroll inside it and nothing jumps.
-    const fitAreaCard = () => {
-        const viewport = window.visualViewport;
-        if (!viewport) return;
-        areaDialog.style.setProperty('--area-h', `${Math.floor(viewport.height)}px`);
-        areaDialog.style.marginTop = window.matchMedia('(min-width: 640px)').matches ? '' : `${Math.max(0, Math.floor(viewport.offsetTop))}px`;
-    };
-    const openAreaSearch = (query = '') => {
-        openDialog(areaDialog);
-        fitAreaCard();
-        window.visualViewport?.addEventListener('resize', fitAreaCard);
-        window.visualViewport?.addEventListener('scroll', fitAreaCard);
-        areaSearch.value = query;
-        if (query) searchAreas(query, true); else showIntro();
-        areaSearch.focus({ preventScroll: true });
-    };
-    areaDialog.addEventListener('close', () => {
-        window.visualViewport?.removeEventListener('resize', fitAreaCard);
-        window.visualViewport?.removeEventListener('scroll', fitAreaCard);
+    // ORD-17/18/30: the destination search dialog (checkout-shipping/area-search.js, shared with the staff forms).
+    const { open: openAreaSearch } = createAreaSearch(areaDialog, {
+        url: config.areaUrl, openDialog, closeDialog,
+        onTake: (choice) => {
+            setArea({ ...choice, pinRequired: Boolean(choice.pin_required) });
+            areaButton.focus({ preventScroll: true });
+        },
     });
     areaButton.addEventListener('click', () => openAreaSearch());
     // ORD-30: the × empties the destination (and the pin that belonged to it); the field takes the focus again.
@@ -543,26 +385,6 @@ function setup(root) {
         dropPin();
         setArea(null);
         areaButton.focus();
-    });
-    areaSearch.addEventListener('input', () => searchAreas(areaSearch.value.trim()));
-    areaSearch.addEventListener('keydown', (event) => {
-        const rows = areaRows();
-        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-            if (!rows.length) return;
-            event.preventDefault();
-            highlightArea((areaActive + (event.key === 'ArrowDown' ? 1 : rows.length - 1) + (areaActive < 0 && event.key === 'ArrowUp' ? 1 : 0)) % rows.length);
-        } else if (event.key === 'Enter') {
-            // Never the checkout form. A result highlighted with the arrow keys is taken; otherwise Enter / the
-            // keyboard's Search key searches now and closes the keyboard so the customer can read and tap a result.
-            event.preventDefault();
-            if (areaActive >= 0 && rows[areaActive]) {
-                rows[areaActive].click();
-
-                return;
-            }
-            searchAreas(areaSearch.value.trim(), true);
-            if (window.matchMedia('(pointer: coarse)').matches) areaSearch.blur();
-        }
     });
 
     // ORD-17: the chosen pin on a small map, and a hint when OpenStreetMap places it in another kecamatan.

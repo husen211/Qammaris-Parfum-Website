@@ -58,7 +58,7 @@
                         <form method="POST" action="{{ route('admin.orders.v2.shipping.quotes', $order) }}">
                             @csrf {!! $hidden($section) !!}
                             <button class="{{ $secondary }} w-full sm:w-auto" data-busy-label="Menghitung…">Hitung ongkir otomatis</button>
-                            <p class="mt-1 text-xs text-gray-500">{{ $order->fulfillment === 'local_delivery' ? 'Harga GoSend dan GrabExpress ke titik antar.' : 'Harga J&T ke kode pos '.$order->postcode.'.' }}</p>
+                            <p class="mt-1 text-xs text-gray-500">{{ $order->fulfillment === 'local_delivery' ? 'Harga GoSend dan GrabExpress ke titik antar.' : ($order->wilayah_kode ? 'Harga J&T ke '.$order->subdistrict.', '.$order->district.'.' : 'Harga J&T ke kode pos '.$order->postcode.'.') }}</p>
                         </form>
                     @endif
                 </div>

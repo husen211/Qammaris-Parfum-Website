@@ -70,6 +70,7 @@ class OnlineOrderCustomers
             $order->fulfillment = CustomerAddress::TYPES[$address->type];
             $order->address = $address->address;
             $order->postcode = $address->type === 'intercity' ? $address->postcode : null;
+            $order->wilayah_kode = $address->type === 'intercity' ? $address->wilayah_kode : null;
             // Card #209: an address saved before the fix may hold a pin on the store; the order then asks for a pin again.
             $order->location_url = DeliveryPin::withoutStorePin($address->location_url);
             $order->customer_address_id = $address->id;
@@ -106,7 +107,7 @@ class OnlineOrderCustomers
             }
             $address = CustomerAddress::forceCreate([
                 'customer_id' => $order->customer_id, 'label' => $label, 'type' => $type, 'address' => $order->address,
-                'postcode' => $type === 'intercity' ? $order->postcode : null, 'location_url' => $order->location_url,
+                'postcode' => $type === 'intercity' ? $order->postcode : null, 'wilayah_kode' => $type === 'intercity' ? $order->wilayah_kode : null, 'location_url' => $order->location_url,
                 'confirmed_by' => $actor->id, 'last_used_at' => now(),
             ]);
             $order->customer_address_id = $address->id;
@@ -127,7 +128,7 @@ class OnlineOrderCustomers
      * ORD-31: staff correct a saved address. Orders that used it keep their own copy; only later picks see the change.
      * Who edited and when are kept on the address. An archived address is not edited.
      *
-     * @param  array{label: string, type: string, address: string, postcode: ?string, location_url: ?string}  $values
+     * @param  array{label: string, type: string, address: string, postcode: ?string, wilayah_kode?: ?string, location_url: ?string}  $values
      */
     public function updateAddress(CustomerAddress $address, array $values, User $actor): CustomerAddress
     {
@@ -138,7 +139,7 @@ class OnlineOrderCustomers
             if ($locked->archived_at !== null) {
                 throw new OrderActionNotAllowed('Alamat ini sudah diarsipkan, jadi tidak bisa diubah.');
             }
-            $locked->forceFill(Arr::only($values, ['label', 'type', 'address', 'postcode', 'location_url']));
+            $locked->forceFill(Arr::only($values, ['label', 'type', 'address', 'postcode', 'wilayah_kode', 'location_url']));
             if ($locked->isDirty()) {
                 $locked->forceFill(['edited_by' => $actor->id, 'edited_at' => now()])->save();
             }

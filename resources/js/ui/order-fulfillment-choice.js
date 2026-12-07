@@ -11,12 +11,12 @@ export const DELIVERIES = ['local_delivery', 'intercity'];
 
 /**
  * What a choice shows (the views mark it with data-show-for): address and the Titik antar card for both deliveries,
- * kode pos only for luar kota (the server keeps it only there), nothing for pickup or while nothing is chosen.
+ * "Daerah pengiriman" only for luar kota (ORD-33), nothing for pickup or while nothing is chosen.
  */
 export function fieldsFor(choice) {
     const delivery = DELIVERIES.includes(choice);
 
-    return { chosen: Boolean(choice), address: delivery, postcode: choice === 'intercity', pin: delivery };
+    return { chosen: Boolean(choice), address: delivery, area: choice === 'intercity', pin: delivery };
 }
 
 /** Whether an element marked data-show-for="local_delivery intercity" shows for this choice. */
@@ -41,6 +41,16 @@ export function coverageNotice(choice, point, area, labels = {}) {
     return null;
 }
 
+/**
+ * ORD-33: Kirim ke luar kota with a "Daerah pengiriman" in Palu, Sigi or Donggala (where every courier needs the pin)
+ * offers Pengiriman Dalam Kota. The pin's own notice comes first; this one only when the pin says nothing.
+ */
+export function areaNotice(choice, nearStore, labels = {}) {
+    return choice === 'intercity' && nearStore
+        ? { to: 'local_delivery', text: `Daerah ini di sekitar Palu. Ganti ke ${labels.local_delivery ?? 'Pengiriman Dalam Kota'}?` }
+        : null;
+}
+
 export const CHOICE_TEXTS = {
     missing: 'Pilih cara menerima pesanan.',
 };
@@ -59,6 +69,7 @@ export function bindFulfillmentChoice(root) {
     const pinInput = pinField?.dataset.pinUrl ? document.getElementById(pinField.dataset.pinUrl) : null;
     const area = pinField ? JSON.parse(pinField.dataset.config || '{}').serviceArea ?? null : null;
     const notice = form.querySelector('[data-coverage-notice]');
+    const areaInput = form.querySelector('[data-area-kode]');
     const noticeText = notice?.querySelector('[data-coverage-text]');
     const noticeSwitch = notice?.querySelector('[data-coverage-switch]');
     let offer = null;
@@ -79,7 +90,8 @@ export function bindFulfillmentChoice(root) {
         if (!notice) return;
         // Only a point the card shows as read counts; while it is empty, read or refused there is nothing to compare.
         const point = pinField && ['ok', 'error'].includes(pinField.dataset.pinState) ? pointFromText(pinInput?.value) : null;
-        offer = pinField?.getClientRects().length ? coverageNotice(chosen(), point, area, labels) : null;
+        offer = (pinField?.getClientRects().length ? coverageNotice(chosen(), point, area, labels) : null)
+            ?? (areaInput?.value ? areaNotice(chosen(), areaInput.dataset.nearStore === 'true', labels) : null);
         notice.hidden = !offer;
         if (offer && noticeText.textContent !== offer.text) noticeText.textContent = offer.text;
     };
@@ -97,6 +109,8 @@ export function bindFulfillmentChoice(root) {
     radios.forEach((radio) => radio.addEventListener('change', sync));
     // order-pin-card.js says when what the card shows changes (a paste, a place, the map moved).
     pinField?.addEventListener('pin:shown', checkCoverage);
+    // ORD-33: order-area-field.js announces a picked or cleared "Daerah pengiriman" with a change on its input.
+    areaInput?.addEventListener('change', checkCoverage);
     noticeSwitch?.addEventListener('click', () => {
         const target = offer && radios.find((radio) => radio.value === offer.to);
         if (!target) return;
