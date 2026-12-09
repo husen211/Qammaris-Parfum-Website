@@ -39,7 +39,8 @@ Only `GET /orders/{id}` and the `order` in write responses carry the fields. `GE
 - Count a paid order's goods for the member with `member.phone`, from its own `online_order_sales` ledger. A number that is no member counts for nobody; the Website does not create members.
 - Resolve the number to its own member when it records the sale and keep that. A later `null` (recipient removed) does not undo a sale already counted.
 - A number can change between two reads while the order is open. The App follows the number of the revision it records the sale from.
-- `shipping_benefit` is information for reports; it changes no total. `total` already excludes the waived ongkir.
+- `shipping_benefit` is information for reports; it changes no total. `total` already excludes the waived ongkir. Its `tier` describes the waiver when the ongkir was priced, not the member: a checkout price kept after the order's number changed still names the tier of the number it was priced for.
+- A write response stored before this release replays without the new fields until it is pruned.
 - Write responses stored for idempotency replay hold the order as it was served, with `member.phone` beside the existing `recipient.phone`, until they are pruned.
 
 ## Evidence (Website)
