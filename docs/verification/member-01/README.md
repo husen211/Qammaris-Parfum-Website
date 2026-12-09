@@ -20,3 +20,12 @@ Tidak ada geser horizontal dan tidak ada error konsol di kedua viewport.
 ## Catatan UX
 
 Tidak ada kalimat penjelas baru. Benefit hanya tampil sebagai harga dicoret, "Gratis" dan nama benefit, memakai tempat catatan potongan yang sudah ada. Bukan member, di bawah minimum, luar Kota Palu, atau App tidak menjawab: tampilan sama seperti sebelumnya.
+
+## Langkah 3: staf melihat tier
+
+Lokal, Chromium lewat Playwright, pada **salinan sementara** database lokal (akun staf, pelanggan dan pesanan sintetis hanya ada di salinan; salinan dihapus sesudahnya). Dua server: saklar mati (before) dan saklar nyala dengan jawaban App "Gold" di cache (after). Database lokal asli tetap 18 pesanan.
+
+- Halaman Pelanggan. Before: [390](staf-before-pelanggan-390.png) / [1440](staf-before-pelanggan-1440.png). After: [390](staf-after-pelanggan-390.png) / [1440](staf-after-pelanggan-1440.png). "Member Gold" di belakang jumlah pesanan.
+- Halaman pesanan, baris "Data penerima". Before: [390](staf-before-pesanan-390.png) / [1440](staf-before-pesanan-1440.png). After: [390](staf-after-pesanan-390.png) / [1440](staf-after-pesanan-1440.png). "Member Gold" di samping judul, jadi tidak terpotong di HP.
+
+Tidak ada geser horizontal dan tidak ada error konsol. Hanya dua kata yang bertambah di layar.

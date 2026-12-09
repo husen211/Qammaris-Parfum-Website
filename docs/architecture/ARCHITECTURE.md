@@ -128,7 +128,7 @@ POST /checkout -> CartController::placeOrder: the option's phone and kode must e
   -> OnlineOrder::applyShippingQuote keeps `shipping_quote.benefit` (kind, tier, label, min_spend, waived)
 ```
 
-`OnlineOrder::shippingBenefitLabel()` names the benefit on the customer page, the WhatsApp messages and the staff order page while the ongkir is still the free one. `resources/js/checkout-shipping.js` sends the typed number and kelurahan with an instant price request and prices again when either changes, only while `memberBenefits` is true in the page config. No table or column was added.
+`OnlineOrder::shippingBenefitLabel()` names the benefit on the customer page, the WhatsApp messages and the staff order page while the ongkir is still the free one. `resources/js/checkout-shipping.js` sends the typed number and kelurahan with an instant price request and prices again when either changes, only while `memberBenefits` is true in the page config. No table or column was added. Staff pages (Pelanggan, the order's "Data penerima") show `MemberBenefits::tierLabel()` ("Member Gold") from the same cached lookup.
 
 ## Cart, recipient checkout, and UI navigation
 

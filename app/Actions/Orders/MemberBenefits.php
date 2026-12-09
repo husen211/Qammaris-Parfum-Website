@@ -85,6 +85,17 @@ class MemberBenefits
         ];
     }
 
+    /**
+     * "Member Gold" for the staff pages (Pelanggan, the order): the tier only. Null for a number that is not a member,
+     * a member without a tier yet, the switch off, or an App that does not answer.
+     */
+    public function tierLabel(?string $phone): ?string
+    {
+        $name = config('orders.member_benefits.tiers')[$this->lookup($phone)['tier'] ?? ''] ?? null;
+
+        return $name !== null ? 'Member '.$name : null;
+    }
+
     /** "Benefit Gold": how the benefit is named wherever the ongkir is shown. */
     public static function label(?string $tier): string
     {

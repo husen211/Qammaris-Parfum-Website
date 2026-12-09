@@ -23,7 +23,7 @@
     <div>
         <a href="{{ route('admin.customers.index') }}" class="inline-flex min-h-11 items-center text-sm text-gray-600 hover:text-gray-900">← Pelanggan</a>
         <h1 class="mt-1 break-words text-3xl font-bold tracking-tight text-gray-900">{{ $customer->name }}</h1>
-        <p class="mt-1 text-sm text-gray-600"><a href="https://wa.me/{{ $customer->phone }}" target="_blank" rel="noopener noreferrer" class="tabular-nums underline underline-offset-4">{{ $local }}</a> · {{ $orders->count() }} pesanan</p>
+        <p class="mt-1 text-sm text-gray-600"><a href="https://wa.me/{{ $customer->phone }}" target="_blank" rel="noopener noreferrer" class="tabular-nums underline underline-offset-4">{{ $local }}</a> · {{ $orders->count() }} pesanan @if ($memberTier)· <span class="font-medium text-amber-800" data-member-tier>{{ $memberTier }}</span>@endif</p>
     </div>
 
     @if ($errors->any())

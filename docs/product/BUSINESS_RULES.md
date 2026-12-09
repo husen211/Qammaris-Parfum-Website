@@ -313,7 +313,9 @@ Keputusan: [ADR-057](../architecture/decisions/ADR-057-checkout-shipping-quotes-
 - App tidak menjawab, nomor bukan member, atau saklar mati: ongkir seperti biasa. Staf tetap bisa menggratiskan ongkir sendiri.
 - Ongkir yang sudah gratis tidak ditagih lagi walau pesanan diubah staf kemudian (aturan "ongkir dikunci").
 - **Belanja di Website menambah total belanja tier saja, tanpa poin dan tanpa stamp** (Owner 2026-12-09). Penghitungannya di App dan belum aktif.
-- Belum termasuk: pesanan yang dibuat staf dari chat, link pesanan, dan memindahkan pelanggan Website lama ke daftar member App (menunggu persetujuan Owner tersendiri).
+- **Staf melihat tier** ("Member Gold") di halaman Pelanggan dan di "Data penerima" pesanan. Bukan member, belum bertier, atau App tidak menjawab: tidak tampil apa-apa.
+- **Pesanan yang dibuat staf dari chat dan link pesanan belum gratis otomatis.** Pesanan Dalam Kota buatan staf tidak mencatat kelurahan, jadi Website tidak tahu tujuannya Kota Palu atau bukan. Staf melihat tier lalu memakai "Gratis ongkir (ditanggung toko)" yang sudah ada.
+- Belum termasuk: memindahkan pelanggan Website lama ke daftar member App (menunggu persetujuan Owner tersendiri).
 
 Keputusan: [ADR-067](../architecture/decisions/ADR-067-member-identity-by-whatsapp-number.md). Kontrak dengan App: [draft](../integrations/MEMBER_BENEFITS_V1_DRAFT.md).
 

@@ -323,7 +323,7 @@
             {{-- Editable recipient details. --}}
             <details id="detail" class="{{ $card }}" @if ($isOpen('detail')) open @endif>
                 <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2">
-                    <span class="min-w-0"><span class="block text-base font-semibold text-gray-900">Data penerima</span><span class="block truncate text-sm text-gray-600">{{ $order->customer_name ? $order->customer_name.' · '.$order->customer_phone : 'Belum diisi' }}</span></span>
+                    <span class="min-w-0"><span class="block text-base font-semibold text-gray-900">Data penerima @if ($memberTier ?? null)<span class="ml-1 text-sm font-medium text-amber-800" data-member-tier>{{ $memberTier }}</span>@endif</span><span class="block truncate text-sm text-gray-600">{{ $order->customer_name ? $order->customer_name.' · '.$order->customer_phone : 'Belum diisi' }}</span></span>
                     @include('admin.orders.v2._chevron')
                 </summary>
                 <form method="POST" action="{{ route('admin.orders.v2.details', $order) }}" class="mt-3 space-y-4">
