@@ -2,8 +2,8 @@
     "openapi": "3.1.0",
     "info": {
         "title": "Qammaris Order API (Website ↔ Qammaris App)",
-        "version": "1.0.0-rc.4.6",
-        "description": "r4.2 baseline matching docs/integrations/QAMMARIS_ORDER_API_V1.md r4.2, signed off by the App agent (draft ff3532c).\nr4.2 (Owner decisions 2026-10-09): Issue.opened_by nullable + opened_by_source; waiver\ndecision_id with Owner authorization vs relayed resends (X-Qammaris-Delivery); error codes aligned\n(structure -> validation_failed, approval requirement -> proof_required, unauthorized waiver -> 403);\nOrderListPage.unavailable and serialization_failed so one unreadable order cannot fail the list.\nr4.1 history: K-A (webhook signature path + vectors) and K-B (new timestamp and signature on every webhook retry).\nr4.3 (text only): payment before fulfillment (payment_required). r4.4 DRAFT (ORD-04, Owner 2026-10-11): Order.totals.packaging_fee,\nthe paperbag charge snapshotted on the order; total = subtotal + adjustments + shipping_charge + packaging_fee.\nr4.5 DRAFT (ORD-08, Owner 2026-10-17): Cost.origin, Cost.advanced_by, Cost.source_version; website-origin costs\n(courier fee and whose money, entered on the Website) have reported_by null and accept only reimbursement reports.\nr4.6 DRAFT (Owner 2026-12-02, POS cutover): Order.items[].app_product_id, the Qammaris App product UUID of the line's\nWebsite product, read when the order is served (not snapshotted); null when the product has no App identity.\nThe Website is the source of truth for orders; Qammaris App for employees, expenses and reimbursements.\nThe App backend verifies the employee is active and is `owner` or holds `orders.handle` before signing; that\npermission is not sent. The Website webhook (retried up to 24 h) is the primary path; the App reconciles\nopportunistically with `updated_since` because it has no cron.\ntests/Unit/OrderApiContractTest.php validates $refs, the Markdown examples, enums and per-operation error codes.\n"
+        "version": "1.0.0-rc.4.7",
+        "description": "r4.2 baseline matching docs/integrations/QAMMARIS_ORDER_API_V1.md r4.2, signed off by the App agent (draft ff3532c).\nr4.2 (Owner decisions 2026-10-09): Issue.opened_by nullable + opened_by_source; waiver\ndecision_id with Owner authorization vs relayed resends (X-Qammaris-Delivery); error codes aligned\n(structure -> validation_failed, approval requirement -> proof_required, unauthorized waiver -> 403);\nOrderListPage.unavailable and serialization_failed so one unreadable order cannot fail the list.\nr4.1 history: K-A (webhook signature path + vectors) and K-B (new timestamp and signature on every webhook retry).\nr4.3 (text only): payment before fulfillment (payment_required). r4.4 DRAFT (ORD-04, Owner 2026-10-11): Order.totals.packaging_fee,\nthe paperbag charge snapshotted on the order; total = subtotal + adjustments + shipping_charge + packaging_fee.\nr4.5 DRAFT (ORD-08, Owner 2026-10-17): Cost.origin, Cost.advanced_by, Cost.source_version; website-origin costs\n(courier fee and whose money, entered on the Website) have reported_by null and accept only reimbursement reports.\nr4.6 DRAFT (Owner 2026-12-02, POS cutover): Order.items[].app_product_id, the Qammaris App product UUID of the line's\nWebsite product, read when the order is served (not snapshotted); null when the product has no App identity.\nr4.7 DRAFT (Owner 2026-12-09, member tiers): Order.member.phone, the number the order counts for as a member\n(digits, 62...; null without a number and once the recipient is removed), and Order.totals.shipping_benefit, the\nongkir a member tier waived (null when none).\nThe Website is the source of truth for orders; Qammaris App for employees, expenses and reimbursements.\nThe App backend verifies the employee is active and is `owner` or holds `orders.handle` before signing; that\npermission is not sent. The Website webhook (retried up to 24 h) is the primary path; the App reconciles\nopportunistically with `updated_since` because it has no cron.\ntests/Unit/OrderApiContractTest.php validates $refs, the Markdown examples, enums and per-operation error codes.\n"
     },
     "servers": [
         {
@@ -2348,6 +2348,39 @@
                     }
                 }
             },
+            "ShippingBenefit": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "r4.7 ongkir a member tier waived, while the order's ongkir is still that free one; shipping_charge is then 0",
+                "required": [
+                    "kind",
+                    "tier",
+                    "waived"
+                ],
+                "properties": {
+                    "kind": {
+                        "type": "string",
+                        "enum": [
+                            "member_free_local_shipping",
+                            "member_free_shipping"
+                        ],
+                        "description": "member_free_local_shipping = website checkout, instant courier in Kota Palu; member_free_shipping = an order staff made, any courier"
+                    },
+                    "tier": {
+                        "type": "string",
+                        "enum": [
+                            "silver",
+                            "gold",
+                            "platinum",
+                            "diamond"
+                        ]
+                    },
+                    "waived": {
+                        "$ref": "#/components/schemas/Money",
+                        "description": "What the customer would have paid"
+                    }
+                }
+            },
             "Order": {
                 "type": "object",
                 "additionalProperties": false,
@@ -2364,6 +2397,7 @@
                     "items",
                     "packaging",
                     "totals",
+                    "member",
                     "payment",
                     "fulfillment",
                     "claims",
@@ -2494,6 +2528,7 @@
                             "adjustments",
                             "shipping_charge",
                             "packaging_fee",
+                            "shipping_benefit",
                             "total"
                         ],
                         "properties": {
@@ -2510,8 +2545,36 @@
                                 "$ref": "#/components/schemas/Money",
                                 "description": "Paperbag charge to the customer (r4.4); never an expense or reimbursement"
                             },
+                            "shipping_benefit": {
+                                "oneOf": [
+                                    {
+                                        "$ref": "#/components/schemas/ShippingBenefit"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
                             "total": {
                                 "$ref": "#/components/schemas/Money"
+                            }
+                        }
+                    },
+                    "member": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "description": "r4.7 who the order counts for as a member in Qammaris App; not the recipient",
+                        "required": [
+                            "phone"
+                        ],
+                        "properties": {
+                            "phone": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ],
+                                "pattern": "^[0-9]{8,15}$",
+                                "description": "Digits with country code (62...). The first number the order got; staff can move it, a recipient number the customer changes later does not. Null without a number and once the recipient is removed"
                             }
                         }
                     },

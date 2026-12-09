@@ -159,6 +159,9 @@ class OnlineOrderDetails
 
         return $this->mutateV2($order, $revision, $actor, function (OnlineOrder $order) use ($actor, $data): bool {
             $order->fill(array_intersect_key($data, array_flip(self::ADMIN_FIELDS)));
+            if ($order->isDirty('customer_phone')) {
+                $order->countForItsNumber();
+            }
             // MEMBER-01 step 4: an ongkir typed for a member's order staff made is not charged.
             $benefit = $order->isDirty(['shipping_fee', 'shipping_payer']) ? $this->members->waiveTypedFee($order, ShippingQuotes::orderItems($order)) : null;
             if (! Gate::forUser($actor)->allows('orders.finance')) {

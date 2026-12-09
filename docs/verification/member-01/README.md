@@ -51,3 +51,7 @@ Tidak ada geser horizontal dan tidak ada error konsol. Link pesanan memakai komp
 ### Sesudah review independen (2026-12-09)
 
 Perbaikan review (nomor yang diketik customer di link tidak ikut gratis otomatis, pesan penolakan di link, pesanan yang sudah dibayar, Ubah pesanan dengan ongkir yang tidak diubah) hanya mengubah logika server dan satu kalimat error; tampilan di atas tidak berubah. Dicek lewat `StaffOrderMemberOngkirTest` (5 tes, 67 pemeriksaan) dan tes penuh.
+
+## Langkah 2: nomor member di Order API (r4.7)
+
+Tidak ada layar yang berubah, jadi tidak ada screenshot. Dicek lewat tes otomatis (`OrderApiMemberPhoneTest`, `OrderApiContractTest`, `OrderCustomerDirectoryTest`) dan migration dijalankan pada salinan sementara database lokal.

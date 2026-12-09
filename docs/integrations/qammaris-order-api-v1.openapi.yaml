@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Qammaris Order API (Website ↔ Qammaris App)
-  version: 1.0.0-rc.4.6
+  version: 1.0.0-rc.4.7
   description: |
     r4.2 baseline matching docs/integrations/QAMMARIS_ORDER_API_V1.md r4.2, signed off by the App agent (draft ff3532c).
     r4.2 (Owner decisions 2026-10-09): Issue.opened_by nullable + opened_by_source; waiver
@@ -15,6 +15,9 @@ info:
     (courier fee and whose money, entered on the Website) have reported_by null and accept only reimbursement reports.
     r4.6 DRAFT (Owner 2026-12-02, POS cutover): Order.items[].app_product_id, the Qammaris App product UUID of the line's
     Website product, read when the order is served (not snapshotted); null when the product has no App identity.
+    r4.7 DRAFT (Owner 2026-12-09, member tiers): Order.member.phone, the number the order counts for as a member
+    (digits, 62...; null without a number and once the recipient is removed), and Order.totals.shipping_benefit, the
+    ongkir a member tier waived (null when none).
     The Website is the source of truth for orders; Qammaris App for employees, expenses and reimbursements.
     The App backend verifies the employee is active and is `owner` or holds `orders.handle` before signing; that
     permission is not sent. The Website webhook (retried up to 24 h) is the primary path; the App reconciles
@@ -583,10 +586,19 @@ components:
         address: { type: [string, 'null'] }
         postcode: { type: [string, 'null'] }
         location_url: { type: [string, 'null'] }
+    ShippingBenefit:
+      type: object
+      additionalProperties: false
+      description: r4.7 ongkir a member tier waived, while the order's ongkir is still that free one; shipping_charge is then 0
+      required: [kind, tier, waived]
+      properties:
+        kind: { type: string, enum: [member_free_local_shipping, member_free_shipping], description: 'member_free_local_shipping = website checkout, instant courier in Kota Palu; member_free_shipping = an order staff made, any courier' }
+        tier: { type: string, enum: [silver, gold, platinum, diamond] }
+        waived: { $ref: '#/components/schemas/Money', description: 'What the customer would have paid' }
     Order:
       type: object
       additionalProperties: false
-      required: [id, number, revision, created_at, updated_at, source, lifecycle, queue, currency, items, packaging, totals, payment,
+      required: [id, number, revision, created_at, updated_at, source, lifecycle, queue, currency, items, packaging, totals, member, payment,
                  fulfillment, claims, obligations, costs, issues, keep, flags, links]
       properties:
         id: { $ref: '#/components/schemas/Ulid' }
@@ -619,13 +631,21 @@ components:
         totals:
           type: object
           additionalProperties: false
-          required: [subtotal, adjustments, shipping_charge, packaging_fee, total]
+          required: [subtotal, adjustments, shipping_charge, packaging_fee, shipping_benefit, total]
           properties:
             subtotal: { $ref: '#/components/schemas/Money' }
             adjustments: { type: integer }
             shipping_charge: { $ref: '#/components/schemas/Money' }
             packaging_fee: { $ref: '#/components/schemas/Money', description: 'Paperbag charge to the customer (r4.4); never an expense or reimbursement' }
+            shipping_benefit: { oneOf: [{ $ref: '#/components/schemas/ShippingBenefit' }, { type: 'null' }] }
             total: { $ref: '#/components/schemas/Money' }
+        member:
+          type: object
+          additionalProperties: false
+          description: r4.7 who the order counts for as a member in Qammaris App; not the recipient
+          required: [phone]
+          properties:
+            phone: { type: [string, 'null'], pattern: '^[0-9]{8,15}$', description: 'Digits with country code (62...). The first number the order got; staff can move it, a recipient number the customer changes later does not. Null without a number and once the recipient is removed' }
         payment:
           type: object
           additionalProperties: false

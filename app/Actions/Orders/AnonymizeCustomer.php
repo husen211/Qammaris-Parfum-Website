@@ -42,7 +42,7 @@ final class AnonymizeCustomer
 
             foreach ($orders as $order) {
                 $order->forceFill([
-                    'customer_name' => self::NAME, 'customer_phone' => null, 'address' => null, 'postcode' => null, 'district' => null,
+                    'customer_name' => self::NAME, 'customer_phone' => null, 'member_phone' => null, 'address' => null, 'postcode' => null, 'district' => null,
                     'subdistrict' => null, 'wilayah_kode' => null, 'location_url' => null, 'customer_note' => null, 'customer_address_id' => null,
                 ]);
                 $order->revision++;

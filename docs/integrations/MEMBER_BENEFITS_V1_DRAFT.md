@@ -44,7 +44,7 @@ Content-Type: application/json
 
 ## Still to come (not in this draft's code)
 
-- **Order API r4.7** (Website, additive): `member.phone` on the order (the number the order counts for as a member, `null` if none) so the App adds the order's goods to that member's spend from its own `online_order_sales` ledger, and `totals.shipping_benefit` (`null` or `{"kind":"member_free_local_shipping","tier":"gold","waived":17000}`). The App matches by `member.phone`, not `recipient.phone` (gift orders).
+- **Order API r4.7** (Website, additive, written 2026-12-09: [R4_7_DRAFT_MEMBER_PHONE.md](R4_7_DRAFT_MEMBER_PHONE.md)): `member.phone` on the order (the number the order counts for as a member, `null` if none) so the App adds the order's goods to that member's spend from its own `online_order_sales` ledger, and `totals.shipping_benefit` (`null` or `{"kind":"member_free_local_shipping","tier":"gold","waived":17000}`; `member_free_shipping` for an order staff made). The App matches by `member.phone`, not `recipient.phone`. Counting the spend is the App's part and is not built yet.
 - Owner 2026-12-09: Website orders count for the tier spend only; no points and no stamps.
 - Owner 2026-12-09 (relayed from the App tier thread): the tier lock is removed. The answered tier is the spend tier only, with no lock floor; the Majoo "Loyal" group no longer holds a member at Gold. The Website's code and tests never assumed a lock, so only this description changed.
 - Moving existing Website customers into the App's members is a production data write and waits for the Owner's separate approval.

@@ -283,6 +283,7 @@ OnlineOrder created/updated (V2) -> integration_outbox -> DeliverOrderWebhook / 
 - While the API is enabled, Website users cannot open V2 issues until contract r4.2 is approved.
 - `qammaris:order-api:fixtures` builds synthetic staging scenarios and refuses production.
 - r4.6 draft: `items[].app_product_id` is read from the line's current `qammaris_app` identity (`Product::qammarisAppIdentity`, eager-loaded with `OrderSerializer::ORDER_RELATIONS`), never snapshotted ([r4.6](../integrations/R4_6_DRAFT_APP_PRODUCT_ID.md)).
+- r4.7 draft: `member.phone` is `online_orders.member_phone`, the first number the order got (`OnlineOrder::saving`; staff paths call `countForItsNumber()`), or the order's own number for an order from before the column; `null` whenever the recipient is. `totals.shipping_benefit` is read from `shipping_quote.benefit` while `shippingBenefitLabel()` holds ([r4.7](../integrations/R4_7_DRAFT_MEMBER_PHONE.md)).
 - [ADR-041](decisions/ADR-041-order-api-v1-implementation.md), [runbook](../runbooks/ORDER_API_STAGING.md), [verification](../verification/ord-02e/README.md).
 
 ### Admin PWA (ORD-02b, released PR55)
