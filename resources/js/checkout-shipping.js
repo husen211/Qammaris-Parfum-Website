@@ -487,12 +487,13 @@ function setup(root) {
 
     // Back from a failed submit: the area is known again; J&T is priced again (an instant option stays as chosen).
     if (pin) showPin();
+    // MEMBER-01: what is on the page was priced for this number and kelurahan; restoring the area must not price it again.
+    memberKey = memberState(phoneInput?.value, area?.kode);
     if (area) setArea(area, { requote: !root.querySelector('[data-shipping-group="jnt"] [data-shipping-choice]') || selected()?.dataset.kind !== 'jnt' });
     if (pin && !outside()) {
         checkPinKecamatan();
         // A pin sent with J&T comes back without instant prices: ask for them again.
         if (instantOffered(area) && !groups.instant.querySelector('[data-shipping-choice]')) quoteInstant();
     }
-    memberKey ??= memberState(phoneInput?.value, area?.kode);
     sync();
 }

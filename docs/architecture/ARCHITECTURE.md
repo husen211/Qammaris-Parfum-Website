@@ -118,13 +118,15 @@ Member tier lookup (MEMBER-01, flag `ORDERS_MEMBER_BENEFITS`, [ADR-067](decision
 
 ```text
 POST /checkout/ongkir {mode: instant, latitude, longitude, phone?, area_kode?}
-  -> MemberBenefits::freeLocalShipping(phone, goods, kode): kelurahan in config free_shipping_areas (Kota Palu)
+  -> MemberBenefits::freeLocalShipping(phone, goods, kode, latitude, longitude): kelurahan in config free_shipping_areas (Kota Palu)
        -> lookup: QammarisAppClient::memberBenefits -> App POST /api/public/v1/members/benefits {phone}, X-Api-Key
           answer cached 10 min per number (keyed hash), a failure 60 s; any failure = no benefit
        -> tier eligible and goods >= min_spend
+       -> the pin is in Kota Palu: PinKecamatan (OpenStreetMap, cached) names a Palu kecamatan, or without an answer
+          the pin is within 5 km of a Palu kecamatan centre
   -> ShippingQuotes::answer(..., $benefit): instant options with charged 0, percent 100 and `benefit`
-     (kind, tier, label, min_spend, waived, phone, kode); the browser only gets the label
-POST /checkout -> CartController::placeOrder: the option's phone and kode must equal the order's
+     (kind, tier, label, min_spend, waived, phone_hash, kode); the browser only gets the label
+POST /checkout -> CartController::placeOrder: the option's number (keyed hash) and kode must equal the order's
   -> OnlineOrder::applyShippingQuote keeps `shipping_quote.benefit` (kind, tier, label, min_spend, waived)
 ```
 

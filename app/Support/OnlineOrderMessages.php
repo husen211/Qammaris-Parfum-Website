@@ -192,7 +192,7 @@ final class OnlineOrderMessages
             $lines[] = '- '.$this->text($item->label()).' '.$item->quantity.'x';
         }
         $lines[] = 'Pengiriman: '.ChangeOnlineOrder::shippingLabel($order)
-            .($order->shipping_fee !== null && $order->shipping_payer === 'added_to_transfer' ? ' · ongkir '.Rupiah::format($order->shipping_fee) : '');
+            .($order->shipping_fee !== null && $order->shipping_payer === 'added_to_transfer' ? ' · ongkir '.(($benefit = $order->shippingBenefitLabel()) ? 'Gratis ('.$benefit.')' : Rupiah::format($order->shipping_fee)) : '');
         $lines[] = '*Total baru: '.Rupiah::format(Rupiah::decimal($total)).'*';
         if ($paid > 0) {
             $lines[] = 'Sudah dibayar: '.Rupiah::format(Rupiah::decimal($paid));
