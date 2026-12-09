@@ -27,7 +27,7 @@ Content-Type: application/json
 | Field | Meaning |
 |---|---|
 | `member` | The number belongs to a member. |
-| `tier` | `silver`, `gold`, `platinum`, `diamond`, or `null`. The displayed tier: the highest reached, raised by an Owner lock. `null` for an unknown number and for everyone before the Owner starts the tier program. |
+| `tier` | `silver`, `gold`, `platinum`, `diamond`, or `null`. The tier the member's spend has reached (the App's `customers.tier_reached`); there is no tier lock. `null` for an unknown number and for everyone before the Owner starts the tier program. |
 | `free_local_shipping.eligible` | The tier has free local ongkir. It does **not** say this cart qualifies. |
 | `free_local_shipping.min_spend` | Whole rupiah the goods must reach (after discounts, without ongkir); `0` = no minimum; `null` when not eligible. From the App's tier settings (Gold and Platinum 300000, Diamond 0 at the start), so the Website holds no threshold. |
 
@@ -46,4 +46,5 @@ Content-Type: application/json
 
 - **Order API r4.7** (Website, additive): `member.phone` on the order (the number the order counts for as a member, `null` if none) so the App adds the order's goods to that member's spend from its own `online_order_sales` ledger, and `totals.shipping_benefit` (`null` or `{"kind":"member_free_local_shipping","tier":"gold","waived":17000}`). The App matches by `member.phone`, not `recipient.phone` (gift orders).
 - Owner 2026-12-09: Website orders count for the tier spend only; no points and no stamps.
+- Owner 2026-12-09 (relayed from the App tier thread): the tier lock is removed. The answered tier is the spend tier only, with no lock floor; the Majoo "Loyal" group no longer holds a member at Gold. The Website's code and tests never assumed a lock, so only this description changed.
 - Moving existing Website customers into the App's members is a production data write and waits for the Owner's separate approval.
