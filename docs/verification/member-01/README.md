@@ -17,6 +17,13 @@ Nomor bukan member (sama dengan tampilan sebelum fitur ini): [390](before-pilih-
 
 Tidak ada geser horizontal dan tidak ada error konsol di kedua viewport.
 
+## Sesudah review independen (2026-12-09)
+
+Dua temuan sedang diperbaiki dan dicek lagi di Chromium (390 dan 1440) pada salinan sementara database lokal, yang lalu dihapus:
+
+- Titik antar harus di Kota Palu juga, bukan hanya kelurahan yang dipilih (`CheckoutMemberBenefitTest`). Di browser, titik di Palu Barat dibaca OpenStreetMap sebagai "Ulujadi" (tetap Kota Palu) dan gratis ongkirnya tetap jalan sampai pesanan tersimpan.
+- Pengiriman ditolak server (metode pembayaran tidak sah), halaman kembali: GoSend tetap terpilih dan "Gratis", hanya J&T yang dihitung ulang (1 permintaan harga, tidak ada permintaan kurir instan). Pesanan lalu tersimpan dengan pilihan itu.
+
 ## Catatan UX
 
 Tidak ada kalimat penjelas baru. Benefit hanya tampil sebagai harga dicoret, "Gratis" dan nama benefit, memakai tempat catatan potongan yang sudah ada. Bukan member, di bawah minimum, luar Kota Palu, atau App tidak menjawab: tampilan sama seperti sebelumnya.

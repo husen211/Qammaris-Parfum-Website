@@ -43,6 +43,9 @@ class CheckoutMemberBenefitTest extends TestCase
 
     private string $fixture;
 
+    /** What OpenStreetMap answers for a pin ("Kecamatan …"); null = no answer. */
+    private ?string $pinKecamatan = 'Kecamatan Palu Barat';
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -103,6 +106,7 @@ class CheckoutMemberBenefitTest extends TestCase
             ->assertSeeInOrder(['Ongkir GoSend', 'Benefit Gold', 'Rp 20.500', 'Gratis'])->assertDontSee('Potongan ongkir 100%');
         $this->assertStringContainsString('Ongkir GoSend: Gratis (Benefit Gold)', app(InquiryWhatsApp::class)->websiteOrderMessage($order));
         $this->assertStringContainsString('Ongkir: Gratis (Benefit Gold)', app(OnlineOrderMessages::class)->paymentInstructions($order));
+        $this->assertStringContainsString('· ongkir Gratis (Benefit Gold)', app(OnlineOrderMessages::class)->orderChanged($order, route('orders.customer.show', $order->customer_token_encrypted)));
 
         // Staff lower or replace the ongkir by hand: it is no longer the member's free one.
         $order->shipping_fee = '5000.00';
@@ -132,6 +136,26 @@ class CheckoutMemberBenefitTest extends TestCase
         $this->review([$this->variant('Sample Sintetis', 150000)->id => 1]);
         $diamond = $paid(['phone' => self::OTHER_PHONE, 'area_kode' => self::LERE]);
         $this->assertSame([0, 'Benefit Diamond'], [$diamond['charged'], $diamond['benefit']]);
+    }
+
+    public function test_the_pin_itself_must_be_in_kota_palu_not_only_the_chosen_kelurahan(): void
+    {
+        $this->review([$this->variant('Oud Sintetis', 425000)->id => 1]);
+        $charged = function (float $latitude, float $longitude, ?string $openStreetMap): int {
+            $this->pinKecamatan = $openStreetMap;
+            $this->fakeServices(['member' => true, 'tier' => 'gold', 'free_local_shipping' => ['eligible' => true, 'min_spend' => 300000]]);
+
+            return collect($this->postJson(route('cart.checkout.shipping'), ['mode' => 'instant', 'latitude' => $latitude, 'longitude' => $longitude,
+                'phone' => self::PHONE, 'area_kode' => self::LERE])->assertOk()->json('options'))->keyBy('provider')['gosend']['charged'];
+        };
+
+        // A Palu kelurahan was chosen, but the pin the courier drives to is in Sigi: the usual ongkir.
+        $this->assertSame(17000, $charged(-0.9700, 119.9000, 'Kecamatan Sigi Biromaru'));
+        // OpenStreetMap names a Palu kecamatan, also one far from the centre.
+        $this->assertSame(0, $charged(-0.7301, 119.8601, 'Kecamatan Tawaeli'));
+        // No answer from OpenStreetMap: free near a Palu kecamatan centre, paid far from all of them.
+        $this->assertSame(0, $charged(-0.8953, 119.8563, null));
+        $this->assertSame(17000, $charged(-1.1000, 119.9000, null));
     }
 
     public function test_a_silver_member_an_unknown_number_and_a_program_not_started_pay_the_usual_ongkir(): void
@@ -217,6 +241,8 @@ class CheckoutMemberBenefitTest extends TestCase
         Http::swap(new Factory);
         Http::fake([
             self::MEMBERS => is_array($member) ? Http::response(['data' => $member]) : $member,
+            'nominatim.openstreetmap.org/*' => $this->pinKecamatan === null ? Http::response('', 503)
+                : Http::response(['address' => ['municipality' => $this->pinKecamatan]]),
             self::AREAS => Http::response(['success' => true, 'areas' => [['id' => 'IDPALUBARAT94221', 'name' => 'Palu Barat, Palu, Sulawesi Tengah. 94221']]]),
             self::RATES => Http::response(['success' => true, 'pricing' => [
                 ['courier_code' => 'grab', 'courier_service_code' => 'instant', 'price' => 15000, 'shipment_duration_range' => '1 - 3', 'shipment_duration_unit' => 'hours'],

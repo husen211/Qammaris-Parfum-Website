@@ -2,6 +2,7 @@
 
 namespace App\Actions\Orders;
 
+use App\Services\PinKecamatan;
 use App\Services\QammarisAppClient;
 use App\Support\PhoneNumber;
 use App\Support\Wilayah;
@@ -22,7 +23,7 @@ class MemberBenefits
 {
     public const FREE_LOCAL_SHIPPING = 'member_free_local_shipping';
 
-    public function __construct(private readonly QammarisAppClient $app) {}
+    public function __construct(private readonly QammarisAppClient $app, private readonly PinKecamatan $pins) {}
 
     public static function enabled(): bool
     {
@@ -41,7 +42,7 @@ class MemberBenefits
         if ($phone === null || ! self::enabled()) {
             return null;
         }
-        $key = 'member-benefits:'.hash_hmac('sha256', $phone, (string) config('app.key'));
+        $key = 'member-benefits:'.self::phoneHash($phone);
         $cached = Cache::get($key);
         if (is_array($cached)) {
             return $cached['answer'];
@@ -62,12 +63,14 @@ class MemberBenefits
 
     /**
      * Free ongkir for an instant courier: the number's tier has the benefit, the goods (after discounts, without
-     * paperbag and ongkir) reach the tier's minimum, and the kelurahan the customer chose lies in a covered area.
-     * The phone and kelurahan are kept with the priced option, so the order can only use it for the same two.
+     * paperbag and ongkir) reach the tier's minimum, the kelurahan the customer chose lies in a covered area, and
+     * the pin the courier is priced to is in that city too (the kelurahan alone is only what the customer said).
+     * The number (as a keyed hash) and kelurahan are kept with the priced option, so the order can only use it for
+     * the same two; the pin of an instant option is the order's pin already.
      *
-     * @return array{kind: string, tier: string, label: string, min_spend: int, phone: string, kode: string}|null
+     * @return array{kind: string, tier: string, label: string, min_spend: int, phone_hash: string, kode: string}|null
      */
-    public function freeLocalShipping(?string $phone, int $goods, ?string $kode): ?array
+    public function freeLocalShipping(?string $phone, int $goods, ?string $kode, float $latitude, float $longitude): ?array
     {
         $place = Wilayah::find($kode);
         if ($place === null || ! self::coversArea($place)) {
@@ -75,13 +78,13 @@ class MemberBenefits
         }
         $answer = $this->lookup($phone);
         $shipping = $answer['free_local_shipping'] ?? null;
-        if (! $shipping || ! $shipping['eligible'] || $goods < $shipping['min_spend']) {
+        if (! $shipping || ! $shipping['eligible'] || $goods < $shipping['min_spend'] || ! $this->pinInCity($latitude, $longitude)) {
             return null;
         }
 
         return [
             'kind' => self::FREE_LOCAL_SHIPPING, 'tier' => $answer['tier'], 'label' => self::label($answer['tier']),
-            'min_spend' => $shipping['min_spend'], 'phone' => PhoneNumber::normalize($phone), 'kode' => $place['kode'],
+            'min_spend' => $shipping['min_spend'], 'phone_hash' => self::phoneHash((string) PhoneNumber::normalize($phone)), 'kode' => $place['kode'],
         ];
     }
 
@@ -100,6 +103,42 @@ class MemberBenefits
     public static function label(?string $tier): string
     {
         return 'Benefit '.(config('orders.member_benefits.tiers')[$tier] ?? 'member');
+    }
+
+    /** Whether an order's number is the one a free option was priced for. */
+    public static function sameNumber(array $benefit, ?string $phone): bool
+    {
+        $phone = PhoneNumber::normalize($phone);
+
+        return $phone !== null && is_string($benefit['phone_hash'] ?? null) && hash_equals($benefit['phone_hash'], self::phoneHash($phone));
+    }
+
+    /** A keyed hash of a normalized number: the number itself is never a cache key or kept with a priced option. */
+    private static function phoneHash(string $phone): string
+    {
+        return hash_hmac('sha256', $phone, (string) config('app.key'));
+    }
+
+    /**
+     * The pin is in Kota Palu: OpenStreetMap names its kecamatan (the lookup behind the checkout's pin warning,
+     * cached per pin) and it is one of Palu's. Without an answer, the pin lies within 5 km of one of their centres
+     * (the ORD-19 rule). A pin OpenStreetMap places in Sigi or Donggala pays the usual ongkir, even when a Palu
+     * kelurahan was chosen; staff can still waive it by hand.
+     */
+    private function pinInCity(float $latitude, float $longitude): bool
+    {
+        $centres = (array) config('orders.shipping_quotes.kecamatan', []);
+        $kecamatan = $this->pins->find($latitude, $longitude);
+        if ($kecamatan !== null) {
+            return in_array(mb_strtolower($kecamatan), array_map('mb_strtolower', array_keys($centres)), true);
+        }
+        foreach ($centres as [$centreLatitude, $centreLongitude]) {
+            if (ShippingQuotes::distanceKm(['latitude' => $centreLatitude, 'longitude' => $centreLongitude], $latitude, $longitude) <= 5) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @param  array{kota?: ?string, provinsi?: ?string}  $place  a row from Wilayah::find */

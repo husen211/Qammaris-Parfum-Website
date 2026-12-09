@@ -22,7 +22,6 @@ use App\Support\CustomerOrderHistory;
 use App\Support\DeliveryPin;
 use App\Support\InquiryWhatsApp;
 use App\Support\PaymentMethods;
-use App\Support\PhoneNumber;
 use App\Support\Rupiah;
 use App\Support\Wilayah;
 use Illuminate\Http\JsonResponse;
@@ -274,7 +273,7 @@ class CartController extends Controller
             }
             // MEMBER-01: a member's free ongkir was priced for one number and one kelurahan; the order must carry both.
             $benefit = $details['shipping']['benefit'] ?? null;
-            if ($benefit !== null && (! MemberBenefits::enabled() || PhoneNumber::normalize($details['customer_phone']) !== $benefit['phone']
+            if ($benefit !== null && (! MemberBenefits::enabled() || ! MemberBenefits::sameNumber($benefit, $details['customer_phone'])
                 || ($details['wilayah_kode'] ?? null) !== $benefit['kode'])) {
                 return $this->privateResponse(redirect()->route('cart.checkout.show')->withInput(Arr::except($form(), ['shipping_option']))
                     ->with('error', 'Nomor HP atau daerah berubah. Pilih kurir lagi.'));
@@ -309,7 +308,8 @@ class CartController extends Controller
         }
         $benefit = $data['mode'] === 'instant' && MemberBenefits::enabled() && filled($data['phone'] ?? null)
             ? app(MemberBenefits::class)->freeLocalShipping(CheckoutRequest::phone($data['phone']),
-                intdiv(Rupiah::minorUnits(Rupiah::sum(array_column($items, 'line_total'))), 100), $data['area_kode'] ?? null)
+                intdiv(Rupiah::minorUnits(Rupiah::sum(array_column($items, 'line_total'))), 100), $data['area_kode'] ?? null,
+                (float) $data['latitude'], (float) $data['longitude'])
             : null;
 
         return response()->json($quotes->answer($data, $items, $this->quote($items), $benefit))->header('Cache-Control', 'no-store, private');

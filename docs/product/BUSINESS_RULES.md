@@ -309,6 +309,7 @@ Keputusan: [ADR-057](../architecture/decisions/ADR-057-checkout-shipping-quotes-
 - **Gratis ongkir dalam Kota Palu** untuk kurir instan (GoSend, GrabExpress) ke kelurahan di Kota Palu: **Gold dan Platinum** dengan belanja minimal **Rp300.000**, **Diamond** tanpa minimal. Belanja dihitung dari harga produk sesudah potongan, tanpa paperbag dan tanpa ongkir. Batas minimal dibaca dari pengaturan tier di App. **J&T tidak ikut gratis.**
 - Tier dikenali dari **nomor HP yang diketik di checkout**. Tidak ada kode lewat WhatsApp (Owner: tanpa WhatsApp otomatis). Website tidak menampilkan nama, poin, atau total belanja member.
 - Di checkout tampil harga kurir dicoret, **Gratis**, dan **Benefit Gold** (sesuai tier). Tulisan yang sama ada di halaman pesanan, pesan WhatsApp, dan instruksi pembayaran.
+- **Titik antar juga harus di Kota Palu.** Kelurahan Palu dengan titik antar di Sigi atau Donggala membayar ongkir biasa.
 - Gratis ongkir terikat nomor HP dan kelurahan saat ongkir dihitung. Kalau salah satunya diganti, customer memilih kurir lagi.
 - App tidak menjawab, nomor bukan member, atau saklar mati: ongkir seperti biasa. Staf tetap bisa menggratiskan ongkir sendiri.
 - Ongkir yang sudah gratis tidak ditagih lagi walau pesanan diubah staf kemudian (aturan "ongkir dikunci").
