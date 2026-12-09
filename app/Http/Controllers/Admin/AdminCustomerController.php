@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Actions\Orders\AnonymizeCustomer;
+use App\Actions\Orders\MemberBenefits;
 use App\Actions\Orders\OnlineOrderCustomers;
 use App\Exceptions\OrderActionNotAllowed;
 use App\Http\Controllers\Controller;
@@ -42,6 +43,8 @@ class AdminCustomerController extends Controller
             'customer' => $customer,
             'orders' => $customer->orders()->with('items')->limit(50)->get(),
             'addresses' => $customer->addresses()->with('editor:id,name')->get(),
+            // MEMBER-01: the tier Qammaris App holds for this number; nothing when it has none or does not answer.
+            'memberTier' => app(MemberBenefits::class)->tierLabel($customer->phone),
         ]);
     }
 

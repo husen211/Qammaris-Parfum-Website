@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Actions\Orders\BiteshipCourier;
 use App\Actions\Orders\ChangeOnlineOrder;
+use App\Actions\Orders\MemberBenefits;
 use App\Actions\Orders\OnlineOrderAdjustments;
 use App\Actions\Orders\OnlineOrderChangeRequests;
 use App\Actions\Orders\OnlineOrderCustomers;
@@ -110,6 +111,8 @@ class AdminOnlineOrderV2Controller extends Controller
             'courierCostByOwner' => $viewer->isOwner(),
             'employeesStale' => $shipped && ! $viewer->isOwner() && $employees['stale'],
             'biteshipEnabled' => app(BiteshipCourier::class)->enabled(),
+            // MEMBER-01: the recipient number's tier in Qammaris App, so staff know who gets member ongkir.
+            'memberTier' => app(MemberBenefits::class)->tierLabel($order->customer_phone),
         ])->header('Cache-Control', 'no-store, private')->header('Referrer-Policy', 'no-referrer');
     }
 
