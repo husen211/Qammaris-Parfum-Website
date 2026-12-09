@@ -303,7 +303,7 @@ Keputusan Owner 2026-10-08; belum dirilis. [ADR-049](../architecture/decisions/A
 
 Keputusan: [ADR-057](../architecture/decisions/ADR-057-checkout-shipping-quotes-biteship.md). Akun dan kunci: [runbook Biteship](../runbooks/BITESHIP.md).
 
-### Member dan gratis ongkir dalam Kota Palu (MEMBER-01, Owner 2026-12-09, saklar `ORDERS_MEMBER_BENEFITS`, belum dirilis)
+### Member dan gratis ongkir dalam Kota Palu (MEMBER-01, Owner 2026-12-09, saklar `ORDERS_MEMBER_BENEFITS`, kode rilis 2026-12-09, saklar masih mati)
 
 - **Satu member untuk Website dan Qammaris App**, dikenali dari nomor WhatsApp. Member dan tier (Silver, Gold, Platinum, Diamond) dipegang App; Website hanya bertanya ke App. Website tidak punya login member.
 - **Gratis ongkir dalam Kota Palu** untuk kurir instan (GoSend, GrabExpress) ke kelurahan di Kota Palu: **Gold dan Platinum** dengan belanja minimal **Rp300.000**, **Diamond** tanpa minimal. Belanja dihitung dari harga produk sesudah potongan, tanpa paperbag dan tanpa ongkir. Batas minimal dibaca dari pengaturan tier di App. **J&T tidak ikut gratis.**
