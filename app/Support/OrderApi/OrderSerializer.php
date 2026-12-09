@@ -8,6 +8,7 @@ use App\Models\OnlineOrderCost;
 use App\Models\OnlineOrderIssue;
 use App\Models\OnlineOrderItem;
 use App\Support\OnlineOrderState;
+use App\Support\PhoneNumber;
 use App\Support\Rupiah;
 use DateTimeInterface;
 use Illuminate\Support\Carbon;
@@ -63,8 +64,12 @@ final class OrderSerializer
                 'shipping_charge' => self::cents($shippingCents),
                 // r4.4 draft: paperbag charge (customer pays it; not an expense).
                 'packaging_fee' => self::cents($packagingCents),
+                // r4.7: the ongkir a member tier waived, while the order's ongkir is still that free one.
+                'shipping_benefit' => self::shippingBenefit($order),
                 'total' => self::cents(max(0, $itemsCents + $shippingCents + $packagingCents + $adjustmentCents)),
             ],
+            // r4.7: the number the order counts for as a member (the order's own number, as the App knows it); gone with the recipient.
+            'member' => ['phone' => self::recipient($order) === null ? null : PhoneNumber::normalize($order->customer_phone)],
             'payment' => [
                 'status' => $order->payment_status,
                 'method' => $order->payment_method,
@@ -184,6 +189,15 @@ final class OrderSerializer
             'open_refund' => $order->payment_status === 'refund_pending',
             'open_reimbursement' => $order->needsReimbursement() || $order->costs->contains(fn (OnlineOrderCost $cost) => $cost->reimbursementOpen()),
         ];
+    }
+
+    /** @return array{kind: string, tier: string, waived: int}|null */
+    private static function shippingBenefit(OnlineOrder $order): ?array
+    {
+        $benefit = $order->shippingBenefitLabel() !== null ? $order->shipping_quote['benefit'] : null;
+
+        return isset($benefit['kind'], $benefit['tier'], $benefit['waived'])
+            ? ['kind' => (string) $benefit['kind'], 'tier' => (string) $benefit['tier'], 'waived' => (int) $benefit['waived']] : null;
     }
 
     private static function recipient(OnlineOrder $order): ?array

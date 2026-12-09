@@ -28,6 +28,7 @@ Riwayat versi:
   5. **Kompatibilitas:** semua perubahan aditif, kecuali aturan status→bukti yang pindah dari skema ke validasi bisnis (kodenya kini `proof_required`). Waiver lama tanpa `decision_id` ditampilkan dengan `decision_id: null`. Urutan rilis ada di §14.
 - **r4.4 DRAFT** (paperbag, [R4_4](R4_4_DRAFT_PACKAGING_FEE.md)) dan **r4.5 DRAFT** (biaya dari Website, [R4_5](R4_5_DRAFT_WEBSITE_COSTS.md)).
 - **r4.6 DRAFT (2026-12-02, keputusan Owner untuk pindah kasir ke Qammaris POS):** `items[].app_product_id` = UUID produk Qammaris App yang dipegang produk Website baris itu **saat order dibaca** (bukan snapshot; ikut merge App), `null` bila produk tidak punya identitas App. Aditif; OpenAPI `1.0.0-rc.4.6`. Rincian: [R4_6_DRAFT_APP_PRODUCT_ID.md](R4_6_DRAFT_APP_PRODUCT_ID.md).
+- **r4.7 DRAFT (2026-12-09, keputusan Owner untuk tier member):** `member.phone` = nomor yang dihitung sebagai member untuk order ini (angka, 62…; `null` bila tidak ada nomor atau penerima sudah dihapus), dan `totals.shipping_benefit` = ongkir yang digratiskan tier member (`null` bila tidak ada). Aditif; OpenAPI `1.0.0-rc.4.7`. Rincian: [R4_7_DRAFT_MEMBER_PHONE.md](R4_7_DRAFT_MEMBER_PHONE.md).
 
 Skema mesin: [`qammaris-order-api-v1.openapi.yaml`](qammaris-order-api-v1.openapi.yaml). Markdown dan OpenAPI harus sama. Test `tests/Unit/OrderApiContractTest.php` memvalidasi:
 - setiap `$ref` OpenAPI;
@@ -160,7 +161,8 @@ App tidak menyimpan `recipient` di database; data penerima diambil langsung saat
       "volume_ml": 100, "unit_price": 650000, "quantity": 2, "line_total": 1300000 }
   ],
   "packaging": "no_paperbag",
-  "totals": { "subtotal": 1300000, "adjustments": 0, "shipping_charge": 15000, "packaging_fee": 0, "total": 1315000 },
+  "totals": { "subtotal": 1300000, "adjustments": 0, "shipping_charge": 15000, "packaging_fee": 0, "shipping_benefit": null, "total": 1315000 },
+  "member": { "phone": "6281234567890" },
   "payment": { "status": "paid", "method": "qris", "confirmation_source": "majoo", "confirmed_at": "2026-10-08T02:00:00Z", "recorded_in_majoo": true },
   "fulfillment": {
     "type": "local_delivery",
@@ -194,6 +196,8 @@ App tidak menyimpan `recipient` di database; data penerima diambil langsung saat
 ```
 
 Order di atas sudah `completed` walaupun reimburse staf masih `awaiting_proof` (R8). Kewajiban tetap terbuka dan ditandai `flags.open_reimbursement`.
+
+**r4.7:** `member.phone` adalah nomor HP order itu dalam bentuk angka (0812… menjadi 62812…), sama dengan yang dikirim Website ke `POST /members/benefits`; ikut berubah bila nomor order diganti. App mencocokkan belanja member dengan `member.phone`, bukan `recipient.phone` yang apa adanya seperti diketik. `totals.shipping_benefit` berisi `{kind, tier, waived}` selama ongkir order masih yang digratiskan tier; `shipping_charge` saat itu 0.
 
 **r4.6:** `items[].app_product_id` dibaca dari identitas `qammaris_app` produk itu sekarang, jadi baris order lama ikut UUID baru bila draft produknya mengikuti merge App. `product_id` tetap ID katalog Website historis. `null` untuk produk Shopee-saja, manual, atau yang sudah dihapus.
 
