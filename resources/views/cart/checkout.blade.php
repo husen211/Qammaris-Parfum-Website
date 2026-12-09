@@ -327,7 +327,7 @@ const syncOngkir = () => {
     const price = option?.dataset.price ? Number(option.dataset.price) : null;
     const discount = option?.closest('[data-option]')?.querySelector('[data-option-discount]');
     summary.textContent = choice === 'pickup' ? 'Tidak ada' : toDriver ? 'Dibayar langsung ke driver'
-        : charged !== null ? rupiah(charged) : autoShipping && !option ? 'Pilih pengiriman dulu' : 'Menunggu konfirmasi staf';
+        : charged !== null ? (charged === 0 ? 'Gratis' : rupiah(charged)) : autoShipping && !option ? 'Pilih pengiriman dulu' : 'Menunggu konfirmasi staf';
     const struck = document.querySelector('[data-ongkir-price]');
     const note = document.querySelector('[data-ongkir-discount]');
     struck.hidden = !(charged !== null && price > charged);

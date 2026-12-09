@@ -20,8 +20,34 @@ export function cheapest(options) {
     return options.reduce((best, option) => (!best || option.charged < best.charged ? option : best), null);
 }
 
+/** MEMBER-01: a member's free ongkir shows its name ("Benefit Gold") in place of the store's discount. */
 export function discountText(option) {
+    if (option.benefit) return option.benefit;
+
     return option.discount > 0 ? `Potongan ongkir ${option.percent}% dari Qammaris` : '';
+}
+
+export function chargedText(option) {
+    return option.benefit && option.charged === 0 ? 'Gratis' : formatRupiah(option.charged);
+}
+
+/**
+ * MEMBER-01: an instant price request. With member benefits on it also carries the number typed so far (8 digits or
+ * more) and the chosen kelurahan, which decide a member's free ongkir on the server.
+ */
+export function instantRequest(pin, { memberBenefits = false, phone = '', kode = null } = {}) {
+    const body = { mode: 'instant', latitude: pin[0], longitude: pin[1] };
+    if (!memberBenefits) return body;
+    const typed = String(phone ?? '').trim();
+    if (typed.replace(/\D/g, '').length >= 8 && typed.length <= 25) body.phone = typed;
+    if (kode) body.area_kode = kode;
+
+    return body;
+}
+
+/** MEMBER-01: what a member's free ongkir was priced for; a change means the instant couriers are priced again. */
+export function memberState(phone, kode) {
+    return `${String(phone ?? '').replace(/\D/g, '')}|${kode ?? ''}`;
 }
 
 /** What to tell the customer when no courier price came back; every case still lets them order. */

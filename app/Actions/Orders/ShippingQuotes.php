@@ -79,9 +79,11 @@ class ShippingQuotes
     /**
      * The answer to a validated price request: the options the browser may see, and why there are none.
      *
+     * MEMBER-01: `$benefit` (MemberBenefits::freeLocalShipping) makes the instant options free for that member.
+     *
      * @return array{options: list<array<string, mixed>>, reason: ?string}
      */
-    public function answer(array $data, array $items, string $cart): array
+    public function answer(array $data, array $items, string $cart, ?array $benefit = null): array
     {
         $area = config('orders.shipping_quotes.service_area');
         // The label staff ship to must be the one Biteship gave for this area id, not text sent by the browser.
@@ -99,7 +101,7 @@ class ShippingQuotes
         }
         try {
             $options = $data['mode'] === 'instant'
-                ? $this->instant($items, $cart, (float) $data['latitude'], (float) $data['longitude'])
+                ? $this->instant($items, $cart, (float) $data['latitude'], (float) $data['longitude'], $benefit)
                 : $this->jnt($items, $cart, $data['area_id'], $areaLabel);
         } catch (RuntimeException) {
             return ['options' => [], 'reason' => 'unavailable'];
@@ -115,7 +117,7 @@ class ShippingQuotes
     }
 
     /** @return list<array<string, mixed>> one option per instant courier that reaches the pin */
-    public function instant(array $items, string $cart, float $latitude, float $longitude): array
+    public function instant(array $items, string $cart, float $latitude, float $longitude, ?array $benefit = null): array
     {
         $origin = config('orders.shipping_quotes.origin');
         $couriers = config('orders.shipping_quotes.instant.couriers');
@@ -130,7 +132,7 @@ class ShippingQuotes
         foreach ($couriers as $courier => $label) {
             $rate = collect($rates)->first(fn ($rate) => $rate['courier'] === $courier && $rate['service'] === 'instant');
             if ($rate) {
-                $options[] = $this->remember('instant', $courier, $label, $rate, $items, $cart, $destination);
+                $options[] = $this->remember('instant', $courier, $label, $rate, $items, $cart, $destination, $benefit);
             }
         }
 
@@ -226,7 +228,9 @@ class ShippingQuotes
     public static function public(array $quote): array
     {
         return array_intersect_key($quote, array_flip(['id', 'kind', 'provider', 'label', 'eta', 'price', 'charged', 'discount', 'percent']))
-            + ['distance_km' => $quote['destination']['distance_km'] ?? null, 'area_label' => $quote['destination']['area_label'] ?? null];
+            + ['distance_km' => $quote['destination']['distance_km'] ?? null, 'area_label' => $quote['destination']['area_label'] ?? null,
+                // MEMBER-01: only the benefit's name ("Benefit Gold"); never the number it was given for.
+                'benefit' => $quote['benefit']['label'] ?? null];
     }
 
     /** Straight-line distance from the store, for the customer's own check of the pin. */
@@ -239,8 +243,14 @@ class ShippingQuotes
         return round(6371 * 2 * atan2(sqrt($a), sqrt(1 - $a)), 1);
     }
 
-    private function remember(string $kind, string $courier, string $label, array $rate, array $items, string $cart, array $destination): array
+    private function remember(string $kind, string $courier, string $label, array $rate, array $items, string $cart, array $destination, ?array $benefit = null): array
     {
+        $amounts = self::discounted($kind, $rate['price']);
+        // MEMBER-01: a member's free ongkir replaces the store's discount; `waived` is what they would have paid.
+        if ($benefit !== null) {
+            $benefit += ['waived' => $amounts['charged']];
+            $amounts = ['charged' => 0, 'discount' => $rate['price'], 'percent' => 100];
+        }
         $quote = [
             'id' => Str::random(20),
             'kind' => $kind,
@@ -249,7 +259,8 @@ class ShippingQuotes
             'service' => $rate['service'],
             'eta' => $this->eta($rate),
             'price' => $rate['price'],
-            ...self::discounted($kind, $rate['price']),
+            ...$amounts,
+            ...($benefit !== null ? ['benefit' => $benefit] : []),
             'destination' => $destination,
             'weight_grams' => array_sum(array_column($this->items($items), 'quantity')) * (int) config('orders.shipping_quotes.item_weight_grams'),
             'quoted_at' => now()->toIso8601String(),

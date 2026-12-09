@@ -114,6 +114,24 @@ App GET /integrations/qammaris-app/orders/v1/product-links?app_product_ids=<id>,
   -> 200 {"data":[{"app_product_id","url": route('products.show', slug)}]}; other ids are left out; bad ids -> 422 validation_failed
 ```
 
+Member tier lookup (MEMBER-01, flag `ORDERS_MEMBER_BENEFITS`, [ADR-067](decisions/ADR-067-member-identity-by-whatsapp-number.md), [contract draft](../integrations/MEMBER_BENEFITS_V1_DRAFT.md)):
+
+```text
+POST /checkout/ongkir {mode: instant, latitude, longitude, phone?, area_kode?}
+  -> MemberBenefits::freeLocalShipping(phone, goods, kode, latitude, longitude): kelurahan in config free_shipping_areas (Kota Palu)
+       -> lookup: QammarisAppClient::memberBenefits -> App POST /api/public/v1/members/benefits {phone}, X-Api-Key
+          answer cached 10 min per number (keyed hash), a failure 60 s; any failure = no benefit
+       -> tier eligible and goods >= min_spend
+       -> the pin is in Kota Palu: PinKecamatan (OpenStreetMap, cached) names a Palu kecamatan, or without an answer
+          the pin is within 5 km of a Palu kecamatan centre
+  -> ShippingQuotes::answer(..., $benefit): instant options with charged 0, percent 100 and `benefit`
+     (kind, tier, label, min_spend, waived, phone_hash, kode); the browser only gets the label
+POST /checkout -> CartController::placeOrder: the option's number (keyed hash) and kode must equal the order's
+  -> OnlineOrder::applyShippingQuote keeps `shipping_quote.benefit` (kind, tier, label, min_spend, waived)
+```
+
+`OnlineOrder::shippingBenefitLabel()` names the benefit on the customer page, the WhatsApp messages and the staff order page while the ongkir is still the free one. `resources/js/checkout-shipping.js` sends the typed number and kelurahan with an instant price request and prices again when either changes, only while `memberBenefits` is true in the page config. No table or column was added.
+
 ## Cart, recipient checkout, and UI navigation
 
 ```text

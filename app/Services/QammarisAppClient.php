@@ -104,4 +104,48 @@ class QammarisAppClient
 
         return ['data' => $data, 'next_seq' => $next, 'has_more' => $more];
     }
+
+    /**
+     * MEMBER-01: the member tier of a WhatsApp number and whether that tier has free local ongkir (contract:
+     * docs/integrations/MEMBER_BENEFITS_V1_DRAFT.md). The number goes in the body, never in a URL. The App answers
+     * `member: false` for a number it does not know; it never sends a name, points or spend.
+     *
+     * @return array{member: bool, tier: ?string, free_local_shipping: array{eligible: bool, min_spend: ?int}}
+     *
+     * @throws RuntimeException when the App is not configured, cannot answer, or answers something else
+     */
+    public function memberBenefits(string $phone): array
+    {
+        if (! $this->configured()) {
+            throw new RuntimeException('qammaris_app_not_configured');
+        }
+
+        try {
+            $response = Http::acceptJson()->asJson()
+                ->withHeaders(['X-Api-Key' => config('qammaris_app.api_key')])
+                ->connectTimeout(3)->timeout(5)
+                ->withOptions(['allow_redirects' => false])
+                ->post(rtrim(config('qammaris_app.base_url'), '/').'/members/benefits', ['phone' => $phone]);
+            if (! $response->successful() || strlen($response->body()) > 4096) {
+                throw new RuntimeException('invalid_response');
+            }
+            $data = $response->json('data');
+        } catch (Throwable) {
+            // Do not retain HTTP exceptions: they can contain the key or the number.
+            throw new RuntimeException('qammaris_app_members_unavailable');
+        }
+
+        $shipping = is_array($data) ? ($data['free_local_shipping'] ?? null) : null;
+        $tier = is_array($data) ? ($data['tier'] ?? null) : null;
+        $minimum = is_array($shipping) ? ($shipping['min_spend'] ?? null) : null;
+        if (! is_array($data) || ! is_bool($data['member'] ?? null) || ! is_array($shipping) || ! is_bool($shipping['eligible'] ?? null)
+            || ($tier !== null && ! array_key_exists((string) (is_string($tier) ? $tier : ''), (array) config('orders.member_benefits.tiers')))
+            || ($minimum !== null && (! is_int($minimum) || $minimum < 0 || $minimum > 1_000_000_000))
+            // A benefit always belongs to a member with a tier and a known minimum (0 = no minimum).
+            || ($shipping['eligible'] && (! $data['member'] || $tier === null || $minimum === null))) {
+            throw new RuntimeException('qammaris_app_invalid_member');
+        }
+
+        return ['member' => $data['member'], 'tier' => $tier, 'free_local_shipping' => ['eligible' => $shipping['eligible'], 'min_spend' => $minimum]];
+    }
 }

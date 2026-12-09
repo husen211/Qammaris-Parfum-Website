@@ -303,6 +303,21 @@ Keputusan Owner 2026-10-08; belum dirilis. [ADR-049](../architecture/decisions/A
 
 Keputusan: [ADR-057](../architecture/decisions/ADR-057-checkout-shipping-quotes-biteship.md). Akun dan kunci: [runbook Biteship](../runbooks/BITESHIP.md).
 
+### Member dan gratis ongkir dalam Kota Palu (MEMBER-01, Owner 2026-12-09, saklar `ORDERS_MEMBER_BENEFITS`, belum dirilis)
+
+- **Satu member untuk Website dan Qammaris App**, dikenali dari nomor WhatsApp. Member dan tier (Silver, Gold, Platinum, Diamond) dipegang App; Website hanya bertanya ke App. Website tidak punya login member.
+- **Gratis ongkir dalam Kota Palu** untuk kurir instan (GoSend, GrabExpress) ke kelurahan di Kota Palu: **Gold dan Platinum** dengan belanja minimal **Rp300.000**, **Diamond** tanpa minimal. Belanja dihitung dari harga produk sesudah potongan, tanpa paperbag dan tanpa ongkir. Batas minimal dibaca dari pengaturan tier di App. **J&T tidak ikut gratis.**
+- Tier dikenali dari **nomor HP yang diketik di checkout**. Tidak ada kode lewat WhatsApp (Owner: tanpa WhatsApp otomatis). Website tidak menampilkan nama, poin, atau total belanja member.
+- Di checkout tampil harga kurir dicoret, **Gratis**, dan **Benefit Gold** (sesuai tier). Tulisan yang sama ada di halaman pesanan, pesan WhatsApp, dan instruksi pembayaran.
+- **Titik antar juga harus di Kota Palu.** Kelurahan Palu dengan titik antar di Sigi atau Donggala membayar ongkir biasa.
+- Gratis ongkir terikat nomor HP dan kelurahan saat ongkir dihitung. Kalau salah satunya diganti, customer memilih kurir lagi.
+- App tidak menjawab, nomor bukan member, atau saklar mati: ongkir seperti biasa. Staf tetap bisa menggratiskan ongkir sendiri.
+- Ongkir yang sudah gratis tidak ditagih lagi walau pesanan diubah staf kemudian (aturan "ongkir dikunci").
+- **Belanja di Website menambah total belanja tier saja, tanpa poin dan tanpa stamp** (Owner 2026-12-09). Penghitungannya di App dan belum aktif.
+- Belum termasuk: pesanan yang dibuat staf dari chat, link pesanan, dan memindahkan pelanggan Website lama ke daftar member App (menunggu persetujuan Owner tersendiri).
+
+Keputusan: [ADR-067](../architecture/decisions/ADR-067-member-identity-by-whatsapp-number.md). Kontrak dengan App: [draft](../integrations/MEMBER_BENEFITS_V1_DRAFT.md).
+
 ### Pesan kurir instan dari admin lewat Biteship (ORD-14, Owner 2026-11-11, saklar yang sama)
 
 - **Tombol "Pesan kurir sekarang"** muncul di Pengiriman untuk pesanan Pengiriman Dalam Kota yang punya titik antar, setelah lunas dan dipacking, bila toko yang memesan kurir.

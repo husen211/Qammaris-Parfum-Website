@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { areaKecamatan, areaListFull, areaParts, cheapest, deliveryFor, discountText, distanceKm, exactArea, instantArea, kecamatanCenter, distanceText, locationStep, locationText, nearestKecamatan, placeSearchState, placeTexts, pinMismatch, pinSummary, pinWarning, pointFromText, reasonText, suggestionRows } from '../../resources/js/checkout-shipping/logic.js';
+import { areaKecamatan, areaListFull, areaParts, chargedText, cheapest, deliveryFor, discountText, distanceKm, exactArea, instantArea, instantRequest, kecamatanCenter, memberState, distanceText, locationStep, locationText, nearestKecamatan, placeSearchState, placeTexts, pinMismatch, pinSummary, pinWarning, pointFromText, reasonText, suggestionRows } from '../../resources/js/checkout-shipping/logic.js';
 
 test('ORD-17: an area label reads in two lines', () => {
     assert.deepEqual(areaParts('Palu Timur, Palu, Sulawesi Tengah. 94111'), { title: 'Palu Timur', detail: 'Palu, Sulawesi Tengah · 94111' });
@@ -63,6 +63,31 @@ test('the cheapest charged ongkir is preselected, not the cheapest courier price
 test('the discount line names the store and only appears with a discount', () => {
     assert.equal(discountText({ discount: 3500, percent: 15 }), 'Potongan ongkir 15% dari Qammaris');
     assert.equal(discountText({ discount: 0, percent: 0 }), '');
+});
+
+test('MEMBER-01: free member ongkir reads "Gratis" with the benefit name, not a 100% discount', () => {
+    const free = { price: 20500, charged: 0, discount: 20500, percent: 100, benefit: 'Benefit Gold' };
+    assert.equal(discountText(free), 'Benefit Gold');
+    assert.equal(chargedText(free), 'Gratis');
+    assert.equal(chargedText({ charged: 17000, benefit: null }), 'Rp 17.000');
+    assert.equal(chargedText({ charged: 0, benefit: null }), 'Rp 0');
+});
+
+test('MEMBER-01: an instant price request carries the number and kelurahan only with member benefits on', () => {
+    const pin = [-0.8951, 119.8561];
+    const plain = { mode: 'instant', latitude: -0.8951, longitude: 119.8561 };
+    assert.deepEqual(instantRequest(pin), plain);
+    assert.deepEqual(instantRequest(pin, { memberBenefits: false, phone: '0800 0000 0101', kode: '72.71.02.1009' }), plain);
+    assert.deepEqual(instantRequest(pin, { memberBenefits: true, phone: ' 0800 0000 0101 ', kode: '72.71.02.1009' }), { ...plain, phone: '0800 0000 0101', area_kode: '72.71.02.1009' });
+    // A number still being typed, or text that is no number, is not sent.
+    assert.deepEqual(instantRequest(pin, { memberBenefits: true, phone: '0800', kode: null }), plain);
+    assert.deepEqual(instantRequest(pin, { memberBenefits: true, phone: 'x'.repeat(30) + '12345678' }), plain);
+});
+
+test('MEMBER-01: the instant couriers are priced again only when the number or kelurahan really changed', () => {
+    assert.equal(memberState('0800 0000 0101', '72.71.02.1009'), memberState('0800-0000-0101', '72.71.02.1009'));
+    assert.notEqual(memberState('080000000101', '72.71.02.1009'), memberState('080000000202', '72.71.02.1009'));
+    assert.notEqual(memberState('080000000101', '72.71.02.1009'), memberState('080000000101', undefined));
 });
 
 test('the pin summary shows a rounded distance from the store', () => {

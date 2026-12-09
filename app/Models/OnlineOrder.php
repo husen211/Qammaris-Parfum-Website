@@ -425,12 +425,23 @@ class OnlineOrder extends Model
         $this->shipping_estimate = Rupiah::decimal($quote['price'] * 100);
         $this->shipping_estimate_source = 'api';
         $this->shipping_quote = array_intersect_key($quote, array_flip(['kind', 'provider', 'label', 'service', 'eta', 'price', 'charged', 'discount', 'percent', 'destination', 'weight_grams', 'quoted_at']))
-            + ($chosenBy ? ['chosen_by' => $chosenBy] : []);
+            + ($chosenBy ? ['chosen_by' => $chosenBy] : [])
+            // MEMBER-01: which tier made the ongkir free and what it waived; the member's number is not copied here.
+            + (isset($quote['benefit']) ? ['benefit' => array_intersect_key($quote['benefit'], array_flip(['kind', 'tier', 'label', 'min_spend', 'waived']))] : []);
         $this->setDestinationArea($quote['destination']['area_label'] ?? $areaLabel);
         // The pin replaces the Sharelok: staff group message, App and recipient details all use location_url.
         if (isset($quote['destination']['latitude'], $quote['destination']['longitude'])) {
             $this->location_url = 'https://www.google.com/maps?q='.$quote['destination']['latitude'].','.$quote['destination']['longitude'];
         }
+    }
+
+    /** MEMBER-01: "Benefit Gold" while the ongkir is still the free one a member tier gave at checkout. */
+    public function shippingBenefitLabel(): ?string
+    {
+        $label = $this->shipping_quote['benefit']['label'] ?? null;
+
+        return is_string($label) && $this->shipping_payer === 'added_to_transfer' && $this->shipping_fee !== null
+            && Rupiah::minorUnits((string) $this->shipping_fee) === 0 ? $label : null;
     }
 
     /**

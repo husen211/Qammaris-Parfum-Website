@@ -67,6 +67,7 @@ Do not assume production facts that are marked unknown.
 - Design mobile-first and verify both mobile and desktop.
 - Preserve Qammaris's premium editorial identity and existing visual tokens.
 - Avoid generic AI aesthetics: arbitrary gradients, glass panels, excessive cards/pills, decorative dashboards, invented metrics, and verbose promotional copy.
+- Keep on-screen wording to the minimum (Owner 2026-12-09, his top UI rule): a label, a value and one action; no explanatory or helper sentences the screen works without. Details: `skills/qammaris-ui-review/SKILL.md`.
 - Do not redesign unrelated pages during a focused feature task.
 - Define loading, empty, validation, error, success, disabled, and retry states.
 - Prioritize visible price, size, availability context, and primary action.

@@ -111,7 +111,9 @@ final class InquiryWhatsApp
             ...(Rupiah::minorUnits($order->packagingFee()) > 0 ? ['Paperbag: '.Rupiah::format($order->packagingFee())] : []),
             ...($order->fulfillment === 'local_delivery' && $order->shipping_payer === 'cash_to_driver' ? ['Ongkir: bayar langsung ke driver'] : []),
             ...($quote ? [
-                'Ongkir '.$quote['label'].': '.Rupiah::format($order->shipping_fee).($quote['discount'] > 0 ? ' (potongan ongkir '.$quote['percent'].'% dari Qammaris)' : ''),
+                // MEMBER-01: "Ongkir GoSend: Gratis (Benefit Gold)".
+                'Ongkir '.$quote['label'].': '.(($benefit = $order->shippingBenefitLabel()) ? 'Gratis ('.$benefit.')'
+                    : Rupiah::format($order->shipping_fee).($quote['discount'] > 0 ? ' (potongan ongkir '.$quote['percent'].'% dari Qammaris)' : '')),
                 'Total: '.Rupiah::format($order->customerTotal()),
             ] : []),
             '',
