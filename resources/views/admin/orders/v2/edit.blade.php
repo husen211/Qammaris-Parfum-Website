@@ -316,8 +316,9 @@
                 const radio = el('input'); radio.type = 'radio'; radio.name = 'quote_choice'; radio.value = item.id;
                 radio.addEventListener('change', () => { option.value = item.id; fee.value = String(item.charged); payer.value = 'added_to_transfer'; refresh(); });
                 const text = el('span', 'min-w-0 flex-1');
-                text.append(el('span', 'block font-semibold text-gray-900', item.label), el('span', 'block text-xs text-gray-600', [item.eta, item.discount ? `harga kurir ${rupiah(item.price)}` : null].filter(Boolean).join(' · ')));
-                label.append(radio, text, el('span', 'shrink-0 font-semibold tabular-nums', rupiah(item.charged)));
+                text.append(el('span', 'block font-semibold text-gray-900', item.label), el('span', 'block text-xs text-gray-600', [item.eta, item.discount ? `harga kurir ${rupiah(item.price)}` : null, item.benefit].filter(Boolean).join(' · ')));
+                // MEMBER-01: a member's order is priced free ("Benefit Gold" beside the courier price).
+                label.append(radio, text, el('span', 'shrink-0 font-semibold tabular-nums', item.benefit && item.charged === 0 ? 'Gratis' : rupiah(item.charged)));
                 return label;
             }));
         } catch { quoteStatus.textContent = 'Koneksi terputus. Coba lagi.'; }

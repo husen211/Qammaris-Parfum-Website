@@ -128,6 +128,13 @@ POST /checkout/ongkir {mode: instant, latitude, longitude, phone?, area_kode?}
      (kind, tier, label, min_spend, waived, phone_hash, kode); the browser only gets the label
 POST /checkout -> CartController::placeOrder: the option's number (keyed hash) and kode must equal the order's
   -> OnlineOrder::applyShippingQuote keeps `shipping_quote.benefit` (kind, tier, label, min_spend, waived)
+
+An order staff made (created_by set), step 4:
+ShippingQuotes::forOrder($order) -> every option (instant, J&T): MemberBenefits::forStaffOrder(order, lines priced)
+  -> the order's number is eligible and lines less approved discounts >= min_spend: charged 0 with `benefit`
+     (staff page "Hitung ongkir otomatis", Ubah pesanan, order link; refused later for another number or switch off)
+An ongkir staff typed (OnlineOrderDetails::updateByAdmin, ChangeOnlineOrder): MemberBenefits::waiveTypedFee
+  -> shipping_payer store_free, tier in the order history; not for cash_to_driver or an order with a payment
 ```
 
 `OnlineOrder::shippingBenefitLabel()` names the benefit on the customer page, the WhatsApp messages and the staff order page while the ongkir is still the free one. `resources/js/checkout-shipping.js` sends the typed number and kelurahan with an instant price request and prices again when either changes, only while `memberBenefits` is true in the page config. No table or column was added. Staff pages (Pelanggan, the order's "Data penerima") show `MemberBenefits::tierLabel()` ("Member Gold") from the same cached lookup.

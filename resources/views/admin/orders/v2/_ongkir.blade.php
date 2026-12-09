@@ -11,7 +11,7 @@
 @if ($order->fulfillment !== 'pickup')
     <details class="mt-3 rounded-lg border border-gray-200 p-3" @if (! $ongkirSet || $staffQuotes || (old('_section') === $section && old('shipping_payer') !== null)) open @endif data-ongkir>
         <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm">
-            <span><span class="font-semibold text-gray-900">Ongkir</span> <span class="text-gray-600">{{ implode(' · ', array_filter([
+            <span><span class="font-semibold text-gray-900">Ongkir</span> <span class="text-gray-600">{{-- MEMBER-01: a member's free ongkir names its tier instead of "Rp 0". --}}{{ ($benefit = $order->shippingBenefitLabel()) ? 'Gratis · '.$benefit : implode(' · ', array_filter([
                 $order->shipping_fee !== null ? format_rupiah($order->shipping_fee) : ($order->shipping_payer === 'cash_to_driver' ? null : 'belum diisi'),
                 $order->shipping_payer ? OnlineOrder::SHIPPING_PAYERS[$order->shipping_payer] : null,
             ])) }}</span></span>
@@ -47,7 +47,10 @@
                                     @csrf {!! $hidden($section) !!} <input type="hidden" name="option" value="{{ $option['id'] }}">
                                     <span class="min-w-0 text-sm">
                                         <span class="font-semibold text-gray-900">{{ $option['label'] }}</span>@if ($option['eta'])<span class="text-gray-600"> · {{ $option['eta'] }}</span>@endif
-                                        <span class="block tabular-nums text-gray-700">@if ($option['discount'] > 0)<s class="text-gray-400">{{ format_rupiah($option['price']) }}</s> @endif{{ format_rupiah($option['charged']) }}@if ($option['discount'] > 0)<span class="text-gray-500"> · potongan {{ $option['percent'] }}%</span>@endif</span>
+                                        <span class="block tabular-nums text-gray-700">@if ($option['discount'] > 0)<s class="text-gray-400">{{ format_rupiah($option['price']) }}</s> @endif
+                                            {{-- MEMBER-01: "Gratis · Benefit Gold" for a member's order. --}}
+                                            @if ($option['benefit'] ?? null)<span class="inline-block">Gratis · <span class="font-medium text-amber-800">{{ $option['benefit'] }}</span></span>
+                                            @else{{ format_rupiah($option['charged']) }}@if ($option['discount'] > 0)<span class="text-gray-500"> · potongan {{ $option['percent'] }}%</span>@endif @endif</span>
                                     </span>
                                     <button class="{{ $secondary }} shrink-0" data-busy-label="Menyimpan…">Pakai</button>
                                 </form>

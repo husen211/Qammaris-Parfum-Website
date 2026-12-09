@@ -30,6 +30,9 @@ class ShippingQuotes
     /** Whose options these are: this visitor's checkout (null) or one order ("order:<id>"). */
     private ?string $scope = null;
 
+    /** MEMBER-01: the order these options are priced for, so a member's order staff made is priced free. */
+    private ?OnlineOrder $order = null;
+
     public function __construct(private readonly BiteshipClient $biteship) {}
 
     public static function enabled(): bool
@@ -48,6 +51,7 @@ class ShippingQuotes
     {
         $copy = clone $this;
         $copy->scope = 'order:'.$order->id;
+        $copy->order = $order;
 
         return $copy;
     }
@@ -189,6 +193,12 @@ class ShippingQuotes
     {
         $quote = $this->stored($id);
         $kind = ['local_delivery' => 'instant', 'intercity' => 'jnt'][$fulfillment] ?? null;
+        // MEMBER-01: an option priced free for the order's member is refused once the switch is off or staff put
+        // another number on the order; it is then priced again.
+        if ($this->order && isset($quote['benefit'])
+            && (! MemberBenefits::enabled() || ! MemberBenefits::sameNumber($quote['benefit'], $this->order->customer_phone))) {
+            return null;
+        }
 
         return $quote && $quote['kind'] === $kind && hash_equals($quote['cart'], $cart) ? $quote : null;
     }
@@ -246,7 +256,9 @@ class ShippingQuotes
     private function remember(string $kind, string $courier, string $label, array $rate, array $items, string $cart, array $destination, ?array $benefit = null): array
     {
         $amounts = self::discounted($kind, $rate['price']);
-        // MEMBER-01: a member's free ongkir replaces the store's discount; `waived` is what they would have paid.
+        // MEMBER-01: an order staff made for a member (step 4); the checkout passes its own benefit in.
+        $benefit ??= $this->order ? app(MemberBenefits::class)->forStaffOrder($this->order, $items) : null;
+        // A member's free ongkir replaces the store's discount; `waived` is what they would have paid.
         if ($benefit !== null) {
             $benefit += ['waived' => $amounts['charged']];
             $amounts = ['charged' => 0, 'discount' => $rate['price'], 'percent' => 100];

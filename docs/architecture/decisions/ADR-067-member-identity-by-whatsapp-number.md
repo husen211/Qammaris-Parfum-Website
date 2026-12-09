@@ -25,4 +25,15 @@ The store's new member tiers (Silver, Gold, Platinum, Diamond) live in Qammaris 
 - OpenStreetMap's boundaries around Palu are not always right. A Palu pin it places in Sigi or Donggala pays the usual ongkir; staff can waive it by hand. Without an OpenStreetMap answer, a pin just outside Palu but within 5 km of a kecamatan centre is treated as Palu.
 - After the order is placed, the customer can still change the recipient number or the way of receiving on the order link while it is unpaid; the recorded ongkir of Rp 0 stays, like any checkout price. Staff see the order before it ships.
 - A kelurahan Biteship has no area for carries no kelurahan code to the order, so it gets no automatic benefit; staff can still make the ongkir free.
-- Staff-made orders and the order link do not ask for the benefit yet. Telling the App which member an order counts for (Order API r4.7, `member.phone`) is the next step and needs a migration.
+- Telling the App which member an order counts for (Order API r4.7, `member.phone`) is the next step and needs a migration.
+
+## Addendum 2026-12-09: orders staff make from chat
+
+Owner, asked whether staff-made orders should need a kelurahan to be free automatically: no. Once the customer staff entered is a member whose tier has free ongkir, the ongkir is free, also out of town.
+
+- **The order's number decides, not a place.** `MemberBenefits::forStaffOrder` applies to an order with `created_by` set (staff made it): every courier priced for that order, instant or J&T, is free when the tier is eligible and the goods reach its minimum. Goods are the lines being priced less the order's approved discounts, without paperbag and ongkir. An order from the website checkout (`created_by` null) keeps the Kota Palu rule above, also on its order link.
+- **Where it applies.** `ShippingQuotes::forOrder()` carries the order, so the staff page's "Hitung ongkir otomatis", Ubah pesanan and the order link all price it free with the same `benefit` record (`kind` `member_free_shipping`). A free option is refused when the switch is off or the order holds another number by then, and on the order link also when another number is typed with it.
+- **A typed ongkir** has no priced option to carry the benefit. `waiveTypedFee` makes the order "Gratis ongkir (ditanggung toko)" (`store_free`), the store's existing free delivery, and writes the tier in the order history. It leaves alone ongkir paid to the driver directly and an order that already has a payment.
+- **Read when the ongkir is set.** Nothing re-prices an order when its number or products change later; staff set the ongkir again. Staff could always make an ongkir free by hand, so this automation saves a step and is not a control on staff.
+- The App is asked before the order row is locked (`updateByAdmin`, `ChangeOnlineOrder`); inside the transaction the answer comes from the cache.
+- The store now also pays J&T in full for these orders.

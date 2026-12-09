@@ -23,6 +23,8 @@ class ChangeOnlineOrder
 {
     use MutatesV2Order;
 
+    public function __construct(private readonly MemberBenefits $members) {}
+
     /**
      * @param  list<array{line_id?: ?string, variant_id: int, quantity: int}>  $lines  the order's lines after the change
      * @param  array{fulfillment: string, address?: ?string, postcode?: ?string, wilayah_kode?: ?string, location_url?: ?string, shipping_fee?: ?string, shipping_payer?: ?string, quote?: ?array, area_label?: ?string}  $shipping
@@ -30,13 +32,18 @@ class ChangeOnlineOrder
     public function handle(OnlineOrder $order, int $revision, User $actor, array $lines, array $shipping, ?string $note = null): OnlineOrder
     {
         abort_unless($actor->exists && Gate::forUser($actor)->allows('orders.manage'), 403);
+        // MEMBER-01: the App is asked before the order is locked; inside, the answer comes from the cache.
+        if (isset($shipping['shipping_fee']) && empty($shipping['quote']) && $order->created_by !== null) {
+            $this->members->lookup($order->customer_phone);
+        }
 
         return $this->mutateV2($order, $revision, $actor, function (OnlineOrder $order) use ($actor, $lines, $shipping, $note): bool {
             self::assertChangeable($order);
             $before = ['total' => Rupiah::minorUnits($order->customerTotal()), 'lines' => $order->items->map(fn ($item) => $item->quantity.'× '.$item->label())->all(), 'shipping' => self::shippingLabel($order)];
 
             $linesChanged = $this->replaceLines($order, $lines);
-            $shippingChanged = $this->applyShipping($order, $shipping);
+            $benefit = null;
+            $shippingChanged = $this->applyShipping($order, $shipping, $benefit);
             if (! $linesChanged && ! $shippingChanged) {
                 return false;
             }
@@ -54,6 +61,9 @@ class ChangeOnlineOrder
             }
             if ($shippingChanged && $before['shipping'] !== self::shippingLabel($order)) {
                 $parts[] = 'Pengiriman: '.$before['shipping'].' → '.self::shippingLabel($order);
+            }
+            if ($shippingChanged && $benefit) {
+                $parts[] = 'ongkir gratis ('.$benefit.')';
             }
             $parts[] = 'total '.Rupiah::format(Rupiah::decimal($before['total'])).' → '.Rupiah::format(Rupiah::decimal($after));
             if ($paid > 0 && $after > $paid) {
@@ -167,7 +177,8 @@ class ChangeOnlineOrder
     }
 
     /** @return bool whether delivery or ongkir changed */
-    private function applyShipping(OnlineOrder $order, array $shipping): bool
+    /** @param  ?string  $benefit  set to "Benefit Gold" when a typed ongkir was waived for a member */
+    private function applyShipping(OnlineOrder $order, array $shipping, ?string &$benefit = null): bool
     {
         $fulfillment = $shipping['fulfillment'];
         $order->fulfillment = $fulfillment;
@@ -220,6 +231,8 @@ class ChangeOnlineOrder
                 $order->shipping_fee = $fee === null ? null : Rupiah::decimal(Rupiah::minorUnits($fee));
                 $order->shipping_payer = $payer;
             }
+            // MEMBER-01 step 4: an ongkir typed for a member's order staff made is not charged (for the changed lines).
+            $benefit = $this->members->waiveTypedFee($order, ShippingQuotes::orderItems($order->unsetRelation('items')));
         }
         // A delivery that is no longer by courier, or changed, needs its courier booked again.
         if ($order->isDirty('fulfillment') && in_array($order->courier_status, ['requested', 'assigned'], true)) {
