@@ -54,6 +54,17 @@ Reject changes that introduce any of the following without a concrete product re
 
 Avoid universal aesthetic bans. Existing brand decisions override generic taste rules when they remain usable and accessible.
 
+## Few words on screen (Owner, 2026-12-09)
+
+The Owner's top UI rule: too much wording is what makes a screen read as AI-made, and it keeps happening. Before adding any visible text, ask whether the screen works without it.
+
+- A label, a value and one action are usually enough. No explanatory paragraph under a field, card or button when the label already says it.
+- State a fact once, in the place it applies: "Gratis · Benefit Gold", not a sentence explaining why the ongkir is free.
+- No helper text that repeats the label, no "Tip:", no reassurance copy, no description of what the system did unless the person must act on it.
+- An error or empty state gets one short sentence that says what to do next.
+- When a rule needs explaining, put the detail behind an existing disclosure or leave it to staff; do not grow the screen.
+- When reviewing a change, count the new visible words and cut every one the task does not need.
+
 ## Mobile-first behavior
 
 ### Touch-safe interaction contract (Owner, 2026-10-06)

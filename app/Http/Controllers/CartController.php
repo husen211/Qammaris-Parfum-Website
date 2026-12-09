@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Actions\Orders\CreateOnlineOrder;
+use App\Actions\Orders\MemberBenefits;
 use App\Actions\Orders\ShippingQuotes;
 use App\Actions\Orders\WilayahAreas;
 use App\Exceptions\CheckoutChanged;
@@ -21,10 +22,12 @@ use App\Support\CustomerOrderHistory;
 use App\Support\DeliveryPin;
 use App\Support\InquiryWhatsApp;
 use App\Support\PaymentMethods;
+use App\Support\PhoneNumber;
 use App\Support\Rupiah;
 use App\Support\Wilayah;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use RuntimeException;
 
@@ -269,6 +272,13 @@ class CartController extends Controller
                 return $this->privateResponse(redirect()->route('cart.checkout.show')->withInput($form())
                     ->with('error', 'Pilihan ongkir sudah tidak berlaku (lewat 30 menit atau keranjang berubah). Pasang titik atau pilih kurir lagi, lalu kirim.'));
             }
+            // MEMBER-01: a member's free ongkir was priced for one number and one kelurahan; the order must carry both.
+            $benefit = $details['shipping']['benefit'] ?? null;
+            if ($benefit !== null && (! MemberBenefits::enabled() || PhoneNumber::normalize($details['customer_phone']) !== $benefit['phone']
+                || ($details['wilayah_kode'] ?? null) !== $benefit['kode'])) {
+                return $this->privateResponse(redirect()->route('cart.checkout.show')->withInput(Arr::except($form(), ['shipping_option']))
+                    ->with('error', 'Nomor HP atau daerah berubah. Pilih kurir lagi.'));
+            }
         }
 
         try {
@@ -288,13 +298,21 @@ class CartController extends Controller
     public function shippingQuote(Request $request, ShippingQuotes $quotes): JsonResponse
     {
         abort_unless(ShippingQuotes::enabled(), 404);
-        $data = $request->validate(ShippingQuotes::requestRules());
+        $data = $request->validate(ShippingQuotes::requestRules() + [
+            // MEMBER-01: the number and kelurahan typed so far, for a member's free ongkir; both are optional.
+            'phone' => ['nullable', 'string', 'max:25'],
+            'area_kode' => ['nullable', 'string', 'regex:'.Wilayah::KODE_PATTERN],
+        ]);
         $items = $this->resolveCartItems(session('cart', []));
         if (! $items || ! $this->canOrder($items)) {
             return response()->json(['options' => [], 'reason' => 'cart'], 409);
         }
+        $benefit = $data['mode'] === 'instant' && MemberBenefits::enabled() && filled($data['phone'] ?? null)
+            ? app(MemberBenefits::class)->freeLocalShipping(CheckoutRequest::phone($data['phone']),
+                intdiv(Rupiah::minorUnits(Rupiah::sum(array_column($items, 'line_total'))), 100), $data['area_kode'] ?? null)
+            : null;
 
-        return response()->json($quotes->answer($data, $items, $this->quote($items)))->header('Cache-Control', 'no-store, private');
+        return response()->json($quotes->answer($data, $items, $this->quote($items), $benefit))->header('Cache-Control', 'no-store, private');
     }
 
     /** ORD-17: the kecamatan OpenStreetMap gives for the customer's pin, to warn when it differs from the chosen one. */

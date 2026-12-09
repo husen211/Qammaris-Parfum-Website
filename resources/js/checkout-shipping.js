@@ -4,7 +4,7 @@
 // option; the page only shows them, submits the chosen option id and keeps the hidden `delivery` in step with it.
 // ORD-30: Ambil di toko never hides the address (it only becomes optional), so a courier can always be chosen again.
 import { createAreaSearch } from './checkout-shipping/area-search.js';
-import { areaKecamatan, deliveryFor, discountText, distanceKm, distanceText, formatRupiah, inServiceArea, instantOffered, kecamatanCenter, locationStep, locationText, pinCardFor, pinMissing, pinSummary, pinWarning, reasonText, storePinGuard } from './checkout-shipping/logic.js';
+import { areaKecamatan, chargedText, deliveryFor, discountText, distanceKm, distanceText, formatRupiah, inServiceArea, instantOffered, instantRequest, memberState, kecamatanCenter, locationStep, locationText, pinCardFor, pinMissing, pinSummary, pinWarning, reasonText, storePinGuard } from './checkout-shipping/logic.js';
 import { mapSearch } from './checkout-shipping/map-search.js';
 import { createPinMap, createPreviewMap } from './checkout-shipping/pin-map.js';
 
@@ -112,7 +112,7 @@ function setup(root) {
         const price = node.querySelector('[data-option-price]');
         price.textContent = formatRupiah(option.price);
         price.hidden = !(option.discount > 0);
-        node.querySelector('[data-option-charged]').textContent = formatRupiah(option.charged);
+        node.querySelector('[data-option-charged]').textContent = chargedText(option);
 
         return node;
     };
@@ -166,6 +166,21 @@ function setup(root) {
         if (!['cart', 'session', 'busy'].includes(reason)) offerManual(true);
         sync();
     };
+
+    // MEMBER-01: instant prices for the current pin; a member's free ongkir belongs to one number and one kelurahan,
+    // so a change of either prices the instant couriers again (only with member benefits on).
+    const phoneInput = form.querySelector('#customer_phone');
+    let memberKey = null;
+    const quoteInstant = () => {
+        memberKey = memberState(phoneInput?.value, area?.kode);
+
+        return quote('instant', instantRequest(pin, { memberBenefits: config.memberBenefits, phone: phoneInput?.value, kode: area?.kode }));
+    };
+    const refreshMember = () => {
+        if (!config.memberBenefits || !pin || outside() || !instantOffered(area)) return;
+        if (memberKey !== memberState(phoneInput?.value, area?.kode)) quoteInstant();
+    };
+    phoneInput?.addEventListener('change', refreshMember);
 
     // ORD-30: the pin travels with the form (hidden fields), for every courier; the server keeps it with the order.
     const keepPin = (point) => {
@@ -231,6 +246,7 @@ function setup(root) {
         } else if (requote) {
             offerManual(false);
             quote('jnt', { mode: 'jnt', area_id: choice.id, area_label: choice.label });
+            refreshMember();
         }
         sync();
     };
@@ -365,7 +381,7 @@ function setup(root) {
             sync();
         } else {
             groups.instant.hidden = false;
-            quote('instant', { mode: 'instant', latitude: pin[0], longitude: pin[1] });
+            quoteInstant();
             checkPinKecamatan();
         }
         pinBlock.querySelector('[data-change-pin]').focus({ preventScroll: true });
@@ -475,7 +491,8 @@ function setup(root) {
     if (pin && !outside()) {
         checkPinKecamatan();
         // A pin sent with J&T comes back without instant prices: ask for them again.
-        if (instantOffered(area) && !groups.instant.querySelector('[data-shipping-choice]')) quote('instant', { mode: 'instant', latitude: pin[0], longitude: pin[1] });
+        if (instantOffered(area) && !groups.instant.querySelector('[data-shipping-choice]')) quoteInstant();
     }
+    memberKey ??= memberState(phoneInput?.value, area?.kode);
     sync();
 }

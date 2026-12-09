@@ -147,6 +147,8 @@ final class OnlineOrderMessages
         $lines[] = match (true) {
             $order->fulfillment === 'pickup' => 'Ongkir: - (ambil di toko)',
             // A payer may be chosen before the fee is known (e.g. the driver quotes it on pickup).
+            // MEMBER-01: a member's free ongkir names its tier.
+            $order->shippingBenefitLabel() !== null => 'Ongkir: Gratis ('.$order->shippingBenefitLabel().')',
             $order->shipping_payer === 'added_to_transfer' && $order->shipping_fee !== null => 'Ongkir: '.Rupiah::format($order->shipping_fee),
             $order->shipping_payer === 'cash_to_driver' && $order->shipping_fee !== null => 'Ongkir: '.Rupiah::format($order->shipping_fee).' (dibayar langsung ke driver)',
             $order->shipping_payer === 'cash_to_driver' => 'Ongkir: dibayar langsung ke driver',

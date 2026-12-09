@@ -75,7 +75,7 @@
         {{-- ORD-13: priced at checkout and locked for the customer; staff may lower it, never raise it. --}}
         <div class="mt-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700" data-ongkir-quote>
             <p><span class="font-semibold text-gray-900">{{ $quote['label'] }}</span>{{ $quote['eta'] ? ' · '.$quote['eta'] : '' }} · {{ match ($quote['chosen_by'] ?? null) { 'customer_link' => 'dipilih customer di link pesanan', 'staff' => 'dihitung otomatis oleh admin', default => 'dihitung otomatis di checkout' } }}</p>
-            <p class="mt-0.5 tabular-nums">Harga kurir {{ format_rupiah($quote['price']) }}@if ($quote['discount'] > 0) · potongan {{ format_rupiah($quote['discount']) }}@endif · ditagih {{ format_rupiah($quote['charged']) }}</p>
+            <p class="mt-0.5 tabular-nums">Harga kurir {{ format_rupiah($quote['price']) }}@if ($quote['discount'] > 0) · potongan {{ format_rupiah($quote['discount']) }}@endif · ditagih {{ format_rupiah($quote['charged']) }}@if ($benefit = $order->shippingBenefitLabel()) · gratis ongkir {{ $benefit }}@endif</p>
             {{-- ORD-30 (Owner 2026-12-07): no Maps link here; the Titik antar card shows the point on the Google map. --}}
             @if (! isset($quote['destination']['latitude']) && isset($quote['destination']['area_label']))
                 <p class="mt-0.5">Tujuan: {{ $quote['destination']['area_label'] }}</p>

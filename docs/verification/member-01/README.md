@@ -1,0 +1,22 @@
+# MEMBER-01 langkah 1: gratis ongkir member di checkout (lokal, 2026-12-09)
+
+Lokal, laptop, Chromium lewat Playwright (skrip sementara di scratchpad, tidak di repo). Server PHP bawaan di port 8012 dengan `ORDERS_MEMBER_BENEFITS=true` dan alamat App sintetis; jawaban App untuk dua nomor sintetis ditaruh di cache lebih dulu, jadi App tidak pernah dihubungi. Biteship memakai key uji (sandbox). Produk, brand dan empat pesanan sintetis dibuat untuk cek ini lalu dihapus; database lokal kembali 18 pesanan, id terakhir 39.
+
+Alur per viewport (390×844 dan 1440×900): keranjang Rp 425.000 → checkout → daerah Lere, Palu Barat → titik antar manual → nomor bukan member → ganti ke nomor member Gold → pilih GoSend → langkah 2 → pesan.
+
+## Before
+
+Nomor bukan member (sama dengan tampilan sebelum fitur ini): [390](before-pilih-pengiriman-390.png) / [1440](before-pilih-pengiriman-1440.png). GrabExpress Rp 11.000, GoSend Rp 15.000.
+
+## After
+
+1. Nomor diganti ke member Gold: [390](after-pilih-pengiriman-390.png) / [1440](after-pilih-pengiriman-1440.png). Kurir instan dihitung ulang satu kali; harga dicoret, "Gratis", "Benefit Gold". J&T tetap potongan biasa.
+2. Langkah 2: [390](after-checkout-langkah2-390.png) / [1440](after-checkout-langkah2-1440.png). "GoSend · Gratis"; ringkasan Ongkir Rp 15.000 dicoret, "Gratis", "Benefit Gold"; total Rp 429.000 (produk + paperbag).
+3. Halaman pesanan: [390](after-halaman-pesanan-390.png) / [1440](after-halaman-pesanan-1440.png). Baris "Ongkir GoSend · Benefit Gold · Gratis".
+4. Halaman staf untuk pesanan itu (dibaca dari HTML, tanpa screenshot): "Ongkir Gratis (Benefit Gold)" dan "kurir Rp 15.000 · potongan Rp 15.000 · ditagih Rp 0 · gratis ongkir Benefit Gold".
+
+Tidak ada geser horizontal dan tidak ada error konsol di kedua viewport.
+
+## Catatan UX
+
+Tidak ada kalimat penjelas baru. Benefit hanya tampil sebagai harga dicoret, "Gratis" dan nama benefit, memakai tempat catatan potongan yang sudah ada. Bukan member, di bawah minimum, luar Kota Palu, atau App tidak menjawab: tampilan sama seperti sebelumnya.

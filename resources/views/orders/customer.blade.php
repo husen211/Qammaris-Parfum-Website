@@ -288,9 +288,11 @@
             @endif
             @if ($order->shipping_quote && $order->shipping_payer === 'added_to_transfer' && $order->shipping_fee !== null)
                 @php($quote = $order->shipping_quote)
+                {{-- MEMBER-01: a member's free ongkir is named by its tier, in place of the store's discount. --}}
+                @php($shippingBenefit = $order->shippingBenefitLabel())
                 <div class="mt-1 flex flex-wrap items-start justify-between gap-2 text-sm text-gray-700" data-ongkir-quote>
-                    <span>Ongkir {{ $quote['label'] }}@if ($quote['discount'] > 0 && \App\Support\Rupiah::minorUnits((string) $order->shipping_fee) === $quote['charged'] * 100)<span class="block text-xs text-[#8A6A2E]">Potongan ongkir {{ $quote['percent'] }}% dari Qammaris</span>@endif</span>
-                    <span class="text-right tabular-nums">@if ($quote['discount'] > 0)<s class="mr-1 text-xs text-gray-400">{{ format_rupiah($quote['price']) }}</s>@endif{{ format_rupiah($order->shipping_fee) }}</span>
+                    <span>Ongkir {{ $quote['label'] }}@if ($shippingBenefit)<span class="block text-xs text-[#8A6A2E]">{{ $shippingBenefit }}</span>@elseif ($quote['discount'] > 0 && \App\Support\Rupiah::minorUnits((string) $order->shipping_fee) === $quote['charged'] * 100)<span class="block text-xs text-[#8A6A2E]">Potongan ongkir {{ $quote['percent'] }}% dari Qammaris</span>@endif</span>
+                    <span class="text-right tabular-nums">@if ($quote['discount'] > 0)<s class="mr-1 text-xs text-gray-400">{{ format_rupiah($quote['price']) }}</s>@endif{{ $shippingBenefit ? 'Gratis' : format_rupiah($order->shipping_fee) }}</span>
                 </div>
             @elseif ($order->shipping_payer === 'added_to_transfer' && $order->shipping_fee !== null)
                 <div class="mt-1 flex flex-wrap items-center justify-between gap-2 text-sm text-gray-700">

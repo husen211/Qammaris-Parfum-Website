@@ -23,6 +23,24 @@ return [
     // marked paid on the Website and never recorded in the POS. Removed with the old code in POS-04.
     'majoo_cashier' => (bool) env('ORDERS_MAJOO_CASHIER', true),
 
+    /*
+     * MEMBER-01 (Owner 2026-12-09, ADR-067; flag, needs ORDERS_SHIPPING_QUOTES and the Qammaris App key): the checkout
+     * asks Qammaris App which member tier a WhatsApp number has. A tier with free local ongkir pays nothing for an
+     * instant courier to a kelurahan in `free_shipping_areas` once the goods reach the tier's minimum, which comes
+     * from the App's tier settings. Off, or when the App cannot answer: ongkir as before.
+     */
+    'member_benefits' => [
+        'enabled' => (bool) env('ORDERS_MEMBER_BENEFITS', false),
+        // An answer of the App is reused this long for the same number; a failed lookup is not asked again for a minute.
+        'cache_minutes' => 10,
+        'retry_seconds' => 60,
+        // Matched exactly on the kelurahan table's `kota` and `provinsi`, like `pin_required_areas`.
+        'free_shipping_areas' => [
+            ['kota' => 'Palu', 'provinsi' => 'Sulawesi Tengah'],
+        ],
+        'tiers' => ['silver' => 'Silver', 'gold' => 'Gold', 'platinum' => 'Platinum', 'diamond' => 'Diamond'],
+    ],
+
     // Delivery choices offered at checkout, mapped to order fulfillment types. The instant courier is chosen by staff.
     'checkout_deliveries' => [
         'pickup' => ['label' => 'Ambil di toko', 'help' => 'Ambil sendiri di toko Qammaris setelah pesanan dikonfirmasi.'],

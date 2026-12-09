@@ -19,6 +19,8 @@
         'logos' => \App\Support\PartnerLogos::urls(),
         'pinUrl' => route('cart.checkout.pin'),
         'googleKey' => config('services.google_maps.browser_key') ?: null,
+        // MEMBER-01: only the checkout asks for a member's free ongkir (the order link prices its own lines).
+        'memberBenefits' => ($contactFields ?? false) && \App\Actions\Orders\MemberBenefits::enabled(),
     ] + \App\Support\DeliveryPin::mapGuard();
 @endphp
 @vite('resources/js/checkout-shipping.js')

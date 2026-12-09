@@ -19,7 +19,7 @@ export function recap({ name = '', phone = '', address = '', area = '', kind = '
         address: pickup ? 'Ambil di toko' : [address.trim(), area.trim()].filter(Boolean).join(', '),
         shipping: pickup ? null
             : kind === 'manual' ? 'Ongkir dikonfirmasi admin'
-            : [courier.trim(), charged === null || charged === undefined || Number.isNaN(charged) ? '' : rupiah(charged)].filter(Boolean).join(' · '),
+            : [courier.trim(), charged === null || charged === undefined || Number.isNaN(charged) ? '' : charged === 0 ? 'Gratis' : rupiah(charged)].filter(Boolean).join(' · '),
     };
 }
 

@@ -40,6 +40,20 @@ Open limits after this reconciliation (none blocks current use):
 | TEST-MYSQL-02 | `ProductSeeder` fails on duplicate SKU `AFNAN-9PM-50ML` (local seeding only) |
 | P9-01 | Limits listed in its own section |
 
+## MEMBER-01 — One member identity with Qammaris App; free local ongkir by tier — IN_PROGRESS
+
+Owner 2026-12-09 (card #230, relayed by the project coordinator; part of the new member tier system, App plan 0038 Fase 5): Website and App members become one, known by the WhatsApp number, so the Website can detect a buyer's tier and give free ongkir inside Kota Palu: Gold and Platinum from Rp300.000 of goods (after discounts, without ongkir), Diamond without a minimum. No automatic WhatsApp. Owner decisions the same day: Website orders count for the tier spend only (no points, no stamps); reseller is out of scope; on-screen wording stays minimal. Rules in [BUSINESS_RULES](../product/BUSINESS_RULES.md); decision in [ADR-067](../architecture/decisions/ADR-067-member-identity-by-whatsapp-number.md); contract with the App in [MEMBER_BENEFITS_V1_DRAFT](../integrations/MEMBER_BENEFITS_V1_DRAFT.md).
+
+Steps (one PR each):
+
+1. **Tier lookup and free instant ongkir in the checkout** (this branch, `claude/project-thread-7n61wt`): `MemberBenefits`, `QammarisAppClient::memberBenefits`, a `benefit` on instant options in `ShippingQuotes`, the checkout script, and the benefit named on the customer page, WhatsApp messages and the staff order page. Flag `ORDERS_MEMBER_BENEFITS`, default off. No migration.
+2. **Order API r4.7**: `member.phone` and `totals.shipping_benefit`, so the App counts a paid Website order for the member's tier spend. Needs a nullable `member_phone` column (to be listed in `tools/hostinger/auto-migrations.txt`).
+3. **Staff**: tier on the Pelanggan page and for orders staff make from chat; the same free ongkir there.
+
+Not in scope until the Owner approves it separately: moving existing Website customers into the App's members (a production data write). Depends on the App: the `/members/benefits` endpoint and the spend link are built in the App repository after its tier core. Nothing is released on the POS cutover night.
+
+Step 1 checked locally on 2026-12-09: `CheckoutMemberBenefitTest`, `tests/js`, and a real browser at 390 and 1440 ([verification](../verification/member-01/README.md)). Not released; it stays off until the App endpoint exists and the Owner switches it on.
+
 ## POS-01 — Order lines carry the App product UUID (Order API r4.6) — IN_REVIEW
 
 Owner 2026-12-02 (via the App orchestrator, card #205): the store moves from Majoo to Qammaris POS around 15 Dec 2026 and the App deducts stock for Website orders itself, so it needs the App product behind each order line. `items[].app_product_id` = the `qammaris_app` UUID the line's product holds when the order is read (follows App merges), `null` when it has none. Additive; safe to release before the App reads it. Branch `order-api-app-product-id`; [r4.6 draft](../integrations/R4_6_DRAFT_APP_PRODUCT_ID.md), `OrderApiAppProductIdTest`. Not released; the App still has to adopt the r4.6 OpenAPI copy.

@@ -1,0 +1,49 @@
+# Member benefits lookup v1 — Website asks the App for a member tier (DRAFT)
+
+Status: **DRAFT (2026-12-09)**. Shape agreed between the Website thread and the App tier thread (plan 0038, Fase 5) through the project coordinator on 2026-12-09. The Website side is built behind `ORDERS_MEMBER_BENEFITS` (default off, [MEMBER-01](../planning/BACKLOG.md), [ADR-067](../architecture/decisions/ADR-067-member-identity-by-whatsapp-number.md)). The App endpoint does not exist yet; it is built by the App after its tier core (Fase 1).
+
+Origin: Owner 2026-12-09. Members of the Website and of Qammaris App become one identity, known by the WhatsApp number. The App owns members and tiers; the Website asks, so a member's free local ongkir can be given at checkout.
+
+## Request
+
+```text
+POST {QAMMARIS_APP_BASE_URL}/members/benefits        (https://api.qammarisapp.com/api/public/v1/members/benefits)
+X-Api-Key: <QAMMARIS_APP_API_KEY>                    (the machine key of the product feed; App env WEBSITE_API_KEY)
+Content-Type: application/json
+
+{"phone":"62812xxxxxxxx"}
+```
+
+- POST, so the number is never part of a URL or an access log.
+- The Website sends digits with the country code (`App\Support\PhoneNumber::normalize`: `0812…` → `62812…`). The App normalizes again itself and accepts `0812…`, `+62 812-…`, `62812…` and `812…`.
+- Timeouts on the Website: 3 s connect, 5 s total, no redirects.
+
+## Answer
+
+```json
+{"data":{"member":true,"tier":"gold","free_local_shipping":{"eligible":true,"min_spend":300000}}}
+```
+
+| Field | Meaning |
+|---|---|
+| `member` | The number belongs to a member. |
+| `tier` | `silver`, `gold`, `platinum`, `diamond`, or `null`. The displayed tier: the highest reached, raised by an Owner lock. `null` for an unknown number and for everyone before the Owner starts the tier program. |
+| `free_local_shipping.eligible` | The tier has free local ongkir. It does **not** say this cart qualifies. |
+| `free_local_shipping.min_spend` | Whole rupiah the goods must reach (after discounts, without ongkir); `0` = no minimum; `null` when not eligible. From the App's tier settings (Gold and Platinum 300000, Diamond 0 at the start), so the Website holds no threshold. |
+
+- An unknown or unparseable number: `200` with `member:false`, `tier:null`, `eligible:false`, `min_spend:null`.
+- `503` only while commerce is off or the key is not set on the App; `401` for a wrong key.
+- The answer never carries a name, points, spend or any other member data: the checkout is public and the number is only typed, not proven.
+
+## Rules on the Website
+
+- The Website compares its own cart with `min_spend`: the sum of the product lines, without paperbag and ongkir.
+- Free ongkir applies to an instant courier (GoSend, GrabExpress) to a kelurahan in Kota Palu (`orders.member_benefits.free_shipping_areas`). J&T is not free.
+- An answer is reused for 10 minutes per number; a failed lookup is not repeated for 60 seconds. Cache keys are a keyed hash of the number.
+- Anything but a valid answer (timeout, 5xx, unknown tier, `eligible:true` without a member, a tier or a minimum) means "no benefit". The checkout never stops because of the lookup. Only the failure reason is logged, never the number or the body.
+
+## Still to come (not in this draft's code)
+
+- **Order API r4.7** (Website, additive): `member.phone` on the order (the number the order counts for as a member, `null` if none) so the App adds the order's goods to that member's spend from its own `online_order_sales` ledger, and `totals.shipping_benefit` (`null` or `{"kind":"member_free_local_shipping","tier":"gold","waived":17000}`). The App matches by `member.phone`, not `recipient.phone` (gift orders).
+- Owner 2026-12-09: Website orders count for the tier spend only; no points and no stamps.
+- Moving existing Website customers into the App's members is a production data write and waits for the Owner's separate approval.

@@ -21,6 +21,8 @@ test('Ambil di toko replaces the address and has no courier line; staff-priced o
     assert.deepEqual(recap({ name: 'Siti', phone: '0812', address: 'Jl. Lama', kind: 'pickup', charged: 0 }), { recipient: 'Siti · 0812', address: 'Ambil di toko', shipping: null });
     assert.equal(recap({ kind: 'manual', courier: '' }).shipping, 'Ongkir dikonfirmasi admin');
     assert.equal(recap({ kind: 'jnt', courier: 'J&T', charged: null }).shipping, 'J&T');
+    // MEMBER-01: an ongkir of 0 reads "Gratis", like the courier card.
+    assert.equal(recap({ kind: 'instant', courier: 'GoSend', charged: 0 }).shipping, 'GoSend · Gratis');
 });
 
 test('history entries without a step are ignored; Forward to step 2 needs a complete step 1', async () => {
