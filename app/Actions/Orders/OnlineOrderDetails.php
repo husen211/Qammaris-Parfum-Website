@@ -8,6 +8,7 @@ use App\Exceptions\OrderActionNotAllowed;
 use App\Models\OnlineOrder;
 use App\Models\User;
 use App\Support\OnlineOrderMoney;
+use App\Support\PhoneNumber;
 use App\Support\Rupiah;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
@@ -85,6 +86,11 @@ class OnlineOrderDetails
             // ORD-23: the pin from the form, in the same Google Maps form as a checkout or order-link pin.
             if ($pin && $order->fulfillment === 'local_delivery' && $order->customerFormAsksPin()) {
                 $order->location_url = sprintf('https://www.google.com/maps?q=%.6F,%.6F', ...$pin);
+            }
+            // MEMBER-01 (QC review): a number typed on the link is not the one staff entered; the order is then no
+            // longer free automatically, so the link's holder cannot take a member's number.
+            if ($order->created_by !== null && PhoneNumber::normalize($order->getOriginal('customer_phone')) !== PhoneNumber::normalize($order->customer_phone)) {
+                $this->orderEvent($order, null, MemberBenefits::NUMBER_BY_CUSTOMER, 'Nomor HP diisi customer di link pesanan');
             }
             $this->customers->link($order, null);
             if ($order->lifecycle === 'awaiting_customer') {

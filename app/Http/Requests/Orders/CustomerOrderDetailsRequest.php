@@ -87,7 +87,9 @@ class CustomerOrderDetailsRequest extends FormRequest
             }
             // MEMBER-01: a free option was priced for the order's number; it is not kept with another number typed here.
             if (isset($this->quote['benefit']) && ! MemberBenefits::sameNumber($this->quote['benefit'], $this->input('customer_phone'))) {
-                $this->quote = null;
+                $validator->errors()->add('shipping_option', 'Gratis ongkir hanya untuk nomor HP member di pesanan ini.');
+
+                return;
             }
             if ($this->quote === null) {
                 $validator->errors()->add('shipping_option', 'Pilihan ongkir sudah tidak berlaku (lewat 30 menit atau pesanan berubah). Pilih kurir lagi, lalu kirim.');

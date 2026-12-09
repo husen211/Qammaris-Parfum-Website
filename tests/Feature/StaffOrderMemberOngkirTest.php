@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Actions\Orders\OnlineOrderAdjustments;
 use App\Models\OnlineOrder;
 use App\Models\User;
+use App\Support\PhoneNumber;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Cache;
@@ -170,9 +171,20 @@ class StaffOrderMemberOngkirTest extends TestCase
         $form = ['fulfillment' => 'local_delivery', 'address' => 'Jl. Sintetis 1, Palu', 'location_url' => '-0.9012345, 119.8701234', 'shipping_fee' => '15.000', 'shipping_payer' => 'added_to_transfer'];
         $this->post(route('admin.orders.v2.change', $order), ['revision' => $order->revision, 'items' => $less] + $form)->assertSessionHas('order_change');
         $this->assertSame(['15000.00', 'added_to_transfer'], [$order->refresh()->shipping_fee, $order->shipping_payer]);
+        // The products change but the ongkir is not set again: it stays, like saving the Ongkir form unchanged.
         $this->post(route('admin.orders.v2.change', $order), ['revision' => $order->revision, 'items' => $all] + $form)->assertSessionHas('order_change');
-        $this->assertSame(['store_free', '400000.00'], [$order->refresh()->shipping_payer, $order->customerTotal()]);
+        $this->assertSame(['15000.00', 'added_to_transfer'], [$order->refresh()->shipping_fee, $order->shipping_payer]);
+        $this->post(route('admin.orders.v2.change', $order), ['revision' => $order->revision, 'items' => $all] + ['shipping_fee' => '16.000'] + $form)->assertSessionHas('order_change');
+        $this->assertSame(['store_free', null, '400000.00'], [$order->refresh()->shipping_payer, $order->shipping_quote, $order->customerTotal()]);
         $this->assertStringContainsString('ongkir gratis (Benefit Gold)', $order->events()->where('kind', 'order_changed')->reorder('id', 'desc')->value('note'));
+
+        // QC review: an order with a payment keeps its total, also with a Biteship price in Ubah pesanan.
+        $paid = $this->memberOrder('local_delivery', ['location_url' => self::PIN]);
+        $paid->forceFill(['shipping_fee' => '10000.00', 'shipping_payer' => 'added_to_transfer'])->saveQuietly();
+        $paid = $this->payInFull($paid, $this->orderOwner)->load('items');
+        $lines = $paid->items->map(fn ($item) => ['line_id' => $item->line_id, 'variant_id' => $item->variant_id, 'quantity' => $item->quantity])->all();
+        $option = collect($this->postJson(route('admin.orders.v2.change.quotes', $paid), ['items' => $lines] + $point)->assertOk()->json('options'))->firstWhere('provider', 'gosend');
+        $this->assertSame([17000, null], [$option['charged'], $option['benefit']]);
     }
 
     public function test_the_order_link_prices_a_members_order_free_only_for_the_number_on_the_order(): void
@@ -186,8 +198,9 @@ class StaffOrderMemberOngkirTest extends TestCase
 
         $form = ['customer_name' => 'UJI Member Sintetis', 'customer_address' => 'Jl. Sintetis No. 1, patokan uji', 'packaging' => 'no_paperbag',
             'payment_preference' => 'qris', 'delivery_area_id' => '', 'delivery' => 'local_delivery', 'shipping_option' => $options['gosend']['id']];
-        // Another number typed with the free option: refused, nothing changes.
-        $this->post(route('orders.customer.submit', $token), $form + ['customer_phone' => '080000000202'])->assertSessionHasErrors('shipping_option');
+        // Another number typed with the free option: refused with the reason, nothing changes.
+        $this->post(route('orders.customer.submit', $token), $form + ['customer_phone' => '080000000202'])
+            ->assertSessionHasErrors(['shipping_option' => 'Gratis ongkir hanya untuk nomor HP member di pesanan ini.']);
         $this->assertNull($order->fresh()->shipping_fee);
         // Switched off before the order is sent: the free option is no longer accepted.
         config(['orders.member_benefits.enabled' => false]);
@@ -197,6 +210,35 @@ class StaffOrderMemberOngkirTest extends TestCase
         $this->post(route('orders.customer.submit', $token), $form + ['customer_phone' => self::PHONE])->assertSessionHasNoErrors();
         $order->refresh();
         $this->assertSame(['0.00', 'added_to_transfer', 'customer_link', 'Benefit Gold'], [$order->shipping_fee, $order->shipping_payer, $order->shipping_quote['chosen_by'], $order->shippingBenefitLabel()]);
+
+        // QC review: a number the customer typed on the link is not the one staff entered. An order staff made for a
+        // non-member, changed on its link to a member's number, is never free automatically: not on the link again,
+        // not on the staff page, not with a typed ongkir.
+        Cache::flush();
+        $this->member = ['data' => ['member' => false, 'tier' => null, 'free_local_shipping' => ['eligible' => false, 'min_spend' => null]]];
+        $other = $this->v2Order('local_delivery', ['customer_name' => 'UJI Bukan Member', 'customer_phone' => '0800 0000 0202', 'location_url' => self::PIN]);
+        $paidOption = $quote($other->customer_token_encrypted)['gosend'];
+        $this->assertSame([17000, null], [$paidOption['charged'], $paidOption['benefit']]);
+        $this->post(route('orders.customer.submit', $other->customer_token_encrypted), ['shipping_option' => $paidOption['id'], 'customer_phone' => self::PHONE] + $form)->assertSessionHasNoErrors();
+        $this->assertSame(['6280000000101', '17000.00'], [PhoneNumber::normalize($other->refresh()->customer_phone), $other->shipping_fee]);
+        $this->assertTrue($other->events()->where('kind', 'customer_number_set')->where('actor_type', 'customer')->exists());
+        Cache::flush();
+        $this->member = $this->answer('diamond');
+        $again = $quote($other->customer_token_encrypted)['gosend'];
+        $this->assertSame([17000, null], [$again['charged'], $again['benefit']]);
+        $this->actingAs($this->staff)->post(route('admin.orders.v2.shipping.quotes', $other), ['revision' => $other->revision]);
+        $this->assertSame([17000, null], $this->gosend());
+        $this->post(route('admin.orders.v2.shipping', $other), ['revision' => $other->refresh()->revision, 'shipping_fee' => '15.000', 'shipping_payer' => 'added_to_transfer']);
+        $this->assertSame('added_to_transfer', $other->refresh()->shipping_payer);
+        // The same when the order had no number and the customer typed a member's first.
+        $blank = $this->v2Order(null);
+        $first = $quote($blank->customer_token_encrypted)['gosend'];
+        $this->assertSame([17000, null], [$first['charged'], $first['benefit']]);
+        $this->post(route('orders.customer.submit', $blank->customer_token_encrypted), ['shipping_option' => $first['id'], 'customer_phone' => self::PHONE] + $form)->assertSessionHasNoErrors();
+        $second = $quote($blank->customer_token_encrypted)['gosend'];
+        $this->assertSame([17000, null], [$second['charged'], $second['benefit']]);
+        $this->member = $this->answer('gold');
+        Cache::flush();
 
         // An order from the website checkout is not priced free on its link: the checkout's Kota Palu rule stays.
         $checkout = $this->memberOrder('local_delivery', ['location_url' => self::PIN]);

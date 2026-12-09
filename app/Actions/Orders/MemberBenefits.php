@@ -29,6 +29,9 @@ class MemberBenefits
     /** An order staff made for a member: free with every courier, also outside Kota Palu. */
     public const FREE_SHIPPING = 'member_free_shipping';
 
+    /** History kind: the customer typed or changed the order's number on the order link. */
+    public const NUMBER_BY_CUSTOMER = 'customer_number_set';
+
     public function __construct(private readonly QammarisAppClient $app, private readonly PinKecamatan $pins) {}
 
     public static function enabled(): bool
@@ -101,12 +104,17 @@ class MemberBenefits
      * approved discounts, without paperbag and ongkir. An order from the website checkout keeps the checkout's own
      * rule (`freeLocalShipping`), and an order without a number yet has no member.
      *
+     * QC review 2026-12-09: only the number staff entered counts. Once the customer typed or changed the number on
+     * the order link, nothing is free automatically for that order any more (staff can still make it free by hand);
+     * otherwise the link's holder could take any member's number. An order with a payment keeps its total.
+     *
      * @param  list<array{price: string, quantity: int}>  $items  the lines being priced (ShippingQuotes::orderItems)
      * @return array{kind: string, tier: string, label: string, min_spend: int, phone_hash: string}|null
      */
     public function forStaffOrder(OnlineOrder $order, array $items): ?array
     {
-        if ($order->created_by === null) {
+        if ($order->created_by === null || ! self::enabled() || PhoneNumber::normalize($order->customer_phone) === null
+            || $order->events()->where('kind', self::NUMBER_BY_CUSTOMER)->exists() || OnlineOrderMoney::totals($order)['received'] > 0) {
             return null;
         }
         $shipping = ($answer = $this->lookup($order->customer_phone))['free_local_shipping'] ?? null;
@@ -131,7 +139,7 @@ class MemberBenefits
      * MEMBER-01 step 4: an ongkir staff typed for such an order is not charged either. The order becomes "Gratis
      * ongkir (ditanggung toko)", the store's own free delivery, since a typed fee has no priced option to carry the
      * benefit; the tier is written in the order's history. Ongkir the customer pays the driver directly stays as
-     * staff set it, and so does an order that already has a payment (its total is not changed under the customer).
+     * staff set it.
      *
      * @param  list<array{price: string, quantity: int}>  $items
      * @return string|null "Benefit Gold" when the fee was waived
@@ -139,7 +147,7 @@ class MemberBenefits
     public function waiveTypedFee(OnlineOrder $order, array $items): ?string
     {
         if ($order->shipping_payer !== 'added_to_transfer' || $order->shipping_fee === null || Rupiah::minorUnits((string) $order->shipping_fee) === 0
-            || OnlineOrderMoney::totals($order)['received'] > 0 || ($benefit = $this->forStaffOrder($order, $items)) === null) {
+            || ($benefit = $this->forStaffOrder($order, $items)) === null) {
             return null;
         }
         $order->shipping_payer = 'store_free';

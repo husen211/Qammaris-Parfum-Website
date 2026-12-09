@@ -47,3 +47,7 @@ Lokal, Chromium lewat Playwright, pada **salinan sementara** database lokal (aku
 - Ongkir diketik staf (Rp20.000, ditambahkan ke pembayaran customer): [390](staf-ongkir-after-diketik-390.png) / [1440](staf-ongkir-after-diketik-1440.png). Tersimpan sebagai "Gratis ongkir (ditanggung toko)".
 
 Tidak ada geser horizontal dan tidak ada error konsol. Link pesanan memakai komponen pilihan kurir yang sama dengan checkout (dicek di langkah 1); harga gratisnya dicek lewat tes otomatis, tidak lewat browser.
+
+### Sesudah review independen (2026-12-09)
+
+Perbaikan review (nomor yang diketik customer di link tidak ikut gratis otomatis, pesan penolakan di link, pesanan yang sudah dibayar, Ubah pesanan dengan ongkir yang tidak diubah) hanya mengubah logika server dan satu kalimat error; tampilan di atas tidak berubah. Dicek lewat `StaffOrderMemberOngkirTest` (5 tes, 67 pemeriksaan) dan tes penuh.

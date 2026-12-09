@@ -230,9 +230,10 @@ class ChangeOnlineOrder
                 $order->shipping_estimate_source = null;
                 $order->shipping_fee = $fee === null ? null : Rupiah::decimal(Rupiah::minorUnits($fee));
                 $order->shipping_payer = $payer;
+                // MEMBER-01 step 4: an ongkir typed for a member's order staff made is not charged (for the changed
+                // lines). Only when the ongkir is set here, like the Ongkir form; an unchanged ongkir stays.
+                $benefit = $this->members->waiveTypedFee($order, ShippingQuotes::orderItems($order->unsetRelation('items')));
             }
-            // MEMBER-01 step 4: an ongkir typed for a member's order staff made is not charged (for the changed lines).
-            $benefit = $this->members->waiveTypedFee($order, ShippingQuotes::orderItems($order->unsetRelation('items')));
         }
         // A delivery that is no longer by courier, or changed, needs its courier booked again.
         if ($order->isDirty('fulfillment') && in_array($order->courier_status, ['requested', 'assigned'], true)) {
