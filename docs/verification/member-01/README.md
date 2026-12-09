@@ -36,3 +36,18 @@ Lokal, Chromium lewat Playwright, pada **salinan sementara** database lokal (aku
 - Halaman pesanan, baris "Data penerima". Before: [390](staf-before-pesanan-390.png) / [1440](staf-before-pesanan-1440.png). After: [390](staf-after-pesanan-390.png) / [1440](staf-after-pesanan-1440.png). "Member Gold" di samping judul, jadi tidak terpotong di HP.
 
 Tidak ada geser horizontal dan tidak ada error konsol. Hanya dua kata yang bertambah di layar.
+
+## Langkah 4: gratis ongkir pesanan buatan staf
+
+Lokal, Chromium lewat Playwright, pada **salinan sementara** database lokal (akun staf dan tiga pesanan sintetis hanya ada di salinan; salinan dihapus sesudahnya, database lokal tetap 18 pesanan). Dua server: saklar mati (before) dan saklar nyala dengan jawaban App sintetis "Gold, minimal Rp300.000" (after). Harga kurir dari Biteship (mode uji).
+
+- Halaman pesanan staf, sesudah "Hitung ongkir otomatis". Before: [390](staf-ongkir-before-pilih-390.png) / [1440](staf-ongkir-before-pilih-1440.png). After: [390](staf-ongkir-after-pilih-390.png) / [1440](staf-ongkir-after-pilih-1440.png). Harga kurir dicoret, "Gratis · Benefit Gold". J&T luar kota sama (dicek teksnya di 1440).
+- Sesudah "Pakai": [390](staf-ongkir-after-dipakai-390.png) / [1440](staf-ongkir-after-dipakai-1440.png). Ringkasan "Ongkir Gratis · Benefit Gold"; total pesanan tanpa ongkir.
+- Ubah pesanan, sesudah "Hitung ongkir otomatis". Before: [390](staf-ongkir-before-ubah-390.png) / [1440](staf-ongkir-before-ubah-1440.png). After: [390](staf-ongkir-after-ubah-390.png) / [1440](staf-ongkir-after-ubah-1440.png).
+- Ongkir diketik staf (Rp20.000, ditambahkan ke pembayaran customer): [390](staf-ongkir-after-diketik-390.png) / [1440](staf-ongkir-after-diketik-1440.png). Tersimpan sebagai "Gratis ongkir (ditanggung toko)".
+
+Tidak ada geser horizontal dan tidak ada error konsol. Link pesanan memakai komponen pilihan kurir yang sama dengan checkout (dicek di langkah 1); harga gratisnya dicek lewat tes otomatis, tidak lewat browser.
+
+### Sesudah review independen (2026-12-09)
+
+Perbaikan review (nomor yang diketik customer di link tidak ikut gratis otomatis, pesan penolakan di link, pesanan yang sudah dibayar, Ubah pesanan dengan ongkir yang tidak diubah) hanya mengubah logika server dan satu kalimat error; tampilan di atas tidak berubah. Dicek lewat `StaffOrderMemberOngkirTest` (5 tes, 67 pemeriksaan) dan tes penuh.

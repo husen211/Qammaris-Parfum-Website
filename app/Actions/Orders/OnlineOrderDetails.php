@@ -8,6 +8,7 @@ use App\Exceptions\OrderActionNotAllowed;
 use App\Models\OnlineOrder;
 use App\Models\User;
 use App\Support\OnlineOrderMoney;
+use App\Support\PhoneNumber;
 use App\Support\Rupiah;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
@@ -26,7 +27,7 @@ class OnlineOrderDetails
 
     private const ADMIN_FIELDS = [...self::CUSTOMER_FIELDS, 'wilayah_kode', 'location_url', 'recorded_in_majoo', 'staff_note', ...self::FINANCIAL_FIELDS];
 
-    public function __construct(private readonly OnlineOrderChangeRequests $changeRequests, private readonly RememberCustomer $customers) {}
+    public function __construct(private readonly OnlineOrderChangeRequests $changeRequests, private readonly RememberCustomer $customers, private readonly MemberBenefits $members) {}
 
     /**
      * Customer form. Applied directly while unpaid and packing has not started; otherwise it becomes a change
@@ -85,6 +86,11 @@ class OnlineOrderDetails
             // ORD-23: the pin from the form, in the same Google Maps form as a checkout or order-link pin.
             if ($pin && $order->fulfillment === 'local_delivery' && $order->customerFormAsksPin()) {
                 $order->location_url = sprintf('https://www.google.com/maps?q=%.6F,%.6F', ...$pin);
+            }
+            // MEMBER-01 (QC review): a number typed on the link is not the one staff entered; the order is then no
+            // longer free automatically, so the link's holder cannot take a member's number.
+            if ($order->created_by !== null && PhoneNumber::normalize($order->getOriginal('customer_phone')) !== PhoneNumber::normalize($order->customer_phone)) {
+                $this->orderEvent($order, null, MemberBenefits::NUMBER_BY_CUSTOMER, 'Nomor HP diisi customer di link pesanan');
             }
             $this->customers->link($order, null);
             if ($order->lifecycle === 'awaiting_customer') {
@@ -146,9 +152,15 @@ class OnlineOrderDetails
     public function updateByAdmin(OnlineOrder $order, int $revision, User $actor, array $data): OnlineOrder
     {
         abort_unless($actor->exists && Gate::forUser($actor)->allows('orders.manage'), 403);
+        // MEMBER-01: the App is asked before the order is locked; inside, the answer comes from the cache.
+        if (array_key_exists('shipping_fee', $data) && $order->created_by !== null) {
+            $this->members->lookup($order->customer_phone);
+        }
 
         return $this->mutateV2($order, $revision, $actor, function (OnlineOrder $order) use ($actor, $data): bool {
             $order->fill(array_intersect_key($data, array_flip(self::ADMIN_FIELDS)));
+            // MEMBER-01 step 4: an ongkir typed for a member's order staff made is not charged.
+            $benefit = $order->isDirty(['shipping_fee', 'shipping_payer']) ? $this->members->waiveTypedFee($order, ShippingQuotes::orderItems($order)) : null;
             if (! Gate::forUser($actor)->allows('orders.finance')) {
                 if ($order->isDirty('driver_funding')) {
                     throw new OrderActionNotAllowed('Pendanaan driver hanya dapat diubah Super Admin.');
@@ -194,7 +206,7 @@ class OnlineOrderDetails
             $shipping = $order->isDirty('shipping_fee')
                 ? ' · ongkir '.($order->getOriginal('shipping_fee') === null ? '-' : Rupiah::format((string) $order->getOriginal('shipping_fee'))).' → '.($order->shipping_fee === null ? '-' : Rupiah::format((string) $order->shipping_fee))
                 : '';
-            $this->orderEvent($order, $actor, 'details_updated', 'Diubah: '.implode(', ', array_keys($order->getDirty())).$shipping);
+            $this->orderEvent($order, $actor, 'details_updated', 'Diubah: '.implode(', ', array_keys($order->getDirty())).$shipping.($benefit ? ' · gratis ('.$benefit.')' : ''));
             if ($droppedPrice) {
                 $this->orderEvent($order, $actor, 'details_updated', 'Titik antar dipindah: ongkir kurir instan perlu dihitung lagi');
             }
@@ -220,7 +232,8 @@ class OnlineOrderDetails
             }
             $before = $order->shipping_fee === null ? '-' : Rupiah::format((string) $order->shipping_fee);
             $order->applyShippingQuote($quote, null, 'staff');
-            $this->orderEvent($order, $actor, 'details_updated', 'Ongkir dihitung otomatis: '.$quote['label'].' · ongkir '.$before.' → '.Rupiah::format((string) $order->shipping_fee));
+            $this->orderEvent($order, $actor, 'details_updated', 'Ongkir dihitung otomatis: '.$quote['label'].' · ongkir '.$before.' → '
+                .(($benefit = $order->shippingBenefitLabel()) ? 'Gratis ('.$benefit.')' : Rupiah::format((string) $order->shipping_fee)));
 
             return true;
         });

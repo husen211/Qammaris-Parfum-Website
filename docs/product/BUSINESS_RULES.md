@@ -315,7 +315,12 @@ Keputusan: [ADR-057](../architecture/decisions/ADR-057-checkout-shipping-quotes-
 - Ongkir yang sudah gratis tidak ditagih lagi walau pesanan diubah staf kemudian (aturan "ongkir dikunci").
 - **Belanja di Website menambah total belanja tier saja, tanpa poin dan tanpa stamp** (Owner 2026-12-09). Penghitungannya di App dan belum aktif.
 - **Staf melihat tier** ("Member Gold") di halaman Pelanggan dan di "Data penerima" pesanan. Bukan member, belum bertier, atau App tidak menjawab: tidak tampil apa-apa.
-- **Pesanan yang dibuat staf dari chat dan link pesanan belum gratis otomatis.** Pesanan Dalam Kota buatan staf tidak mencatat kelurahan, jadi Website tidak tahu tujuannya Kota Palu atau bukan. Staf melihat tier lalu memakai "Gratis ongkir (ditanggung toko)" yang sudah ada.
+- **Pesanan yang dibuat staf dari chat: ongkir otomatis gratis** (Owner 2026-12-09) bila nomor HP di pesanan adalah member yang tiernya punya gratis ongkir dan belanjanya memenuhi minimal tier. Berlaku untuk **semua kurir, juga luar kota (J&T)**, tanpa perlu kelurahan. Checkout website tetap dengan aturan Kota Palu di atas.
+  - Harga kurir otomatis (halaman pesanan staf, Ubah pesanan, link pesanan): tampil **Gratis · Benefit Gold**, pesanan mencatat ongkir Rp0 dan tiernya.
+  - Ongkir yang diketik staf dengan "Ditambahkan ke pembayaran customer": tersimpan sebagai **"Gratis ongkir (ditanggung toko)"**, tier tercatat di riwayat pesanan.
+  - **Hanya nomor yang dimasukkan staf.** Kalau customer mengisi atau mengganti nomor HP sendiri di link pesanan, pesanan itu tidak lagi gratis otomatis (supaya orang tidak bisa memakai nomor member lain); staf tetap bisa menggratiskan sendiri. Di link, pilihan gratis hanya bisa dikirim dengan nomor HP yang ada di pesanan.
+  - Tidak diubah: ongkir yang dibayar customer langsung ke driver, pesanan yang sudah ada pembayarannya, pesanan tanpa nomor HP.
+  - Tier dibaca saat ongkir diisi. Produk atau nomor yang diubah sesudahnya tidak otomatis menagih ongkir lagi, dan ongkir yang tidak diisi ulang tidak berubah; staf yang mengubahnya.
 - Belum termasuk: memindahkan pelanggan Website lama ke daftar member App (menunggu persetujuan Owner tersendiri).
 
 Keputusan: [ADR-067](../architecture/decisions/ADR-067-member-identity-by-whatsapp-number.md). Kontrak dengan App: [draft](../integrations/MEMBER_BENEFITS_V1_DRAFT.md).

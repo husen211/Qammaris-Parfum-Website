@@ -81,6 +81,7 @@ final class OnlineOrderLabels
         'details_updated' => 'mengubah detail',
         'link_regenerated' => 'membuat ulang link',
         'customer_linked' => 'menghubungkan pelanggan',
+        'customer_number_set' => 'mengisi nomor HP',
         'address_saved' => 'menyimpan alamat',
         'address_reused' => 'memakai alamat tersimpan',
         'payment_recorded' => 'mencatat pembayaran',
