@@ -113,7 +113,7 @@ class OrderCustomerDirectoryTest extends TestCase
         $this->assertSame(['Pelanggan dihapus', null, null, null, null], [$order->customer_name, $order->customer_phone, $order->address, $order->postcode, $order->customer_note]);
         $this->assertSame([$order->code, $revision + 1], [OnlineOrder::sole()->code, $order->revision], 'code and money stay; a new revision informs the App');
         $this->assertSame([], OrderApiSchema::errors(json_decode(json_encode(OrderSerializer::order($order))), 'Order'));
-        $this->assertSame([null, null], [$order->member_phone, OrderSerializer::order($order)['member']['phone']], 'the member number goes with the rest');
+        $this->assertNull(OrderSerializer::order($order)['member']['phone'], 'the member number goes with the rest');
         $bodies = IntegrationOutbox::orderBy('id')->pluck('body');
         $this->assertStringNotContainsString('081200000055', $bodies->implode(' '));
         $this->assertStringNotContainsString('E2E Dewi', $bodies->implode(' '));

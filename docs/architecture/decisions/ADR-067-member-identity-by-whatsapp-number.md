@@ -43,11 +43,11 @@ Owner, asked whether staff-made orders should need a kelurahan to be free automa
 
 ## Addendum 2026-12-09: the number an order counts for
 
-The App counts a paid Website order for a member's tier spend (Owner: spend only, no points or stamps). The order has one number field, used for the recipient, and the customer can change it on the order link.
+The App counts a paid Website order for a member's tier spend (Owner: spend only, no points or stamps). Order API r4.7 names the number in `member.phone`.
 
-- **The order keeps its own member number** (`online_orders.member_phone`, Order API r4.7 `member.phone`): the first number the order got. The recipient number can change without moving the spend to someone else.
-- **Staff move it, the customer does not.** Staff changing the number, or approving a change request, is a correction of who the order is for. A change the customer makes alone on the link is treated as a recipient change.
-- **No backfill.** An order from before the column answers with its own number; the column is filled the next time its number changes. Nothing is rewritten in production.
-- **Personal data.** The number is as personal as the recipient's: `null` in the API whenever the recipient is, and cleared from the row when the customer's data is removed.
-- **Not tied to the free-ongkir switch.** The fields are additive and the App ignores them until it reads them.
-- Tradeoff: a gift order staff make with the receiver's number counts for the receiver until staff put the buyer's number; there is no separate buyer field. A second field was not added for a case the Owner has not asked for.
+- **It is the order's own number**, as digits in the form the Website already sends to `/members/benefits`. It is the number staff see on the order, with its tier beside it, so what counts is what is shown, and staff correct it by correcting the number.
+- **Nothing is stored for it.** A first version kept a separate "first number" in a new column so that a recipient number changed on the order link would not move the spend. The independent review showed the cost: the stored number could outlive the removal of its owner's data when the order had since been linked to another customer, and it stayed on a typo the customer had already corrected, with no screen where staff could see or fix it. A hidden second number was dropped.
+- **Moving the spend is not an abuse.** Whoever holds an order's link can only make that order count for another number, which they could have typed in the first place. Free ongkir is different, because it costs the store: it keeps the "only the number staff entered" rule above.
+- **Personal data.** `member.phone` is `null` whenever the recipient is: 30 days after closing, and after the customer's data is removed.
+- **Not tied to the free-ongkir switch.** The fields are additive, as r4.4 to r4.6 were, and the App ignores them until it reads them.
+- Tradeoff: one number per order. A gift order with the receiver's number counts for the receiver. A separate buyer field waits for the Owner asking for it; the API field already has its own name, so adding one later does not change the contract.

@@ -54,4 +54,4 @@ Perbaikan review (nomor yang diketik customer di link tidak ikut gratis otomatis
 
 ## Langkah 2: nomor member di Order API (r4.7)
 
-Tidak ada layar yang berubah, jadi tidak ada screenshot. Dicek lewat tes otomatis (`OrderApiMemberPhoneTest`, `OrderApiContractTest`, `OrderCustomerDirectoryTest`) dan migration dijalankan pada salinan sementara database lokal.
+Tidak ada layar yang berubah, jadi tidak ada screenshot. Tidak ada perubahan database. Dicek lewat tes otomatis (`OrderApiMemberPhoneTest`, `OrderApiContractTest`, `OrderCustomerDirectoryTest`).

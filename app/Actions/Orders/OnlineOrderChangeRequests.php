@@ -74,10 +74,6 @@ class OnlineOrderChangeRequests
                 }
             }
             $order->fill($changes);
-            // MEMBER-01 step 2: a number staff approved is the one the order counts for.
-            if ($order->isDirty('customer_phone')) {
-                $order->countForItsNumber();
-            }
             if ($order->fulfillment === 'pickup') {
                 $order->address = null;
                 $order->postcode = null;

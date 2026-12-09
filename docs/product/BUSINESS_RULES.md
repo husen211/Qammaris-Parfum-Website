@@ -314,8 +314,7 @@ Keputusan: [ADR-057](../architecture/decisions/ADR-057-checkout-shipping-quotes-
 - App tidak menjawab, nomor bukan member, atau saklar mati: ongkir seperti biasa. Staf tetap bisa menggratiskan ongkir sendiri.
 - Ongkir yang sudah gratis tidak ditagih lagi walau pesanan diubah staf kemudian (aturan "ongkir dikunci").
 - **Belanja di Website menambah total belanja tier saja, tanpa poin dan tanpa stamp** (Owner 2026-12-09). Penghitungannya di App dan belum aktif.
-  - Pesanan dihitung untuk **nomor HP pertama yang didapat pesanan itu** (nomor di checkout, atau nomor yang dimasukkan staf). Staf bisa memindahkannya dengan mengganti nomor atau menyetujui permintaan perubahan; nomor penerima yang diganti customer di link pesanan tidak memindahkannya.
-  - Nomor itu ikut terhapus bila data pelanggan dihapus atas permintaan.
+  - Pesanan dihitung untuk **nomor HP di pesanan itu**, nomor yang sama dengan yang tiernya dilihat staf. Kalau nomornya diganti, hitungannya ikut nomor baru.
 - **Staf melihat tier** ("Member Gold") di halaman Pelanggan dan di "Data penerima" pesanan. Bukan member, belum bertier, atau App tidak menjawab: tidak tampil apa-apa.
 - **Pesanan yang dibuat staf dari chat: ongkir otomatis gratis** (Owner 2026-12-09) bila nomor HP di pesanan adalah member yang tiernya punya gratis ongkir dan belanjanya memenuhi minimal tier. Berlaku untuk **semua kurir, juga luar kota (J&T)**, tanpa perlu kelurahan. Checkout website tetap dengan aturan Kota Palu di atas.
   - Harga kurir otomatis (halaman pesanan staf, Ubah pesanan, link pesanan): tampil **Gratis · Benefit Gold**, pesanan mencatat ongkir Rp0 dan tiernya.

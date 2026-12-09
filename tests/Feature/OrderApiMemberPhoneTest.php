@@ -2,13 +2,11 @@
 
 namespace Tests\Feature;
 
-use App\Actions\Orders\OnlineOrderChangeRequests;
 use App\Actions\Orders\OnlineOrderDetails;
 use App\Models\OnlineOrder;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Tests\Concerns\BuildsV2Orders;
@@ -59,58 +57,40 @@ class OrderApiMemberPhoneTest extends TestCase
         });
     }
 
-    public function test_the_first_number_an_order_gets_is_the_number_it_counts_for(): void
+    public function test_the_order_names_its_number_the_way_the_app_knows_members(): void
     {
         $order = $this->v2Order('pickup', ['customer_phone' => self::PHONE]);
-        $this->assertSame(self::MEMBER, $order->member_phone);
 
         $data = $this->served($order);
         $this->assertSame(self::MEMBER, $data->member->phone);
         $this->assertSame(self::PHONE, $data->fulfillment->recipient->phone, 'the recipient number stays as typed');
         $this->assertNull($data->totals->shipping_benefit);
 
+        // Typed with the country code: the same member.
+        $order->forceFill(['customer_phone' => '+62 800-0000-0101'])->save();
+        $this->assertSame(self::MEMBER, $this->served($order)->member->phone);
+        // Not a usable number: the recipient is served, nobody is counted.
+        $order->forceFill(['customer_phone' => '12345'])->save();
+        $this->assertSame(['12345', null], [$this->served($order)->fulfillment->recipient->phone, $this->served($order)->member->phone]);
+
         // No number yet: nothing to count for.
-        $blank = $this->v2Order(null);
-        $this->assertNull($blank->member_phone);
-        $this->assertNull($this->served($blank)->member->phone);
+        $this->assertNull($this->served($this->v2Order(null))->member->phone);
         // The summaries of GET /orders carry no number.
-        $this->assertStringNotContainsString(self::MEMBER, $this->orderApi('GET', '/orders')->assertOk()->getContent());
+        $other = $this->v2Order('pickup', ['customer_phone' => self::OTHER]);
+        $list = $this->orderApi('GET', '/orders')->assertOk()->getContent();
+        $this->assertStringContainsString($other->public_id, $list);
+        $this->assertStringNotContainsString('80000000202', $list);
     }
 
-    public function test_a_number_the_customer_changes_on_the_order_link_does_not_move_it(): void
+    public function test_it_follows_the_orders_number(): void
     {
         $order = $this->v2Order('local_delivery', ['customer_phone' => self::PHONE, 'location_url' => self::PIN]);
         $this->submitOnLink($order, self::OTHER);
-
         $data = $this->served($order->refresh());
-        $this->assertSame(['080000000202', self::MEMBER], [$data->fulfillment->recipient->phone, $data->member->phone]);
+        $this->assertSame(['080000000202', '6280000000202'], [$data->fulfillment->recipient->phone, $data->member->phone]);
 
-        // An order from before the column: the API answers with the order's number, and the number it had stays
-        // when the customer changes it.
-        $older = $this->v2Order('local_delivery', ['customer_phone' => self::PHONE, 'location_url' => self::PIN]);
-        DB::table('online_orders')->where('id', $older->id)->update(['member_phone' => null]);
-        $this->assertSame(self::MEMBER, $this->served($older->refresh())->member->phone);
-        $this->submitOnLink($older, self::OTHER);
-        $this->assertSame([self::MEMBER, self::MEMBER], [$older->refresh()->member_phone, $this->served($older)->member->phone]);
-
-        // An order without a number counts for the first one typed on its link.
-        $blank = $this->v2Order(null);
-        $this->submitOnLink($blank, self::OTHER);
-        $this->assertSame('6280000000202', $this->served($blank->refresh())->member->phone);
-    }
-
-    public function test_a_number_staff_set_or_approve_moves_it(): void
-    {
-        $order = $this->v2Order('pickup', ['customer_phone' => self::PHONE]);
-        $order = app(OnlineOrderDetails::class)->updateByAdmin($order, $order->revision, $this->orderOwner, ['customer_phone' => self::OTHER]);
-        $this->assertSame('6280000000202', $this->served($order)->member->phone);
-
-        // A change the customer asked for counts once staff approve it.
-        $requests = app(OnlineOrderChangeRequests::class);
-        $order = $requests->submit($order, ['customer_phone' => self::PHONE]);
-        $this->assertSame('6280000000202', $this->served($order)->member->phone, 'not before it is approved');
-        $order = $requests->approve($order, $order->revision, $this->orderOwner, $order->changeRequests()->sole()->id);
-        $this->assertSame([self::PHONE, self::MEMBER], [$order->customer_phone, $this->served($order)->member->phone]);
+        $order = app(OnlineOrderDetails::class)->updateByAdmin($order, $order->revision, $this->orderOwner, ['customer_phone' => self::PHONE]);
+        $this->assertSame(self::MEMBER, $this->served($order)->member->phone);
     }
 
     public function test_the_number_goes_when_the_recipient_goes(): void
@@ -138,6 +118,9 @@ class OrderApiMemberPhoneTest extends TestCase
         $totals = $this->served($order->refresh())->totals;
         $this->assertSame([0, 400000], [$totals->shipping_charge, $totals->total]);
         $this->assertSame(['kind' => 'member_free_shipping', 'tier' => 'gold', 'waived' => 17000], (array) $totals->shipping_benefit, 'no label, minimum or number hash leaves');
+        // Every tier the Website accepts from the App is one the contract names.
+        $compiled = json_decode(file_get_contents(resource_path('order-api/openapi-v1.json')), true);
+        $this->assertSame(array_keys(config('orders.member_benefits.tiers')), $compiled['components']['schemas']['ShippingBenefit']['properties']['tier']['enum']);
 
         // The pin moves, so the price is dropped: nothing is waived any more.
         $quote = $order->shipping_quote;

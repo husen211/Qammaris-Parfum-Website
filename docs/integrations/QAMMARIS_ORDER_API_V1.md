@@ -197,7 +197,7 @@ App tidak menyimpan `recipient` di database; data penerima diambil langsung saat
 
 Order di atas sudah `completed` walaupun reimburse staf masih `awaiting_proof` (R8). Kewajiban tetap terbuka dan ditandai `flags.open_reimbursement`.
 
-**r4.7:** `member.phone` adalah nomor pertama yang didapat order (nomor di checkout, atau yang dimasukkan staf); staf bisa memindahkannya, perubahan nomor penerima oleh customer di link pesanan tidak. App mencocokkan belanja member dengan `member.phone`, bukan `recipient.phone`. `totals.shipping_benefit` berisi `{kind, tier, waived}` selama ongkir order masih yang digratiskan tier; `shipping_charge` saat itu 0.
+**r4.7:** `member.phone` adalah nomor HP order itu dalam bentuk angka (0812… menjadi 62812…), sama dengan yang dikirim Website ke `POST /members/benefits`; ikut berubah bila nomor order diganti. App mencocokkan belanja member dengan `member.phone`, bukan `recipient.phone` yang apa adanya seperti diketik. `totals.shipping_benefit` berisi `{kind, tier, waived}` selama ongkir order masih yang digratiskan tier; `shipping_charge` saat itu 0.
 
 **r4.6:** `items[].app_product_id` dibaca dari identitas `qammaris_app` produk itu sekarang, jadi baris order lama ikut UUID baru bila draft produknya mengikuti merge App. `product_id` tetap ID katalog Website historis. `null` untuk produk Shopee-saja, manual, atau yang sudah dihapus.
 

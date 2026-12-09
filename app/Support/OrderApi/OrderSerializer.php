@@ -68,8 +68,8 @@ final class OrderSerializer
                 'shipping_benefit' => self::shippingBenefit($order),
                 'total' => self::cents(max(0, $itemsCents + $shippingCents + $packagingCents + $adjustmentCents)),
             ],
-            // r4.7: the number the order counts for as a member; gone with the recipient.
-            'member' => ['phone' => self::recipient($order) === null ? null : ($order->member_phone ?? PhoneNumber::normalize($order->customer_phone))],
+            // r4.7: the number the order counts for as a member (the order's own number, as the App knows it); gone with the recipient.
+            'member' => ['phone' => self::recipient($order) === null ? null : PhoneNumber::normalize($order->customer_phone)],
             'payment' => [
                 'status' => $order->payment_status,
                 'method' => $order->payment_method,

@@ -9,7 +9,6 @@ use App\Support\OnlineOrderMoney;
 use App\Support\OnlineOrderStepper;
 use App\Support\OnlineOrderV2State;
 use App\Support\OrderApi\OrderWebhookOutbox;
-use App\Support\PhoneNumber;
 use App\Support\Rupiah;
 use App\Support\Wilayah;
 use Illuminate\Database\Eloquent\Model;
@@ -111,15 +110,6 @@ class OnlineOrder extends Model
             $order->public_id ??= (string) Str::ulid();
             $order->source ??= 'whatsapp';
             $order->state_model ??= self::STATE_LEGACY;
-        });
-
-        // MEMBER-01 step 2: the first number an order gets is the one it counts for as a member.
-        static::saving(function (OnlineOrder $order): void {
-            // Not when the number is being removed: that also removes the member number.
-            if ($order->member_phone === null && $order->customer_phone !== null && $order->isDirty('customer_phone')) {
-                // An order from before the column keeps the number it had, not the one it is being changed to.
-                $order->member_phone = PhoneNumber::normalize($order->getOriginal('customer_phone')) ?? PhoneNumber::normalize($order->customer_phone);
-            }
         });
 
         // V2 order changed (new or new revision): tell the App through the outbox (ORD-02e, contract §12).
@@ -443,15 +433,6 @@ class OnlineOrder extends Model
         if (isset($quote['destination']['latitude'], $quote['destination']['longitude'])) {
             $this->location_url = 'https://www.google.com/maps?q='.$quote['destination']['latitude'].','.$quote['destination']['longitude'];
         }
-    }
-
-    /**
-     * MEMBER-01 step 2: staff set or approved another number, so the order counts for that one. A number the customer
-     * changes on the order link is only the recipient's and does not come through here.
-     */
-    public function countForItsNumber(): void
-    {
-        $this->member_phone = PhoneNumber::normalize($this->customer_phone);
     }
 
     /** MEMBER-01: "Benefit Gold" while the ongkir is still the free one a member tier gave at checkout. */
