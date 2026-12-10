@@ -16,8 +16,9 @@ info:
     r4.6 DRAFT (Owner 2026-12-02, POS cutover): Order.items[].app_product_id, the Qammaris App product UUID of the line's
     Website product, read when the order is served (not snapshotted); null when the product has no App identity.
     r4.7 DRAFT (Owner 2026-12-09, member tiers): Order.member.phone, the number the order counts for as a member
-    (the order's number as digits; null without a number and once the recipient is removed), and
-    Order.totals.shipping_benefit, the ongkir a member tier waived (null when none).
+    (the order's number as digits; null without a number; kept on a completed order after the recipient is hidden,
+    Owner 2026-12-10, so past spend can be counted), and Order.totals.shipping_benefit, the ongkir a member tier
+    waived (null when none).
     The Website is the source of truth for orders; Qammaris App for employees, expenses and reimbursements.
     The App backend verifies the employee is active and is `owner` or holds `orders.handle` before signing; that
     permission is not sent. The Website webhook (retried up to 24 h) is the primary path; the App reconciles
@@ -645,7 +646,7 @@ components:
           description: r4.7 who the order counts for as a member in Qammaris App; not the recipient
           required: [phone]
           properties:
-            phone: { type: [string, 'null'], pattern: '^[0-9]{8,15}$', description: 'The order''s number as digits, a leading 0 replaced by 62 (the form sent to POST /members/benefits). Null without a usable number and once the recipient is removed' }
+            phone: { type: [string, 'null'], pattern: '^[0-9]{8,15}$', description: 'The order''s number as digits, a leading 0 replaced by 62 (the form sent to POST /members/benefits). Null without a usable number, after the customer''s data was removed, and on a cancelled order once the recipient is hidden. A completed order keeps it after the recipient is hidden' }
         payment:
           type: object
           additionalProperties: false

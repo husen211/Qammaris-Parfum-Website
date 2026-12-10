@@ -93,16 +93,33 @@ class OrderApiMemberPhoneTest extends TestCase
         $this->assertSame(self::MEMBER, $this->served($order)->member->phone);
     }
 
-    public function test_the_number_goes_when_the_recipient_goes(): void
+    public function test_a_completed_order_keeps_its_number_after_the_recipient_is_hidden_and_a_cancelled_one_does_not(): void
     {
+        // Owner 2026-12-10: past Website orders count for the tier, so the App must still read whose they were.
         $order = $this->v2Order('pickup', ['customer_phone' => self::PHONE]);
         $order->forceFill(['lifecycle' => 'completed', 'stage' => OnlineOrder::STAGE_COMPLETED, 'closed_at' => now()->subDays(29)])->save();
         $this->assertSame(self::MEMBER, $this->served($order)->member->phone);
 
-        $order->forceFill(['closed_at' => now()->subDays(31)])->save();
+        $order->forceFill(['closed_at' => now()->subDays(400)])->save();
         $data = $this->served($order);
-        $this->assertNull($data->fulfillment->recipient);
-        $this->assertNull($data->member->phone);
+        $this->assertNull($data->fulfillment->recipient, 'name, address and the number as typed are still hidden');
+        $this->assertSame(self::MEMBER, $data->member->phone);
+        $this->assertStringNotContainsString('UJI', json_encode($data));
+        // The App skips orders already recorded in Majoo, so that answer stays on an old order too.
+        $this->assertFalse($data->payment->recorded_in_majoo);
+
+        // Nothing is counted for a cancelled order, so its number goes with the recipient.
+        $cancelled = $this->v2Order('pickup', ['customer_phone' => self::OTHER]);
+        $cancelled->forceFill(['lifecycle' => 'cancelled', 'stage' => OnlineOrder::STAGE_CANCELLED, 'closed_at' => now()->subDays(29)])->save();
+        $this->assertSame('6280000000202', $this->served($cancelled)->member->phone);
+        $cancelled->forceFill(['closed_at' => now()->subDays(31)])->save();
+        $this->assertSame([null, null], [$this->served($cancelled)->fulfillment->recipient, $this->served($cancelled)->member->phone]);
+
+        // Removing the customer's data removes the number from the order itself, whatever its age.
+        $order->forceFill(['customer_name' => 'Pelanggan dihapus', 'customer_phone' => null])->save();
+        $this->assertNull($this->served($order)->member->phone);
+        // The summaries of GET /orders still carry no number.
+        $this->assertStringNotContainsString('80000000', $this->orderApi('GET', '/orders?lifecycle=completed')->assertOk()->getContent());
     }
 
     public function test_the_ongkir_a_tier_waived_is_named_while_it_is_the_orders_ongkir(): void

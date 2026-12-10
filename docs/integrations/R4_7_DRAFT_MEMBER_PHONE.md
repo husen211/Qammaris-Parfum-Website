@@ -23,7 +23,9 @@ Only `GET /orders/{id}` and the `order` in write responses carry the fields. `GE
 
 - The order's own number as digits, a leading `0` replaced by `62` (`0812 3456 7890` → `6281234567890`): the form the Website sends to `POST /members/benefits`. `recipient.phone` stays as typed.
 - It follows the order's number. When staff or the customer change the number, a later read names the new one.
-- `null` when the order has no usable number, and whenever `fulfillment.recipient` is `null`: 30 days after the order closed, and after the customer's data was removed on request.
+- `null` when the order has no usable number, and after the customer's data was removed on request (the order then has no number at all).
+- **A completed order keeps it after the recipient is hidden** (30 days after closing; changed 2026-12-10). Owner 2026-12-10: Website orders from before the member link count for the tier too, so the App must be able to read whose each past order was. `fulfillment.recipient` (name, address, the number as typed) is still `null` after the 30 days.
+- A cancelled order counts for nothing: once its recipient is hidden, `member.phone` is `null` as well.
 - A number typed without `0` or `62` in front (`812…`) is sent as typed and matches no member.
 - It does not depend on the `ORDERS_MEMBER_BENEFITS` switch.
 
@@ -43,6 +45,15 @@ Only `GET /orders/{id}` and the `order` in write responses carry the fields. `GE
 - A write response stored before this release replays without the new fields until it is pruned.
 - Write responses stored for idempotency replay hold the order as it was served, with `member.phone` beside the existing `recipient.phone`, until they are pruned.
 
+## Counting past orders (Owner 2026-12-10)
+
+The App does this itself, through this API, on the night the store moves to Qammaris POS. The Website writes nothing.
+
+- Page `GET /orders?lifecycle=completed`, read each `GET /orders/{id}`, and count the goods of a paid order for the member with `member.phone`, by the same rule as a new order.
+- The App takes its backup, runs a dry run first and shows the Owner how many members change before it writes.
+- An order whose customer's data was removed has no number and counts for nobody.
+- `payment.recorded_in_majoo` is on every order whatever its age; the App uses it to leave out orders whose sale is already in the Majoo history.
+
 ## Evidence (Website)
 
-`tests/Feature/OrderApiMemberPhoneTest.php`: the number as digits; follows a change by the customer and by staff; no number; gone with the recipient and with the customer's data; the waived ongkir named for both kinds and gone when the price is dropped. Every API test validates responses against the r4.7 schema.
+`tests/Feature/OrderApiMemberPhoneTest.php`: the number as digits; follows a change by the customer and by staff; no number; kept on a completed order after the recipient is hidden, gone on a cancelled one and with the customer's data; the waived ongkir named for both kinds and gone when the price is dropped. Every API test validates responses against the r4.7 schema.
