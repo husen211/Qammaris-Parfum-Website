@@ -138,6 +138,7 @@ App (oportunistik) ──▶ GET /orders?updated_since=…  /  GET /orders/{id} 
 | `GET /orders` | Tanpa HP/alamat/lokasi. Hanya `recipient_display` (nama depan + inisial) dan `area` |
 | `GET /orders/{id}`, order `active` | `pickup`: nama + HP. `local_delivery`: nama, HP, patokan, link lokasi. `intercity`: nama, HP, alamat, kode pos |
 | `GET /orders/{id}`, `completed`/`cancelled` | `recipient` = `null` setelah **30 hari** ditutup |
+| `GET /orders/{id}`, `member.phone` (r4.7) | Nomor HP order dalam bentuk angka. Pada order `completed` tetap ada sesudah 30 hari (untuk menghitung belanja member, Owner 2026-12-10); pada `cancelled` ikut `null`; hilang bila data pelanggan dihapus. App hanya memakainya untuk mencocokkan member dan tidak menyimpannya |
 | Webhook | Tidak pernah berisi data order/customer |
 
 App tidak menyimpan `recipient` di database; data penerima diambil langsung saat detail dibuka oleh pengguna berizin dan tidak di-cache/log. Proyeksi lokal App hanya field non-pribadi (KOORDINASI-4 App).

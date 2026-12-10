@@ -39,7 +39,7 @@ Only `GET /orders/{id}` and the `order` in write responses carry the fields. `GE
 ## What the App must do
 
 - Count a paid order's goods for the member with `member.phone`, from its own `online_order_sales` ledger. A number that is no member counts for nobody; the Website does not create members.
-- Resolve the number to its own member when it records the sale and keep that. A later `null` (recipient removed) does not undo a sale already counted.
+- Resolve the number to its own member when it records the sale and keep only that: the App never stores, caches or logs the number itself. A later `null` (the customer's data was removed, or the order was cancelled) does not undo a sale already counted.
 - A number can change between two reads while the order is open. The App follows the number of the revision it records the sale from.
 - `shipping_benefit` is information for reports; it changes no total. `total` already excludes the waived ongkir. Its `tier` describes the waiver when the ongkir was priced, not the member: a checkout price kept after the order's number changed still names the tier of the number it was priced for.
 - A write response stored before this release replays without the new fields until it is pruned.
@@ -52,6 +52,7 @@ The App does this itself, through this API, on the night the store moves to Qamm
 - Page `GET /orders?lifecycle=completed`, read each `GET /orders/{id}`, and count the goods of a paid order for the member with `member.phone`, by the same rule as a new order.
 - The App takes its backup, runs a dry run first and shows the Owner how many members change before it writes.
 - An order whose customer's data was removed has no number and counts for nobody.
+- Known limit: data removal clears the orders linked to that customer. A completed order that carries the same number but is linked to another customer, or to none, keeps it; before 2026-12-10 the API stopped answering it after 30 days, now it does not. Staff clear such an order's number by hand when a removal is asked for.
 - `payment.recorded_in_majoo` is on every order whatever its age; the App uses it to leave out orders whose sale is already in the Majoo history.
 
 ## Evidence (Website)

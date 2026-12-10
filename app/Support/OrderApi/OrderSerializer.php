@@ -16,7 +16,8 @@ use Illuminate\Support\Carbon;
 /**
  * Order API v1 JSON (contract r4.1 §6). Every shape here is validated against the OpenAPI baseline in tests.
  * Customer contact data is minimised: none in lists, only what the fulfillment needs in detail, none 30 days
- * after an order is closed; webhooks carry no order data at all.
+ * after an order is closed except the member number of a completed order (r4.7, see memberPhone()); webhooks carry
+ * no order data at all.
  */
 final class OrderSerializer
 {
