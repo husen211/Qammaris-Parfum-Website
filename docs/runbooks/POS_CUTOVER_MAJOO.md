@@ -47,7 +47,7 @@ Keputusan Owner 2026-12-10: gratis ongkir member dinyalakan pada malam pindah, d
 ### Sebelum dinyalakan
 
 1. Dari pengerjaan App: `POST /members/benefits` sudah menjawab di production, dan member sudah ada di App.
-2. PR #236 sudah rilis (tanpa itu pesanan yang selesai lebih dari 30 hari lalu tidak terbaca nomornya dan tidak terhitung). Dari pengerjaan App: belanja Website yang lama sudah dihitung. App mengerjakannya sendiri lewat Order API (cadangan dulu, uji tanpa menulis, jumlah member yang berubah ditunjukkan ke Owner, baru ditulis). Website tidak menulis apa-apa.
+2. PR #236 sudah rilis (tanpa itu pesanan yang selesai lebih dari 30 hari lalu tidak terbaca nomornya dan tidak terhitung). Dari pengerjaan App: belanja Website yang lama sudah dihitung, yaitu **Langkah 8b bagian 1** di panduan malam pindah App (skrip `tier-website-backfill`, App PR #330) sudah dijalankan dengan `--apply`. Urutannya di App: uji tanpa menulis dulu, jumlah member yang berubah ditunjukkan ke Owner, `--apply` hanya atas OK Owner, dan semuanya **sebelum** "Mulai program tier" supaya member yang naik karena belanja lama tidak mendapat hadiah naik tier. Skrip itu membaca Order API Website (sekitar 60 permintaan per menit; batas Website 120 per menit), melewati pesanan yang sudah dicatat di Majoo, dan hanya menyimpan member App. Website tidak menulis apa-apa.
 3. Sambungan ke App sudah terpasang di Website (dipakai sinkron produk yang sudah jalan): `php artisan tinker --execute="var_dump(app(App\\Services\\QammarisAppClient::class)->configured());"` harus `bool(true)`. Perintah ini tidak menampilkan kunci.
 4. Langkah 2 dan 3 di atas (Majoo) sudah selesai.
 
