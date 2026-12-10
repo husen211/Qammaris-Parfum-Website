@@ -60,7 +60,11 @@ Not in scope until the Owner approves it separately: moving existing Website cus
 
 Step 1 checked locally on 2026-12-09: `CheckoutMemberBenefitTest`, `tests/js`, and a real browser at 390 and 1440 ([verification](../verification/member-01/README.md)). Steps 3 and 4 were checked the same way; step 2 has no screen and was checked by tests.
 
-Status 2026-12-09: the Website side is released (Owner's merge orders for PR #231 to #234; `Production release` succeeded for each, `/up` 200). `ORDERS_MEMBER_BENEFITS` is off in production, so buyers and staff see nothing new; the r4.7 fields are served and the App confirmed it tolerates them. The item stays open for: the App answering `/members/benefits` and counting the spend (App repository), then the Owner switching the flag on and a live check; and the separately approved move of existing customers.
+Status 2026-12-09: the Website side is released (Owner's merge orders for PR #231 to #234; `Production release` succeeded for each, `/up` 200). `ORDERS_MEMBER_BENEFITS` is off in production, so buyers and staff see nothing new; the r4.7 fields are served and the App confirmed it tolerates them. The item stays open for: the App answering `/members/benefits` and counting the spend (App repository), then the flag and a live check.
+
+Owner 2026-12-10: the flag goes on **on the POS cutover night** (steps in the [cutover runbook](../runbooks/POS_CUTOVER_MAJOO.md#6-gratis-ongkir-member-member-01); one `.env` line, no release), and **Website orders from before the link count for the tier too**. The App counts them itself that night through the Order API (its backup, a dry run and the member count shown to the Owner first); the Website writes nothing.
+
+5. **Past orders readable for that count** (branch `claude/member-saklar-malam-pindah`): `member.phone` stays on a completed order after the recipient is hidden at 30 days (`OrderSerializer::memberPhone`); a cancelled order keeps nothing; the recipient itself is hidden as before. No migration, no screen.
 
 ## POS-01 — Order lines carry the App product UUID (Order API r4.6) — IN_REVIEW
 

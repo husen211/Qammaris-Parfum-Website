@@ -16,7 +16,8 @@ use Illuminate\Support\Carbon;
 /**
  * Order API v1 JSON (contract r4.1 §6). Every shape here is validated against the OpenAPI baseline in tests.
  * Customer contact data is minimised: none in lists, only what the fulfillment needs in detail, none 30 days
- * after an order is closed; webhooks carry no order data at all.
+ * after an order is closed except the member number of a completed order (r4.7, see memberPhone()); webhooks carry
+ * no order data at all.
  */
 final class OrderSerializer
 {
@@ -68,8 +69,7 @@ final class OrderSerializer
                 'shipping_benefit' => self::shippingBenefit($order),
                 'total' => self::cents(max(0, $itemsCents + $shippingCents + $packagingCents + $adjustmentCents)),
             ],
-            // r4.7: the number the order counts for as a member (the order's own number, as the App knows it); gone with the recipient.
-            'member' => ['phone' => self::recipient($order) === null ? null : PhoneNumber::normalize($order->customer_phone)],
+            'member' => ['phone' => self::memberPhone($order)],
             'payment' => [
                 'status' => $order->payment_status,
                 'method' => $order->payment_method,
@@ -198,6 +198,16 @@ final class OrderSerializer
 
         return isset($benefit['kind'], $benefit['tier'], $benefit['waived'])
             ? ['kind' => (string) $benefit['kind'], 'tier' => (string) $benefit['tier'], 'waived' => (int) $benefit['waived']] : null;
+    }
+
+    /**
+     * r4.7: the number the order counts for as a member: the order's own number, as the App knows members. A completed
+     * order keeps it after the recipient is hidden, so the App can count past spend (Owner 2026-12-10); a cancelled one
+     * does not, and removing the customer's data removes the number itself.
+     */
+    private static function memberPhone(OnlineOrder $order): ?string
+    {
+        return self::recipient($order) !== null || $order->lifecycle === 'completed' ? PhoneNumber::normalize($order->customer_phone) : null;
     }
 
     private static function recipient(OnlineOrder $order): ?array

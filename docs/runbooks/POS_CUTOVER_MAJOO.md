@@ -39,3 +39,41 @@ Ubah baris menjadi `ORDERS_MAJOO_CASHIER=true` (atau hapus barisnya), lalu `php 
 ## 5. Sesudahnya
 
 Sekitar 1–2 minggu setelah malam pindah, POS-04 menghapus saklar dan kode lama. `payment.recorded_in_majoo` di Order API baru dihapus bersama App.
+
+## 6. Gratis ongkir member (MEMBER-01)
+
+Keputusan Owner 2026-12-10: gratis ongkir member dinyalakan pada malam pindah, dan belanja Website yang lama ikut dihitung untuk tier. Kodenya sudah rilis dengan saklar mati (PR #231 sampai #234, dan PR #236 supaya App bisa membaca pesanan lama). Malam itu hanya menambah satu baris di `.env`; tidak ada rilis, migrasi, atau perubahan data di Website. [ADR-067](../architecture/decisions/ADR-067-member-identity-by-whatsapp-number.md).
+
+### Sebelum dinyalakan
+
+1. Dari pengerjaan App: `POST /members/benefits` sudah menjawab di production, dan member sudah ada di App.
+2. PR #236 sudah rilis (tanpa itu pesanan yang selesai lebih dari 30 hari lalu tidak terbaca nomornya dan tidak terhitung). Dari pengerjaan App: belanja Website yang lama sudah dihitung. App mengerjakannya sendiri lewat Order API (cadangan dulu, uji tanpa menulis, jumlah member yang berubah ditunjukkan ke Owner, baru ditulis). Website tidak menulis apa-apa.
+3. Sambungan ke App sudah terpasang di Website (dipakai sinkron produk yang sudah jalan): `php artisan tinker --execute="var_dump(app(App\\Services\\QammarisAppClient::class)->configured());"` harus `bool(true)`. Perintah ini tidak menampilkan kunci.
+4. Langkah 2 dan 3 di atas (Majoo) sudah selesai.
+
+### Menyalakan
+
+Sama seperti langkah 2, dengan baris `ORDERS_MEMBER_BENEFITS=true`.
+
+```bash
+cp "$shared/.env" "$shared/.env.bak-$(date +%Y%m%d)-member"     # cadangan
+grep -c '^ORDERS_MEMBER_BENEFITS=' "$shared/.env"               # 0 → tambah baris; 1 → ubah baris itu jadi true
+printf 'ORDERS_MEMBER_BENEFITS=true\n' >> "$shared/.env"        # hanya bila hasil di atas 0
+php artisan config:cache
+php artisan config:show orders.member_benefits.enabled          # harus: true
+```
+
+Tanpa SSH: cara B di langkah 2, dengan baris `ORDERS_MEMBER_BENEFITS=true`.
+
+### Cek (tanpa membuat pesanan)
+
+Pakai satu nomor yang di App sudah Gold atau lebih, dan satu nomor yang bukan member. Di checkout berhenti di langkah pertama (form alamat dan kurir): harga ongkir sudah tampil di sana. Jangan menekan **Pilih pembayaran**, **Bayar**, **Pesan & minta cek stok**, atau **Lanjut ke pembayaran**.
+
+1. Admin → Pelanggan → buka pelanggan dengan nomor member itu: tampil "Member Gold" (sesuai tiernya).
+2. Checkout di HP: keranjang Rp300.000 atau lebih, daerah di Kota Palu, titik antar di Kota Palu, nomor member: GoSend atau GrabExpress tampil harga dicoret, **Gratis**, **Benefit Gold**.
+3. Ganti ke nomor bukan member: ongkir kembali seperti biasa.
+4. Keranjang di bawah Rp300.000 dengan nomor member Gold: ongkir seperti biasa.
+
+### Batal / kembali
+
+Ubah baris menjadi `ORDERS_MEMBER_BENEFITS=false` (atau hapus barisnya), lalu `php artisan config:cache`. Ongkir kembali seperti biasa untuk pesanan baru. Pesanan yang ongkirnya sudah tersimpan gratis tetap gratis; ongkir yang dihitung ulang sesudah saklar mati dihitung seperti biasa. Tidak ada data yang perlu dipulihkan.

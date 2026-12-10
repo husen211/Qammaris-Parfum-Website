@@ -312,8 +312,10 @@ Keputusan: [ADR-057](../architecture/decisions/ADR-057-checkout-shipping-quotes-
 - **Titik antar juga harus di Kota Palu.** Kelurahan Palu dengan titik antar di Sigi atau Donggala membayar ongkir biasa.
 - Gratis ongkir terikat nomor HP dan kelurahan saat ongkir dihitung. Kalau salah satunya diganti, customer memilih kurir lagi.
 - App tidak menjawab, nomor bukan member, atau saklar mati: ongkir seperti biasa. Staf tetap bisa menggratiskan ongkir sendiri.
+- **Saklar dinyalakan pada malam pindah kasir** (Owner 2026-12-10), sesudah App menjawab tier di production. Langkahnya di [runbook malam pindah](../runbooks/POS_CUTOVER_MAJOO.md#6-gratis-ongkir-member-member-01).
 - Ongkir yang sudah gratis tidak ditagih lagi walau pesanan diubah staf kemudian (aturan "ongkir dikunci").
 - **Belanja di Website menambah total belanja tier saja, tanpa poin dan tanpa stamp** (Owner 2026-12-09). Penghitungannya di App dan belum aktif.
+  - **Belanja Website yang lama ikut dihitung mundur** (Owner 2026-12-10). App menghitungnya sendiri pada malam pindah kasir dari pesanan Website yang sudah selesai; Website tidak menulis apa-apa. Karena itu nomor HP pesanan yang selesai tetap bisa dibaca App sesudah 30 hari, sedangkan nama dan alamat penerima tetap disembunyikan.
   - Pesanan dihitung untuk **nomor HP di pesanan itu**, nomor yang sama dengan yang tiernya dilihat staf. Kalau nomornya diganti, hitungannya ikut nomor baru.
 - **Staf melihat tier** ("Member Gold") di halaman Pelanggan dan di "Data penerima" pesanan. Bukan member, belum bertier, atau App tidak menjawab: tidak tampil apa-apa.
 - **Pesanan yang dibuat staf dari chat: ongkir otomatis gratis** (Owner 2026-12-09) bila nomor HP di pesanan adalah member yang tiernya punya gratis ongkir dan belanjanya memenuhi minimal tier. Berlaku untuk **semua kurir, juga luar kota (J&T)**, tanpa perlu kelurahan. Checkout website tetap dengan aturan Kota Palu di atas.
