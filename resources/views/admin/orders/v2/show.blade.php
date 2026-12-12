@@ -115,7 +115,9 @@
         $currentPosition = collect($steps)->search(fn ($step) => $step['state'] === 'current');
     @endphp
 
-    <nav aria-label="Tahap pesanan" class="rounded-xl border border-gray-200 bg-white px-3 py-3 sm:px-5" data-stepper>
+    {{-- UI-FIT-01: labels follow the stepper's own width (@container), not the screen: from 32rem (about 100px a step)
+         they show on up to two lines; narrower, the line below names the current step. --}}
+    <nav aria-label="Tahap pesanan" class="@container rounded-xl border border-gray-200 bg-white px-3 py-3 sm:px-5" data-stepper>
         <ol class="grid grid-cols-5 gap-1">
             @foreach ($steps as $i => $step)
                 <li class="flex min-w-0 flex-col items-center gap-1 text-center" data-step="{{ $step['key'] }}" data-state="{{ $step['state'] }}" @if ($step['state'] === 'current') aria-current="step" @endif>
@@ -123,15 +125,15 @@
                         'bg-gray-900 text-white' => $step['state'] === 'done',
                         'border-2 border-gray-900 bg-white text-gray-900' => $step['state'] === 'current',
                         'border border-gray-300 text-gray-400' => $step['state'] === 'todo'])>{{ $step['state'] === 'done' ? '✓' : $i + 1 }}</span>
-                    <span @class(['hidden w-full truncate text-xs sm:block',
+                    <span @class(['hidden w-full text-xs leading-4 text-balance break-words @lg:block',
                         'font-semibold text-gray-900' => $step['state'] === 'current',
                         'text-gray-700' => $step['state'] === 'done',
-                        'text-gray-400' => $step['state'] === 'todo'])>{{ $step['label'] }}</span>
+                        'text-gray-400' => $step['state'] === 'todo'])><span class="line-clamp-2">{{ $step['label'] }}</span></span>
                     <span class="sr-only">{{ $step['label'] }}: {{ ['done' => 'selesai', 'current' => 'sekarang', 'todo' => 'belum'][$step['state']] }}</span>
                 </li>
             @endforeach
         </ol>
-        <p class="mt-2 text-center text-sm text-gray-700 sm:hidden" aria-hidden="true">
+        <p class="mt-2 text-center text-sm text-gray-700 @lg:hidden" aria-hidden="true">
             @if ($order->lifecycle === 'cancelled') Dibatalkan
             @elseif ($currentPosition !== false) Langkah {{ $currentPosition + 1 }} dari 5 · <strong>{{ $steps[$currentPosition]['label'] }}</strong>
             @else Pesanan selesai
