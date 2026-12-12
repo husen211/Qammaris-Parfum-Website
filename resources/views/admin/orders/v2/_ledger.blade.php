@@ -11,7 +11,8 @@
                 </span>
                 <span class="shrink-0 font-semibold tabular-nums">{{ $entry->basis === 'reversal' ? '−' : '' }}{{ format_rupiah($entry->amount) }}</span>
                 @can('orders.refund')
-                    @if ($entry->basis !== 'reversal' && ! $reversed)
+                    {{-- On a Selesai order only a refund can be undone: without its payment it would be Selesai and unpaid, with nowhere to record a payment. --}}
+                @if ($entry->basis !== 'reversal' && ! $reversed && ! ($order->lifecycle === 'completed' && $entry->type === 'payment'))
                         <details class="w-full">
                             <summary class="inline-flex min-h-9 cursor-pointer items-center text-xs font-semibold text-red-700">Batalkan entri ini…</summary>
                             <form method="POST" action="{{ route('admin.orders.money.reverse', [$order, $entry->id]) }}" class="mt-2 flex flex-wrap items-end gap-2" data-confirm="Batalkan entri ini? Entri asli tetap terlihat.">

@@ -179,7 +179,7 @@ class OrderRefundGuardTest extends TestCase
         $this->assertThrows(fn () => $money->decideRefund($order->fresh(), $order->fresh()->revision, $this->staff, '5000', 'Koreksi jadi lima ribu'), OnlineOrderRejected::class);
 
         $this->post(route('admin.orders.money.refund-decision', $order), ['revision' => $order->revision, '_section' => 'keuangan', 'refund_due' => '0', 'reason' => 'Salah jalur, pakai Penyesuaian harga'])
-            ->assertSessionHas('order_notice.type', 'success');
+            ->assertSessionHas('order_notice.type', 'success')->assertSessionHas('order_notice.message', 'Keputusan refund dihapus.');
         $order->refresh();
         $this->assertSame([null, null, null, 'paid'], [$order->refund_due_amount, $order->refund_reason, $order->refund_status, $order->payment_status]);
         $this->assertStringContainsString('Keputusan refund dihapus', $order->events()->reorder('id', 'desc')->value('note'));
@@ -219,5 +219,67 @@ class OrderRefundGuardTest extends TestCase
         $this->post(route('admin.orders.v2.cancel', $order), ['revision' => $order->fresh()->revision, 'reason' => 'Customer batal pesan', 'refund_due' => '10.000'])
             ->assertSessionHas('order_notice.type', 'success');
         $this->assertSame(['cancelled', '10000.00', 'refunded'], [$order->fresh()->lifecycle, $order->fresh()->refund_due_amount, $order->fresh()->refund_status]);
+    }
+
+    public function test_a_handed_over_order_stuck_with_a_recorded_refund_recovers_from_keuangan(): void
+    {
+        $ops = app(OnlineOrderFulfillment::class);
+        $actor = OrderActor::user($this->staff);
+        $money = app(RecordOnlineOrderMoney::class);
+        // Data from before WEB-03: issue opened, handed over, refund decided and paid out, issue closed. Selesai needs paid.
+        $order = $this->paidV2Order('pickup');
+        $order = $ops->openIssue($order, $order->revision, $actor, 'other', 'Customer komplain botol bocor');
+        $order = $ops->pack($order, $order->revision, $actor, $order->items->map(fn ($item) => ['line_id' => $item->line_id, 'quantity' => $item->quantity])->all());
+        $order = $ops->handover($order, $order->revision, $actor, 'customer');
+        $order->forceFill(['refund_due_amount' => '20000.00', 'refund_reason' => 'Botol bocor', 'refund_decided_by' => $this->staff->id, 'refund_decided_at' => now()]);
+        OnlineOrderMoney::apply($order, OnlineOrderMoney::basePaymentFromLedger($order));
+        $order->save();
+        $order = $money->recordRefund($order->fresh(), $order->fresh()->revision, $this->staff, '20000', 'transfer');
+        $order = $ops->resolveIssue($order, (string) $order->issues()->value('public_id'), $order->revision, $actor, 'Sudah ditangani');
+        $this->assertSame(['active', 'handed_over', 'refunded'], [$order->lifecycle, $order->handover_status, $order->payment_status]);
+        $refund = $order->payments()->where('type', OnlineOrderPayment::TYPE_REFUND)->sole();
+
+        $this->actingAs($this->staff)->get(route('admin.orders.show', $order))->assertOk()
+            ->assertSee('aria-label="Catatan pembayaran"', false)->assertSee(route('admin.orders.money.reverse', [$order, $refund->id]))->assertSee('Hapus keputusan refund');
+        $this->post(route('admin.orders.money.reverse', [$order, $refund->id]), ['revision' => $order->revision, '_section' => 'keuangan', 'reason' => 'Refund belum ditransfer'])
+            ->assertSessionHas('order_notice.type', 'success');
+        $this->post(route('admin.orders.money.refund-decision', $order), ['revision' => $order->fresh()->revision, '_section' => 'keuangan', 'refund_due' => '0', 'reason' => 'Salah jalur, pakai Penyesuaian harga'])
+            ->assertSessionHas('order_notice.message', 'Keputusan refund dihapus.');
+        $order->refresh();
+        $this->assertSame(['completed', 'paid', null], [$order->lifecycle, $order->payment_status, $order->refund_due_amount]);
+    }
+
+    public function test_a_completed_order_keeps_its_payment_entries_but_a_refund_can_be_undone(): void
+    {
+        $ops = app(OnlineOrderFulfillment::class);
+        $actor = OrderActor::user($this->staff);
+        $money = app(RecordOnlineOrderMoney::class);
+        $order = $this->paidV2Order('pickup');
+        $order = $ops->pack($order, $order->revision, $actor, $order->items->map(fn ($item) => ['line_id' => $item->line_id, 'quantity' => $item->quantity])->all());
+        $order = $ops->handover($order, $order->revision, $actor, 'customer');
+        $order = $money->decideRefund($order, $order->revision, $this->staff, '50000', 'Satu botol pecah');
+        $order = $money->recordRefund($order, $order->revision, $this->staff, '50000', 'transfer');
+        $payment = $order->payments()->where('type', OnlineOrderPayment::TYPE_PAYMENT)->sole();
+        $refund = $order->payments()->where('type', OnlineOrderPayment::TYPE_REFUND)->sole();
+
+        $this->actingAs($this->staff)->get(route('admin.orders.show', $order))
+            ->assertSee(route('admin.orders.money.reverse', [$order, $refund->id]))->assertDontSee(route('admin.orders.money.reverse', [$order, $payment->id]));
+        $this->post(route('admin.orders.money.reverse', [$order, $payment->id]), ['revision' => $order->revision, '_section' => 'keuangan', 'reason' => 'Coba batalkan bayar'])
+            ->assertSessionHas('order_notice.message', RecordOnlineOrderMoney::COMPLETED_PAYMENT_KEPT);
+        $this->assertSame(0, OnlineOrderPayment::where('reverses_id', $payment->id)->count());
+
+        $order = $money->reverse($order->fresh(), $order->fresh()->revision, $this->staff, $refund->id, 'Refund salah catat');
+        $this->assertSame(['completed', 'refund_pending'], [$order->lifecycle, $order->payment_status]);
+    }
+
+    public function test_an_old_zero_decision_on_a_running_order_shows_no_remove_button(): void
+    {
+        $order = $this->paidV2Order('pickup');
+        $order->forceFill(['refund_due_amount' => '0.00', 'refund_reason' => 'Tidak ada refund', 'refund_decided_by' => $this->staff->id, 'refund_decided_at' => now()]);
+        OnlineOrderMoney::apply($order, OnlineOrderMoney::basePaymentFromLedger($order));
+        $order->save();
+        $this->assertSame('paid', $order->refresh()->payment_status);
+
+        $this->actingAs($this->staff)->get(route('admin.orders.show', $order))->assertSee(RecordOnlineOrderMoney::ORDER_STILL_RUNNING)->assertDontSee('Hapus keputusan refund');
     }
 }

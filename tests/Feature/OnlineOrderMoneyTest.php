@@ -127,6 +127,10 @@ class OnlineOrderMoneyTest extends TestCase
         $smallerOrder = $this->money->decideRefund($order, $order->revision, $this->owner, '20000', 'Koreksi: refund cukup 20 ribu');
         $this->assertSame(['refunded', 'refunded'], [$smallerOrder->refund_status, $smallerOrder->payment_status]);
         $this->assertSame('refund_corrected', $smallerOrder->events()->reorder('id', 'desc')->value('kind'));
+        // A Selesai order keeps its payments (WEB-03 QC); on a cancelled one the payment entry can still be reversed.
+        $this->assertRejected(fn () => $this->money->reverse($smallerOrder, $smallerOrder->revision, $this->owner, $payment->id, 'Salah catat transfer'), 'completed keeps payments');
+        DB::table('online_orders')->where('id', $order->id)->update(['lifecycle' => 'cancelled']);
+        $smallerOrder = $smallerOrder->fresh();
         $afterReversal = $this->money->reverse($smallerOrder, $smallerOrder->revision, $this->owner, $payment->id, 'Salah catat transfer');
         $this->assertSame(['received' => 10000000, 'refunded' => 2000000], OnlineOrderMoney::totals($afterReversal));
 

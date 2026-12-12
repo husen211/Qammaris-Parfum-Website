@@ -32,4 +32,12 @@ Sesudah batal dengan 0: Harus kembali Rp 0, status "Tidak ada refund", tanpa ent
 
 ## Tes
 
-`tests/Feature/OrderRefundGuardTest.php` (10 tes), plus penyesuaian di `AdminOrderV2PagesTest`, `OnlineOrderKeepAdjustmentChangeTest`, `OnlineOrderMoneyTest`, `OrderPaymentGateTest`, `OrderPolishTest`.
+`tests/Feature/OrderRefundGuardTest.php` (13 tes), plus penyesuaian di `AdminOrderV2PagesTest`, `OnlineOrderKeepAdjustmentChangeTest`, `OnlineOrderMoneyTest`, `OrderPaymentGateTest`, `OrderPolishTest`.
+
+## QC putaran 2
+
+Pesanan diserahkan yang macet (kendala dibuka, diserahkan, keputusan refund Rp20.000, refund dicatat, kendala ditutup): catatan pembayaran dan Batalkan entri kini tampil di Keuangan, jadi refund bisa dibatalkan lalu keputusan dihapus dan pesanan Selesai. Kolom Alasan form Hapus kini lebar penuh di 390 (screenshot "keputusan lama" di atas diambil sebelum perbaikan ini).
+
+| | 390 | 1440 |
+| --- | --- | --- |
+| Pesanan diserahkan macet, panel Keuangan | ![](after-keuangan-diserahkan-macet-390x844.jpg) | ![](after-keuangan-diserahkan-macet-1440x900.jpg) |

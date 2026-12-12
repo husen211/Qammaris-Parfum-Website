@@ -618,8 +618,10 @@ class AdminOnlineOrderV2Controller extends Controller
     public function decideRefund(Request $request, OnlineOrder $order): RedirectResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer'], 'refund_due' => ['required', 'string', 'max:15'], 'reason' => ['required', 'string', 'max:300']]);
+        // On a running order the server only accepts 0 there, which removes the decision (WEB-03).
+        $removing = ! $order->refundDecidable() && $order->refund_due_amount !== null;
 
-        return $this->attempt($order, 'keuangan', fn () => $this->money->decideRefund($order, (int) $data['revision'], $request->user(), $this->rupiah($data['refund_due'], true), $data['reason']), 'Keputusan refund disimpan.');
+        return $this->attempt($order, 'keuangan', fn () => $this->money->decideRefund($order, (int) $data['revision'], $request->user(), $this->rupiah($data['refund_due'], true), $data['reason']), $removing ? 'Keputusan refund dihapus.' : 'Keputusan refund disimpan.');
     }
 
     public function recordRefund(Request $request, OnlineOrder $order): RedirectResponse
