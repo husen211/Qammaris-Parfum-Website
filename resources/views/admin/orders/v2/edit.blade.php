@@ -25,6 +25,8 @@
         'paid' => (int) round($paidCents / 100),
         'before' => (int) round($totalCents / 100),
         'quoteUrl' => route('admin.orders.v2.change.quotes', $order),
+        // ORD-35: a courier price kept on the order (also a free one) was for the old products.
+        'savedQuote' => ! empty($order->shipping_quote),
     ];
 @endphp
 <div class="mx-auto max-w-3xl space-y-4">
@@ -84,18 +86,8 @@
         <section class="{{ $card }}" aria-labelledby="shipping-title">
             <h2 id="shipping-title" class="text-base font-semibold text-gray-900">2. Pengiriman</h2>
             {{-- ORD-30: the same three choices as Buat pesanan and Data penerima (ui/order-fulfillment-choice.js adds the coverage notice). --}}
-            <fieldset class="mt-2" data-fulfillment-choice>
-                <legend class="sr-only">Cara menerima pesanan</legend>
-                <div class="grid gap-2 sm:grid-cols-3" data-fulfillment-group>
-                    @foreach (['pickup' => ['store', 'Tanpa ongkir'], 'local_delivery' => ['scooter', 'Kurir instan'], 'intercity' => ['truck', 'J&T']] as $value => [$iconName, $hint])
-                        <label class="group/choice flex min-h-14 cursor-pointer items-center gap-3 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm hover:border-gray-500 has-[:checked]:border-black has-[:checked]:bg-black has-[:checked]:text-white has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-black/30 has-[:focus-visible]:ring-offset-2">
-                            <input type="radio" name="fulfillment" value="{{ $value }}" class="sr-only" data-label="{{ \App\Models\OnlineOrder::FULFILLMENTS[$value] }}" @checked($fulfillment === $value) data-fulfillment>
-                            <x-icon :name="$iconName" class="h-5 w-5 shrink-0 text-gray-500 group-has-[:checked]/choice:text-white" />
-                            <span class="min-w-0"><span class="block text-base font-semibold">{{ \App\Models\OnlineOrder::FULFILLMENTS[$value] }}</span><span class="block text-xs opacity-80">{{ $hint }}</span></span>
-                        </label>
-                    @endforeach
-                </div>
-            </fieldset>
+            @include('admin.orders._fulfillment-choice', ['fulfillment' => $fulfillment, 'error' => $errors->first('fulfillment') ?: null, 'prompt' => false, 'class' => 'mt-2',
+                'legend' => 'Cara menerima pesanan', 'legendClass' => 'sr-only', 'hints' => ['pickup' => 'Tanpa ongkir', 'local_delivery' => 'Kurir instan', 'intercity' => 'J&T']])
 
             <div class="mt-4 space-y-3" data-delivery-fields @if ($fulfillment === 'pickup') hidden @endif>
                 <label class="block text-sm font-medium text-gray-700">Alamat
@@ -152,6 +144,7 @@
             </dl>
             <p class="mt-3 rounded-lg bg-gray-50 px-3 py-2 text-sm font-semibold text-gray-900" role="status" aria-live="polite" data-difference>Tidak ada selisih.</p>
             @if ($order->preparation_status !== 'not_started')<p class="mt-2 text-xs text-gray-600" data-repack-note hidden>Produk berubah: pesanan perlu di-packing ulang.</p>@endif
+            @if ($order->keep_status === 'active' && $order->keep_stock_confirmed_at)<p class="mt-2 text-xs text-gray-600" data-keep-note hidden>Produk berubah: stok keep perlu dipisahkan ulang.</p>@endif
             <div class="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
                 <button class="min-h-12 w-full rounded-lg bg-black px-6 text-base font-semibold text-white hover:bg-gray-800 disabled:bg-gray-400 sm:w-auto" data-busy-label="Menyimpan…">Simpan perubahan</button>
                 <a href="{{ route('admin.orders.show', $order) }}" class="inline-flex min-h-11 items-center justify-center rounded-lg px-5 text-sm font-semibold text-gray-700 hover:bg-gray-100">Batal</a>
@@ -197,12 +190,22 @@
         form.querySelector('[data-lines-empty]').hidden = lines.children.length > 0;
         const repack = form.querySelector('[data-repack-note]');
         if (repack) repack.hidden = !changedLines;
+        const keep = form.querySelector('[data-keep-note]');
+        if (keep) keep.hidden = !changedLines;
     };
     const dropQuote = () => { option.value = ''; form.querySelectorAll('[data-quote-options] input').forEach((input) => { input.checked = false; }); };
+    // Other products, other courier price (J&T weighs the parcel): the old prices go; ui/order-change-quote.js says to price again.
+    const linesChanged = () => {
+        const box = form.querySelector('[data-quote-options]');
+        const chosen = option.value !== '';
+        const hadQuote = chosen || (box?.children.length ?? 0) > 0;
+        changedLines = true; dropQuote(); box?.replaceChildren();
+        form.dispatchEvent(new CustomEvent('order:lines-changed', { detail: { hadQuote, chosen, savedQuote: config.savedQuote, pickup: fulfillment() === 'pickup', fee: digits(fee.value) } }));
+    };
 
     const add = (item) => {
         const existing = [...lines.querySelectorAll('[data-variant]')].find((input) => input.value === String(item.variant_id));
-        if (existing) { const qty = existing.closest('li').querySelector('[data-qty]'); qty.value = Math.min(99, digits(qty.value) + 1); qty.focus(); changedLines = true; dropQuote(); refresh(); return; }
+        if (existing) { const qty = existing.closest('li').querySelector('[data-qty]'); qty.value = Math.min(99, digits(qty.value) + 1); qty.focus(); linesChanged(); refresh(); return; }
         const i = counter++;
         const row = el('li', 'py-3'); row.dataset.line = '';
         const hidden = (name, value, flag) => { const input = el('input'); input.type = 'hidden'; input.name = `items[${i}][${name}]`; input.value = value ?? ''; if (flag) input.dataset[flag] = ''; return input; };
@@ -219,7 +222,7 @@
         actions.append(remove);
         row.append(hidden('variant_id', item.variant_id, 'variant'), hidden('name', item.name), hidden('volume', item.volume), hidden('price', item.price_value, 'price'), top, actions);
         lines.append(row);
-        changedLines = true; dropQuote(); renumber(); refresh();
+        linesChanged(); renumber(); refresh();
         status.textContent = `${item.name} ditambahkan.`;
         search.value = ''; results.replaceChildren();
     };
@@ -229,11 +232,11 @@
         if (!button) return;
         const row = button.closest('li');
         const name = row.querySelector('.font-semibold')?.textContent;
-        row.remove(); changedLines = true; dropQuote(); renumber(); refresh();
+        row.remove(); linesChanged(); renumber(); refresh();
         if (button.matches('[data-swap]')) { status.textContent = `Cari pengganti ${name}.`; search.focus(); }
         else status.textContent = `${name} dihapus.`;
     });
-    lines.addEventListener('input', (event) => { if (event.target.matches('[data-qty]')) { changedLines = true; dropQuote(); refresh(); } });
+    lines.addEventListener('input', (event) => { if (event.target.matches('[data-qty]')) { linesChanged(); refresh(); } });
 
     let timer; let controller;
     search.addEventListener('input', () => {

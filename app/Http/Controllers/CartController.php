@@ -231,7 +231,11 @@ class CartController extends Controller
                 ->with('error', 'Sesi checkout sudah berakhir. Periksa ringkasan pesanan, lalu kirim lagi.'));
         }
         if ($order = OnlineOrder::where('checkout_key', $key)->first()) {
-            CustomerOrderHistory::remember($order);
+            // ORD-34: once staff made a new customer link, a replayed checkout no longer hands it out.
+            if ($order->events()->where('kind', 'link_regenerated')->exists()) {
+                return $this->privateResponse(redirect()->route('cart.index')->with('error', 'Pesanan sudah dibuat. Buka lewat link dari toko.'));
+            }
+            CustomerOrderHistory::remember($order, $order->customer_token_encrypted);
 
             return $this->placed($order->customer_token_encrypted);
         }
@@ -282,7 +286,7 @@ class CartController extends Controller
 
         try {
             [$order, $token] = $create->fromWebsiteCheckout($lines, $details, $key);
-            CustomerOrderHistory::remember($order);
+            CustomerOrderHistory::remember($order, $token);
         } catch (CheckoutChanged $changed) {
             return $this->privateResponse(redirect()->route('cart.checkout.show')->withInput($form())->with('error', $changed->getMessage()));
         } catch (OnlineOrderRejected $rejected) {
@@ -306,8 +310,11 @@ class CartController extends Controller
         if (! $items || ! $this->canOrder($items)) {
             return response()->json(['options' => [], 'reason' => 'cart'], 409);
         }
+        // WEB-05: at most 3 different numbers per checkout are asked; later ones are priced like any number.
+        $members = app(MemberBenefits::class);
         $benefit = $data['mode'] === 'instant' && MemberBenefits::enabled() && filled($data['phone'] ?? null)
-            ? app(MemberBenefits::class)->freeLocalShipping(CheckoutRequest::phone($data['phone']),
+            && $members->checkoutMayAsk(CheckoutRequest::phone($data['phone']), session('checkout_key'))
+            ? $members->freeLocalShipping(CheckoutRequest::phone($data['phone']),
                 intdiv(Rupiah::minorUnits(Rupiah::sum(array_column($items, 'line_total'))), 100), $data['area_kode'] ?? null,
                 (float) $data['latitude'], (float) $data['longitude'])
             : null;
