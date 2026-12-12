@@ -1,4 +1,6 @@
 {{-- ORD-03 "Opsi lanjutan": price adjustments (applied directly since ADM-01; older pending ones wait for Super Admin) and cancelling. --}}
+@use('App\Actions\Orders\OnlineOrderAdjustments')
+@php($surchargeLocked = OnlineOrderAdjustments::surchargeLocked($order))
 @php($pendingAdjustments = $order->adjustments->where('status', 'pending')->count())
 <details id="lanjutan" class="{{ $card }}" @if ($isOpen('harga') || $isOpen('batal') || ($pendingAdjustments > 0 && auth()->user()->can('orders.approve-adjustment'))) open @endif>
     <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2">
@@ -33,13 +35,15 @@
                 @csrf {!! $hidden('harga') !!}
                 <label class="text-sm font-medium text-gray-700">Jenis
                     <select name="direction" class="{{ $input }}" data-adjustment-direction>
-                        @foreach (['discount' => 'Potongan', 'member_points' => 'Poin member', 'surcharge' => 'Tambahan'] as $value => $label)<option value="{{ $value }}" @selected(old('direction') === $value)>{{ $label }}</option>@endforeach
+                        {{-- Tambahan only while the order can still ask for payment (OnlineOrderAdjustments::surchargeLocked). --}}
+                        @foreach (array_filter(['discount' => 'Potongan', 'member_points' => 'Poin member', 'surcharge' => $surchargeLocked ? null : 'Tambahan']) as $value => $label)<option value="{{ $value }}" @selected(old('direction') === $value)>{{ $label }}</option>@endforeach
                     </select>
                 </label>
                 <label class="text-sm font-medium text-gray-700">Nominal (Rp)<input name="amount" data-rupiah-input inputmode="numeric" required value="{{ old('amount') }}" class="{{ $input }}"></label>
                 <label class="text-sm font-medium text-gray-700" data-adjustment-reason @if (old('direction') === 'member_points') hidden @endif>Alasan<input name="reason" @if (old('direction') !== 'member_points') required @endif minlength="5" maxlength="300" value="{{ old('reason') }}" class="{{ $input }}"></label>
                 <div class="sm:col-span-3"><button class="{{ $primary }}" data-busy-label="Menerapkan…">Terapkan penyesuaian</button>
-                    <p class="mt-1 text-xs text-gray-500">Total langsung berubah dan tercatat di Riwayat.</p></div>
+                    <p class="mt-1 text-xs text-gray-500">Total langsung berubah dan tercatat di Riwayat.</p>
+                    @if ($surchargeLocked)<p class="mt-1 text-xs text-gray-500" data-surcharge-locked>{{ OnlineOrderAdjustments::SURCHARGE_LOCKED }}</p>@endif</div>
             </form>
             <script>
             // ADM-04: points need no reason; the field hides and stops being required.

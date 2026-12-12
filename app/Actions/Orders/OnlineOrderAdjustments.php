@@ -23,6 +23,18 @@ class OnlineOrderAdjustments
 {
     use MutatesV2Order;
 
+    /** Shown when a surcharge is tried once the goods are out or a driver is on the way; also the form's hint. */
+    public const SURCHARGE_LOCKED = 'Barang sudah diserahkan atau kurir Biteship sudah dipesan, jadi Tambahan tidak bisa lagi.';
+
+    /**
+     * A surcharge makes the order unpaid, and nothing after handover asks for payment again: it would sit handed over
+     * and unpaid, never Selesai. Same moment Ubah pesanan stops (ChangeOnlineOrder::assertChangeable). A discount stays.
+     */
+    public static function surchargeLocked(OnlineOrder $order): bool
+    {
+        return $order->handover_status !== 'pending' || $order->biteshipBusy();
+    }
+
     public function request(OnlineOrder $order, int $revision, User $actor, string $amount, string $reason): OnlineOrder
     {
         abort_unless($actor->exists && Gate::forUser($actor)->allows('orders.manage'), 403);
@@ -39,6 +51,9 @@ class OnlineOrderAdjustments
             }
             if ($fields) {
                 throw new OrderValidationFailed('Periksa penyesuaian harga.', $fields);
+            }
+            if (Rupiah::minorUnits($amount) > 0 && self::surchargeLocked($order)) {
+                throw new InvalidOrderTransition(self::SURCHARGE_LOCKED);
             }
             if (Rupiah::minorUnits($order->customerTotal()) + Rupiah::minorUnits($amount) < 0) {
                 throw new OrderValidationFailed('Total pesanan tidak boleh di bawah 0.', ['amount' => 'Terlalu besar']);
@@ -87,6 +102,9 @@ class OnlineOrderAdjustments
             $adjustment = $order->adjustments()->whereKey($adjustmentId)->first();
             if (! $adjustment || $adjustment->status !== 'pending') {
                 throw new InvalidOrderTransition('Penyesuaian ini tidak sedang menunggu persetujuan.');
+            }
+            if ($status === 'approved' && Rupiah::minorUnits($adjustment->amount) > 0 && self::surchargeLocked($order)) {
+                throw new InvalidOrderTransition(self::SURCHARGE_LOCKED);
             }
             if ($status === 'approved' && Rupiah::minorUnits($order->customerTotal()) + Rupiah::minorUnits($adjustment->amount) < 0) {
                 throw new OrderValidationFailed('Total pesanan tidak boleh di bawah 0.', ['amount' => 'Terlalu besar']);
