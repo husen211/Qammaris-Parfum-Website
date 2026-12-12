@@ -51,6 +51,11 @@ class ChangeOnlineOrder
             if ($linesChanged && $order->preparation_status !== 'not_started') {
                 $order->preparation_status = 'not_started';
             }
+            // Other products on hold: the stock set aside for the keep is set aside again (the App follows it).
+            if ($linesChanged && $order->keep_status === 'active' && $order->keep_stock_confirmed_at !== null) {
+                $order->keep_stock_confirmed_at = null;
+                $order->keep_stock_confirmed_by = null;
+            }
             $order->unsetRelation('items');
             $after = Rupiah::minorUnits($order->customerTotal());
             $money = OnlineOrderMoney::totals($order);
