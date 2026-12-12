@@ -18,6 +18,8 @@ class CartBackup
 
     public const DAYS = 7;
 
+    public const MAX_LINES = 50;
+
     /** variant id => quantity from the backup cookie, only well-formed entries (1..99, at most 50 lines). */
     public static function stored(Request $request): array
     {
@@ -26,7 +28,7 @@ class CartBackup
             return [];
         }
         $lines = [];
-        foreach (array_slice($decoded, 0, 50, true) as $id => $quantity) {
+        foreach (array_slice($decoded, 0, self::MAX_LINES, true) as $id => $quantity) {
             $id = filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
             $quantity = filter_var($quantity, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 99]]);
             if ($id !== false && $quantity !== false) {
@@ -37,18 +39,25 @@ class CartBackup
         return $lines;
     }
 
-    /** variant id => quantity of a session cart, the form kept in the cookie. */
+    /**
+     * variant id => quantity of a session cart, the form kept in the cookie. Same limits as stored(), so a cart the
+     * cookie cannot hold whole does not rewrite the cookie on every response.
+     */
     public static function compact(array $cart): array
     {
         $lines = [];
         foreach ($cart as $key => $item) {
             if (is_array($item) && isset($item['quantity'])) {
-                $lines[(int) ($item['variant_id'] ?? $key)] = (int) $item['quantity'];
+                $id = (int) ($item['variant_id'] ?? $key);
+                $quantity = (int) $item['quantity'];
+                if ($id >= 1 && $quantity >= 1 && $quantity <= 99) {
+                    $lines[$id] = $quantity;
+                }
             }
         }
         ksort($lines);
 
-        return $lines;
+        return array_slice($lines, 0, self::MAX_LINES, true);
     }
 
     /**

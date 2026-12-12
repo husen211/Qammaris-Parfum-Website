@@ -115,7 +115,7 @@
         $currentPosition = collect($steps)->search(fn ($step) => $step['state'] === 'current');
     @endphp
 
-    {{-- UI-FIT-01: labels follow the stepper's own width (@container), not the screen: from 32rem (about 100px a step)
+    {{-- UI-FIT-01: labels follow the stepper's own width (@container), not the screen: from 24rem (about 75px a step, iPads included)
          they show on up to two lines; narrower, the line below names the current step. --}}
     <nav aria-label="Tahap pesanan" class="@container rounded-xl border border-gray-200 bg-white px-3 py-3 sm:px-5" data-stepper>
         <ol class="grid grid-cols-5 gap-1">
@@ -125,7 +125,7 @@
                         'bg-gray-900 text-white' => $step['state'] === 'done',
                         'border-2 border-gray-900 bg-white text-gray-900' => $step['state'] === 'current',
                         'border border-gray-300 text-gray-400' => $step['state'] === 'todo'])>{{ $step['state'] === 'done' ? '✓' : $i + 1 }}</span>
-                    <span @class(['hidden w-full text-xs leading-4 text-balance break-words @lg:block',
+                    <span @class(['hidden w-full text-xs leading-4 text-balance break-words @sm:block',
                         'font-semibold text-gray-900' => $step['state'] === 'current',
                         'text-gray-700' => $step['state'] === 'done',
                         'text-gray-400' => $step['state'] === 'todo'])><span class="line-clamp-2">{{ $step['label'] }}</span></span>
@@ -133,7 +133,7 @@
                 </li>
             @endforeach
         </ol>
-        <p class="mt-2 text-center text-sm text-gray-700 @lg:hidden" aria-hidden="true">
+        <p class="mt-2 text-center text-sm text-gray-700 @sm:hidden" aria-hidden="true">
             @if ($order->lifecycle === 'cancelled') Dibatalkan
             @elseif ($currentPosition !== false) Langkah {{ $currentPosition + 1 }} dari 5 · <strong>{{ $steps[$currentPosition]['label'] }}</strong>
             @else Pesanan selesai

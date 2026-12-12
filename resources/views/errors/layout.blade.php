@@ -29,7 +29,7 @@
 <body class="flex min-h-full flex-col bg-white font-sans text-brand-black antialiased" data-error-page="{{ $code }}">
     <header class="border-b border-gray-200 px-4 py-4">
         <div class="mx-auto flex max-w-xl items-center">
-            <a href="{{ $home }}" aria-label="{{ $inAdmin ? 'Qammaris Admin' : 'Qammaris Perfumes, ke katalog' }}" class="inline-flex min-h-11 items-center">
+            <a href="{{ $home }}" aria-label="{{ $inAdmin ? 'Qammaris Admin' : 'Qammaris Perfumes, ke katalog' }}" class="inline-flex min-h-11 min-w-11 items-center">
                 <img src="{{ asset('images/logo-black-192.webp') }}" alt="Qammaris Perfumes" class="h-8 w-auto">
             </a>
         </div>

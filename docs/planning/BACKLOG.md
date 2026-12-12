@@ -74,7 +74,7 @@ Owner 2026-12-02 (via the App orchestrator, card #205): the store moves from Maj
 
 Owner 2026-12-12 ("UI kepotong itu sekalian diperbaikin aja", plus the error pages; card #247), from the pre-release audit (WEB-11 to WEB-16). Same root cause as ADM-06: screen breakpoints used inside a column that the admin sidebar (from `md`) makes narrow. Each block now follows its own width (`@container`, Tailwind v4):
 
-- **Order page stepper (WEB-11):** step labels from a 32rem stepper, up to two lines (`line-clamp-2`, no `truncate`); narrower, the "Langkah x dari 5" line.
+- **Order page stepper (WEB-11):** step labels from a 24rem stepper (768 and 834 included), up to two lines (`line-clamp-2`, no `truncate`); narrower, the "Langkah x dari 5" line.
 - **Pesanan Online header (WEB-12):** the explanatory sentence under the title is gone (minimal text); the buttons sit beside the title only from a 48rem header and otherwise wrap below it, labels never break. Customer names in the list may take two lines instead of an ellipsis.
 - **Produk list (WEB-13):** five-column table from a 56rem list, otherwise the stacked rows with Ubah/Arsip (iPad portrait and laptop 1024 now use these); pagination wraps and uses the smallest window.
 - **Pelanggan detail (WEB-14):** one column that never grows past the screen (`minmax(0,1fr)`), two columns from 56rem; order summaries up to two lines.

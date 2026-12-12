@@ -12,7 +12,7 @@ Screenshots kept here: 390, 834 (admin pages) and 1440, `before-*` from `main` (
 
 | Item | Before | After |
 | --- | --- | --- |
-| WEB-11 order stepper | [390](before-pesanan-detail-390x844.jpg) · [834](before-pesanan-detail-834x1194.jpg) · [1440](before-pesanan-detail-1440x900.jpg) | [390](after-pesanan-detail-390x844.jpg) · [834](after-pesanan-detail-834x1194.jpg) · [1440](after-pesanan-detail-1440x900.jpg) |
+| WEB-11 order stepper | [390](before-pesanan-detail-390x844.jpg) · [834](before-pesanan-detail-834x1194.jpg) · [1440](before-pesanan-detail-1440x900.jpg) | [390](after-pesanan-detail-390x844.jpg) · [768](after-pesanan-detail-768x1024.jpg) · [834](after-pesanan-detail-834x1194.jpg) · [1440](after-pesanan-detail-1440x900.jpg) |
 | WEB-12 Pesanan Online header | [390](before-pesanan-daftar-390x844.jpg) · [834](before-pesanan-daftar-834x1194.jpg) · [1440](before-pesanan-daftar-1440x900.jpg) | [390](after-pesanan-daftar-390x844.jpg) · [834](after-pesanan-daftar-834x1194.jpg) · [1440](after-pesanan-daftar-1440x900.jpg) |
 | WEB-13 Produk list | [390](before-produk-390x844.jpg) · [834](before-produk-834x1194.jpg) · [1440](before-produk-1440x900.jpg) | [390](after-produk-390x844.jpg) · [834](after-produk-834x1194.jpg) · [1440](after-produk-1440x900.jpg) |
 | WEB-14 Pelanggan detail | [390](before-pelanggan-detail-390x844.jpg) · [834](before-pelanggan-detail-834x1194.jpg) · [1440](before-pelanggan-detail-1440x900.jpg) | [390](after-pelanggan-detail-390x844.jpg) · [834](after-pelanggan-detail-834x1194.jpg) · [1440](after-pelanggan-detail-1440x900.jpg) |
@@ -24,6 +24,8 @@ Screenshots kept here: 390, 834 (admin pages) and 1440, `before-*` from `main` (
 | WEB-16 429 | [390](before-429-390x844.jpg) · [1440](before-429-1440x900.jpg) | [390](after-429-390x844.jpg) · [1440](after-429-1440x900.jpg) |
 
 The 419-on-checkout shots: cart filled, name and phone typed, session cookie removed, then "Pilih pembayaran"/"Pesan" pressed. Before: Laravel's dark "Page Expired" with no way back (the cart lived only in the expired session). After: back on the checkout with the cart (from the backup cookie), the typed name and phone, and "Sesi habis. Periksa pesanan, lalu tekan lagi."
+
+QC round 1 (same day): the stepper labels now show from a 24rem stepper, so 768 and 834 keep them (measured: at most two lines, about 81 px and 94 px a step, nothing clipped; 390 keeps the "Langkah x dari 5" line). The error page logo link is 44×44.
 
 ## Tests
 

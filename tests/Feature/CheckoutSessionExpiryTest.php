@@ -8,6 +8,7 @@ use App\Models\OnlineOrder;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Support\CartBackup;
+use App\Support\PaymentMethods;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
@@ -52,12 +53,12 @@ class CheckoutSessionExpiryTest extends TestCase
         $this->app['session']->driver()->flush();
     }
 
-    private function postExpired(array $data)
+    private function postExpired(array $data, array $headers = ['Sec-Fetch-Site' => 'same-origin'])
     {
         // Outside unit-test mode the CSRF check runs; the stale page posts no valid token.
         $this->app['env'] = 'local';
 
-        return $this->post(route('cart.checkout'), $data + ['_token' => 'token-lama']);
+        return $this->post(route('cart.checkout'), $data + ['_token' => 'token-lama'], $headers);
     }
 
     private function form(): array
@@ -138,6 +139,59 @@ class CheckoutSessionExpiryTest extends TestCase
         $this->app['env'] = 'testing';
         $page = $this->withCookie(CartBackup::COOKIE, json_encode([$variant->id => 2]))->get(route('cart.checkout.show'))->assertOk();
         $page->assertSee('Oud Sintetis')->assertSee('Sesi habis. Periksa pesanan, lalu tekan lagi.')->assertSee('value="Pembeli Sintetis"', false);
+    }
+
+    public function test_a_post_from_another_site_is_redirected_without_the_typed_data(): void
+    {
+        $variant = $this->variant('Oud Sintetis');
+        $this->expireSession();
+
+        $this->withCookie(CartBackup::COOKIE, json_encode([$variant->id => 1]))
+            ->postExpired($this->form(), ['Sec-Fetch-Site' => 'cross-site', 'Origin' => 'https://situs-lain.example'])
+            ->assertRedirect(route('cart.checkout.show'))->assertSessionMissing('_old_input');
+
+        // A browser without Sec-Fetch-Site still counts as this site when its Origin is this host.
+        $this->postExpired($this->form(), ['Origin' => url('/')])
+            ->assertRedirect(route('cart.checkout.show'))->assertSessionHasInput('customer_name', 'Pembeli Sintetis');
+    }
+
+    public function test_a_placed_order_clears_the_backup_and_the_cart_does_not_come_back(): void
+    {
+        $variant = $this->variant('Oud Sintetis', 150000);
+        $this->withCookie(CartBackup::COOKIE, json_encode([$variant->id => 1]))
+            ->withSession(['cart' => [$variant->id => ['variant_id' => $variant->id, 'quantity' => 1]]])
+            ->get(route('cart.checkout.show'))->assertOk();
+
+        $response = $this->post(route('cart.checkout'), ['customer_name' => 'Pembeli Sintetis', 'customer_phone' => '080000000101',
+            'delivery' => 'pickup', 'packaging' => 'paperbag', 'payment_preference' => PaymentMethods::available()[0],
+            'checkout_quote' => session('checkout_quote'), 'checkout_key' => session('checkout_key')]);
+
+        $response->assertSessionHasNoErrors();
+        $order = OnlineOrder::sole();
+        $response->assertRedirect(route('orders.customer.show', $order->customer_token_encrypted));
+        $response->assertCookieExpired(CartBackup::COOKIE);
+
+        // The browser dropped the cookie; later, with the session gone, the cart stays empty.
+        $this->defaultCookies = [];
+        $this->expireSession();
+        $this->get(route('cart.index'))->assertOk()->assertDontSee('Oud Sintetis');
+        $this->assertNull(session('cart'));
+        $this->postExpired($this->form())->assertRedirect(route('cart.index'));
+        $this->assertSame(1, OnlineOrder::count());
+    }
+
+    public function test_the_backup_holds_at_most_fifty_lines_and_is_not_rewritten_on_every_page(): void
+    {
+        $cart = [];
+        foreach (range(1, 60) as $id) {
+            $cart[$id] = ['variant_id' => $id, 'quantity' => 1];
+        }
+        $kept = CartBackup::compact($cart);
+        $this->assertCount(50, $kept);
+        $this->assertSame(range(1, 50), array_keys($kept));
+
+        $this->withSession(['cart' => $cart])->withCookie(CartBackup::COOKIE, json_encode($kept))
+            ->get(route('products.index'))->assertOk()->assertCookieMissing(CartBackup::COOKIE);
     }
 
     public function test_pesan_with_only_a_new_token_keeps_the_session_cart(): void

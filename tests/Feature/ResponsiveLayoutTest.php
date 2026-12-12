@@ -43,9 +43,9 @@ class ResponsiveLayoutTest extends TestCase
         $page = $this->html($this->actingAs($this->admin)->get(route('admin.orders.show', $this->v2Order()))->assertOk());
 
         $this->assertStringContainsString('<nav aria-label="Tahap pesanan" class="@container ', $page);
-        $this->assertSame(5, substr_count($page, 'text-balance break-words @lg:block'));
+        $this->assertSame(5, substr_count($page, 'text-balance break-words @sm:block'));
         $this->assertSame(5, substr_count($page, '><span class="line-clamp-2">'));
-        $this->assertStringContainsString('<p class="mt-2 text-center text-sm text-gray-700 @lg:hidden" aria-hidden="true">', $page);
+        $this->assertStringContainsString('<p class="mt-2 text-center text-sm text-gray-700 @sm:hidden" aria-hidden="true">', $page);
         $this->assertStringNotContainsString('truncate text-xs sm:block', $page);
     }
 

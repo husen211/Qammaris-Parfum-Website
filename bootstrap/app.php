@@ -63,9 +63,16 @@ return Application::configure(basePath: dirname(__DIR__))
                 return null;
             }
             $hasCart = ($request->hasSession() && $request->session()->get('cart', []) !== []) || CartBackup::stored($request) !== [];
+            // Typed data is kept only for a post from this site's own page, so another site cannot fill the checkout.
+            $origin = $request->headers->get('Origin');
+            $ownPage = $request->headers->get('Sec-Fetch-Site') === 'same-origin'
+                || ($origin !== null && parse_url($origin, PHP_URL_HOST) === $request->getHost());
+            $redirect = redirect()->route($hasCart ? 'cart.checkout.show' : 'cart.index');
+            if ($ownPage) {
+                $redirect->withInput($request->except(['_token', 'checkout_quote', 'checkout_key']));
+            }
 
-            return redirect()->route($hasCart ? 'cart.checkout.show' : 'cart.index')
-                ->withInput($request->except(['_token', 'checkout_quote', 'checkout_key']))
+            return $redirect
                 ->with('error', $hasCart ? 'Sesi habis. Periksa pesanan, lalu tekan lagi.' : 'Sesi habis dan keranjang kosong. Pilih produk lagi.')
                 ->header('Cache-Control', 'no-store, private');
         });
