@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Actions\Orders\ChangeOnlineOrder;
 use App\Actions\Orders\MemberRedemptions;
 use App\Actions\Orders\OnlineOrderAdjustments;
 use App\Actions\Orders\OnlineOrderDetails;
@@ -154,6 +155,8 @@ class StaffOrderMemberRedemptionTest extends TestCase
         $order->refresh();
         $this->assertTrue($order->member_redemption_pending['unsure']);
         $this->assertNull($order->memberRedemption());
+        // Right after: the result says it once; on the next visit a standing line keeps saying it.
+        $this->get(route('admin.orders.show', $order))->assertSee(MemberRedemptions::UNSURE)->assertDontSee('data-member-unsure', false)->assertSee('data-member-release', false);
         $this->get(route('admin.orders.show', $order))->assertSee('Belum pasti tercatat di Qammaris App.')->assertSee('data-member-release', false);
 
         // No payment and no packing until the App's state is known.
@@ -241,6 +244,20 @@ class StaffOrderMemberRedemptionTest extends TestCase
         $this->get(route('admin.orders.show', $order))->assertSee('data-member-applied', false)->assertDontSee('data-member-release', false);
         $this->post(route('admin.orders.v2.member-redemption.release', $order), ['revision' => $order->revision])->assertSessionHas('order_notice.message', 'Barang sudah dipacking.');
         $this->assertSame('-20000.00', $order->refresh()->memberRedemption()->amount);
+    }
+
+    public function test_with_the_switch_off_points_already_used_can_still_go_back(): void
+    {
+        $order = $this->memberOrder();
+        $this->actingAs($this->staff)->post(route('admin.orders.v2.member-redemption', $order), ['revision' => $order->revision, 'points' => 80]);
+        config(['orders.member_redeem.enabled' => false]);
+        $this->calls = [];
+        $this->get(route('admin.orders.show', $order))->assertSee('data-member-applied', false)->assertSee('data-member-release', false)->assertDontSee('name="points"', false);
+        $this->assertSame([], $this->calls, 'no balance is read with the switch off');
+        $this->post(route('admin.orders.v2.member-redemption', $order), ['revision' => $order->refresh()->revision, 'points' => 10])->assertSessionHas('order_notice.message', 'Fitur poin member belum aktif.');
+        $this->post(route('admin.orders.v2.member-redemption.release', $order), ['revision' => $order->refresh()->revision])->assertSessionHas('order_notice.type', 'success');
+        $this->assertNull($order->refresh()->memberRedemption());
+        $this->assertTrue(ChangeOnlineOrder::changeable($order));
     }
 
     public function test_a_new_number_after_points_were_used_only_offers_lepas(): void

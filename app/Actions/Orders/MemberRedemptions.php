@@ -160,7 +160,8 @@ class MemberRedemptions
                     return 'Tidak ada poin atau voucher di pesanan ini.';
                 }
 
-                return self::enabled() ? self::releaseRefusal($order) : 'Fitur poin member belum aktif.';
+                // Also with the switch off: points already on an order can always go back (only new use is switched off).
+                return app(QammarisAppClient::class)->configured() ? self::releaseRefusal($order) : 'Qammaris App belum tersambung.';
             });
 
             return $this->send($order, $actor);

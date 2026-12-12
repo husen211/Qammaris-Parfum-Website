@@ -38,7 +38,7 @@ Only `GET /orders/{id}` and the `order` in write responses carry the fields. `GE
 
 ## What the App must do
 
-- Count a paid order's goods for the member with `member.phone`, from its own `online_order_sales` ledger. A number that is no member counts for nobody; the Website does not create members.
+- Count a paid order's goods for the member with `member.phone`, from its own `online_order_sales` ledger. A number that is no member counts for nobody here; the Website never creates members itself (since MEMBER-02 the App makes a buyer who is not a member yet an App member when it records the order, App QRM-873).
 - Resolve the number to its own member when it records the sale and keep only that: the App never stores, caches or logs the number itself. A later `null` (the customer's data was removed, or the order was cancelled) does not undo a sale already counted.
 - A number can change between two reads while the order is open. The App follows the number of the revision it records the sale from.
 - `shipping_benefit` is information for reports; it changes no total. `total` already excludes the waived ongkir. Its `tier` describes the waiver when the ongkir was priced, not the member: a checkout price kept after the order's number changed still names the tier of the number it was priced for.

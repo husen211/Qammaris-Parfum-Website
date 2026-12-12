@@ -141,6 +141,20 @@ An ongkir staff typed (OnlineOrderDetails::updateByAdmin, ChangeOnlineOrder): Me
 
 `OnlineOrder::shippingBenefitLabel()` names the benefit on the customer page, the WhatsApp messages and the staff order page while the ongkir is still the free one. `resources/js/checkout-shipping.js` sends the typed number and kelurahan with an instant price request and prices again when either changes, only while `memberBenefits` is true in the page config. No table or column was added. Staff pages (Pelanggan, the order's "Data penerima") show `MemberBenefits::tierLabel()` ("Member Gold") from the same cached lookup.
 
+Member points and App vouchers on staff orders (MEMBER-02 step 4, flag `ORDERS_MEMBER_REDEEM`, App plan 0040, [r4.8 note](../integrations/R4_8_DRAFT_MEMBER_REDEMPTION.md)):
+
+```text
+GET staff order page -> memberBox(): MemberRedemptions::applyRefusal(order) / releaseRefusal(order)
+  -> MemberRedemptions::wallet(order) -> QammarisAppClient::memberWallet(phone, order public id)   (fresh, no cache)
+POST member-redemption (points, voucher_ids) -> MemberRedemptions::apply
+  -> lock per order -> mutateV2: write member_redemption_pending (revision checked)
+  -> QammarisAppClient::putMemberRedemption (declarative)    4xx = nothing changed; timeout/5xx = pending.unsure
+  -> mutateV2: one approved adjustment kind member_redemption (amount = -App discount, details = App answer)
+POST member-redemption/release -> DELETE at the App -> adjustment removed
+```
+
+Qammaris App keeps the point and voucher ledger; the Website stores only the App's answer. Payment (`RecordOnlineOrderMoney::recordPayment`) and packing refuse while `member_redemption_pending` is set; `ChangeOnlineOrder` refuses while the order holds points or vouchers. Cancel calls nothing: the App releases when it reads the cancelled order.
+
 ## Cart, recipient checkout, and UI navigation
 
 ```text

@@ -25,6 +25,7 @@ use App\Models\OnlineOrder;
 use App\Models\OnlineOrderIssue;
 use App\Models\ProductVariant;
 use App\Models\StorePaymentAccount;
+use App\Services\QammarisAppClient;
 use App\Support\DeliveryPin;
 use App\Support\InquiryWhatsApp;
 use App\Support\MapsLink;
@@ -609,13 +610,14 @@ class AdminOnlineOrderV2Controller extends Controller
      */
     private function memberBox(OnlineOrder $order): ?array
     {
-        if (! MemberRedemptions::enabled() || $order->created_by === null || ! $order->isV2()) {
+        if ($order->created_by === null || ! $order->isV2() || ! app(QammarisAppClient::class)->configured()) {
             return null;
         }
         $row = $order->memberRedemption();
         $pending = $order->member_redemption_pending;
+        // With the switch off only what an order already holds is shown, so it can still be given back.
         $applyRefusal = MemberRedemptions::applyRefusal($order);
-        if ($row === null && $pending === null && $applyRefusal !== null) {
+        if ($row === null && $pending === null && (! MemberRedemptions::enabled() || $applyRefusal !== null)) {
             return null;
         }
         // Points held for one number while the order now has another: only Lepas (the App refuses another member).

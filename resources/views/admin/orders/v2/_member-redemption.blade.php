@@ -11,6 +11,8 @@
     $rpWhole = fn (int $rupiah) => \App\Support\Rupiah::format(\App\Support\Rupiah::decimal($rupiah * 100));
     $chosenPoints = old('_section') === 'poin-member' ? old('points') : ($intent['points'] ?? ($details['points'] ?? null));
     $chosenVouchers = old('_section') === 'poin-member' ? (array) old('voucher_ids', []) : ($intent['voucher_ids'] ?? collect($details['vouchers'] ?? [])->pluck('id')->all());
+    // The result of the last Pakai/Lepas already says what happened; the standing lines below would only repeat it.
+    $noticeHere = session('order_notice.section') === 'poin-member';
 @endphp
 <div id="poin-member" class="mt-3 scroll-mt-20 rounded-lg border border-gray-200 p-3 text-sm" data-member-redemption>
     <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -21,14 +23,11 @@
     </div>
     @include('admin.orders.v2._notice', ['section' => 'poin-member'])
 
-    @if ($intent && ($intent['unsure'] ?? false))
+    @if ($intent && ($intent['unsure'] ?? false) && ! $noticeHere)
         <p class="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900" role="status" data-member-unsure>Belum pasti tercatat di Qammaris App. Tekan Pakai atau Lepas lagi.</p>
     @endif
     @if ($row)
-        <p class="mt-2 flex items-baseline justify-between gap-3" data-member-applied>
-            <span class="min-w-0 break-words text-gray-700">{{ collect([($details['points'] ?? 0) > 0 ? $details['points'].' poin' : null])->merge(collect($details['vouchers'] ?? [])->pluck('label'))->filter()->join(' · ') }}</span>
-            <span class="shrink-0 font-semibold tabular-nums">{{ format_rupiah($row->amount) }}</span>
-        </p>
+        <p class="mt-2 break-words text-gray-700" data-member-applied>Dipakai: {{ collect([($details['points'] ?? 0) > 0 ? $details['points'].' poin' : null])->merge(collect($details['vouchers'] ?? [])->pluck('label'))->filter()->join(' · ') }}</p>
     @endif
     @if ($memberBox['numberChanged'])
         <p class="mt-1 text-xs text-amber-800" data-member-number-changed>Nomor berubah. Lepas dulu.</p>
@@ -36,7 +35,7 @@
 
     @if ($memberBox['editable'])
         @if ($wallet['state'] === 'unavailable')
-            <p class="mt-2 text-gray-600" data-member-unavailable>Qammaris App tidak menjawab. Muat ulang.</p>
+            @unless ($noticeHere)<p class="mt-2 text-gray-600" data-member-unavailable>Qammaris App tidak menjawab. Muat ulang.</p>@endunless
         @elseif ($wallet['state'] === 'not_member')
             <p class="mt-2 text-gray-600" data-member-none>Belum member.</p>
         @else
@@ -55,7 +54,7 @@
                 @if ($wallet['vouchers'] !== [])
                     <fieldset>
                         <legend class="text-xs font-medium text-gray-700">Voucher</legend>
-                        <div class="mt-1 grid gap-2 sm:grid-cols-2">
+                        <div class="mt-1 grid gap-2">
                             @foreach ($wallet['vouchers'] as $voucher)
                                 <label class="flex min-h-11 cursor-pointer items-start gap-2.5 rounded-lg border border-gray-300 bg-white p-2.5 has-[:checked]:border-gray-900 has-[:checked]:bg-gray-50" data-member-voucher="{{ $voucher['kind'] }}">
                                     <input type="checkbox" name="voucher_ids[]" value="{{ $voucher['id'] }}" data-value="{{ $voucher['value'] }}" class="mt-0.5 h-5 w-5 shrink-0 accent-gray-900" @checked(in_array($voucher['id'], $chosenVouchers, true))>
@@ -68,12 +67,18 @@
                         </div>
                     </fieldset>
                 @endif
-                <button class="{{ $primary }}" data-busy-label="Menyimpan…">Pakai</button>
+                <div class="flex gap-2">
+                    <button class="{{ $primary }} flex-1" data-busy-label="Menyimpan…" data-member-apply>Pakai</button>
+                    @if ($memberBox['releasable'])
+                        <button class="{{ $secondary }} min-h-12" formaction="{{ route('admin.orders.v2.member-redemption.release', $order) }}" formnovalidate data-busy-label="Melepas…" data-member-release>Lepas</button>
+                    @endif
+                </div>
             </form>
         @endif
     @endif
 
-    @if ($memberBox['releasable'])
+    {{-- Lepas outside the form when points can no longer be added (paid, number changed, App not answering). --}}
+    @if ($memberBox['releasable'] && ! ($memberBox['editable'] && ($wallet['state'] ?? null) === 'member'))
         <form method="POST" action="{{ route('admin.orders.v2.member-redemption.release', $order) }}" class="mt-2"
             @unless ($memberBox['editable']) data-confirm="Kembalikan poin & voucher ke member? Total pesanan naik." @endunless>
             @csrf {!! $hidden('poin-member') !!}
