@@ -26,6 +26,7 @@ class OrderSurchargeLockTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->withoutVite();
         $this->staff = User::factory()->create(['role' => User::ROLE_STAFF_ORDER])->fresh();
     }
 
