@@ -3,13 +3,8 @@
     // by its own width (@container), not the screen: full-width rows where it is narrow (the order page's right column,
     // phones, iPad), three equal tiles only from 42rem, so a label never wraps word by word or gets cut.
     // ORD-30: amber while nothing is chosen, red when "Buat pesanan" was pressed without a choice (ui/order-fulfillment-choice.js).
-    $fulfillment = (string) ($fulfillment ?? '');
-    $error ??= null;
-    $hints ??= [];
-    $prompt ??= true;
-    $legendClass ??= 'block text-sm font-medium text-gray-700';
-    $legend ??= 'Cara menerima';
-    $class ??= '';
+    // Every caller passes all of these: @include also hands down the parent view's variables, so no defaults here.
+    $fulfillment = (string) $fulfillment;
 @endphp
 <fieldset class="{{ $class }}" data-fulfillment-choice @if ($error) aria-describedby="fulfillment-error" @endif>
     <legend class="{{ $legendClass }}">{{ $legend }}</legend>
