@@ -46,9 +46,13 @@ class StaffFulfillmentChoiceTest extends TestCase
 
         $this->assertStringNotContainsString('<select id="fulfillment"', $page);
         foreach (OnlineOrder::FULFILLMENTS as $value => $label) {
-            $this->assertMatchesRegularExpression('/<input type="radio" name="fulfillment" value="'.$value.'" class="sr-only" data-label="'.preg_quote($label, '/').'" >/', $page);
-            $this->assertStringContainsString('<span>'.$label.'</span>', $page);
+            $this->assertMatchesRegularExpression('/<input type="radio" name="fulfillment" value="'.$value.'" class="sr-only" data-label="'.preg_quote($label, '/').'" data-fulfillment >/', $page);
+            $this->assertStringContainsString('data-choice-label>'.$label.'</span>', $page);
         }
+        // ADM-06: sized by its own width (rows when narrow, three tiles from 42rem), not by the screen.
+        $this->assertStringContainsString('<div class="@container mt-1"> <div data-fulfillment-group', $page);
+        $this->assertStringContainsString('@2xl:grid-cols-3', $page);
+        $this->assertStringNotContainsString('sm:grid-cols-3', $page);
         $this->assertStringContainsString('data-fulfillment-group data-unchosen="true"', $page);
         $this->assertStringContainsString('data-fulfillment-prompt >Pilih cara menerima dulu. Kolom alamat muncul setelah ini.</p>', $page);
         // Address, kode pos and the Titik antar card stay hidden until a way of receiving is chosen.
@@ -96,7 +100,7 @@ class StaffFulfillmentChoiceTest extends TestCase
 
         // Data penerima shows the luar kota choice, the card with its map, and a far pin without a Palu kecamatan.
         $page = $this->html($this->get(route('admin.orders.show', $made))->assertOk());
-        $this->assertMatchesRegularExpression('/value="intercity" class="sr-only" data-label="Kirim ke luar kota" checked/', $page);
+        $this->assertMatchesRegularExpression('/value="intercity" class="sr-only" data-label="Kirim ke luar kota" data-fulfillment checked/', $page);
         $this->assertStringContainsString('data-fulfillment-group data-unchosen="false"', $page);
         $this->assertStringContainsString('data-fulfillment-prompt hidden', $page);
         $this->assertMatchesRegularExpression('/Titik terbaca: ±\d+,\d km dari toko<\/p>/', $page);
@@ -111,8 +115,13 @@ class StaffFulfillmentChoiceTest extends TestCase
         $this->assertStringContainsString('data-fulfillment-choice', $page);
         $this->assertStringNotContainsString('data-local-fields', $page);
         foreach (OnlineOrder::FULFILLMENTS as $label) {
-            $this->assertStringContainsString($label, $page);
+            $this->assertStringContainsString('data-choice-label>'.$label.'</span>', $page);
         }
+        // ADM-06: the same picker as Data penerima (one partial), with the short hints under the labels.
+        $this->assertStringContainsString('data-fulfillment-group data-unchosen="false"', $page);
+        $this->assertStringContainsString('@2xl:grid-cols-3', $page);
+        $this->assertStringContainsString('Kurir instan</span>', $page);
+        $this->assertStringNotContainsString('data-fulfillment-prompt', $page);
 
         $this->post(route('admin.orders.v2.change', $order), ['revision' => $order->fresh()->revision, 'fulfillment' => 'intercity',
             'address' => 'Jl. Sintetis Makassar No. 1', 'wilayah_kode' => self::KARUWISI, 'location_url' => self::PETOBO,

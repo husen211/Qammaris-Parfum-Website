@@ -84,18 +84,8 @@
         <section class="{{ $card }}" aria-labelledby="shipping-title">
             <h2 id="shipping-title" class="text-base font-semibold text-gray-900">2. Pengiriman</h2>
             {{-- ORD-30: the same three choices as Buat pesanan and Data penerima (ui/order-fulfillment-choice.js adds the coverage notice). --}}
-            <fieldset class="mt-2" data-fulfillment-choice>
-                <legend class="sr-only">Cara menerima pesanan</legend>
-                <div class="grid gap-2 sm:grid-cols-3" data-fulfillment-group>
-                    @foreach (['pickup' => ['store', 'Tanpa ongkir'], 'local_delivery' => ['scooter', 'Kurir instan'], 'intercity' => ['truck', 'J&T']] as $value => [$iconName, $hint])
-                        <label class="group/choice flex min-h-14 cursor-pointer items-center gap-3 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm hover:border-gray-500 has-[:checked]:border-black has-[:checked]:bg-black has-[:checked]:text-white has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-black/30 has-[:focus-visible]:ring-offset-2">
-                            <input type="radio" name="fulfillment" value="{{ $value }}" class="sr-only" data-label="{{ \App\Models\OnlineOrder::FULFILLMENTS[$value] }}" @checked($fulfillment === $value) data-fulfillment>
-                            <x-icon :name="$iconName" class="h-5 w-5 shrink-0 text-gray-500 group-has-[:checked]/choice:text-white" />
-                            <span class="min-w-0"><span class="block text-base font-semibold">{{ \App\Models\OnlineOrder::FULFILLMENTS[$value] }}</span><span class="block text-xs opacity-80">{{ $hint }}</span></span>
-                        </label>
-                    @endforeach
-                </div>
-            </fieldset>
+            @include('admin.orders._fulfillment-choice', ['fulfillment' => $fulfillment, 'error' => $errors->first('fulfillment') ?: null, 'prompt' => false, 'class' => 'mt-2',
+                'legend' => 'Cara menerima pesanan', 'legendClass' => 'sr-only', 'hints' => ['pickup' => 'Tanpa ongkir', 'local_delivery' => 'Kurir instan', 'intercity' => 'J&T']])
 
             <div class="mt-4 space-y-3" data-delivery-fields @if ($fulfillment === 'pickup') hidden @endif>
                 <label class="block text-sm font-medium text-gray-700">Alamat
