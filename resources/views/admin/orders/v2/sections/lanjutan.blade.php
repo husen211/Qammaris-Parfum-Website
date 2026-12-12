@@ -3,7 +3,7 @@
 @php($pendingAdjustments = $order->adjustments->where('status', 'pending')->count())
 <details id="lanjutan" class="{{ $card }}" @if ($isOpen('harga') || $isOpen('batal') || ($pendingAdjustments > 0 && auth()->user()->can('orders.approve-adjustment'))) open @endif>
     <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2">
-        <span><span class="block text-base font-semibold text-gray-900">Opsi lanjutan</span><span class="block text-sm text-gray-600">{{ $pendingAdjustments > 0 ? $pendingAdjustments.' penyesuaian harga menunggu persetujuan' : 'Penyesuaian harga, poin member, batalkan pesanan' }}</span></span>
+        <span><span class="block text-base font-semibold text-gray-900">Opsi lanjutan</span><span class="block text-sm text-gray-600">{{ $pendingAdjustments > 0 ? $pendingAdjustments.' penyesuaian harga menunggu persetujuan' : 'Penyesuaian harga, batalkan pesanan' }}</span></span>
         @include('admin.orders.v2._chevron')
     </summary>
 
@@ -33,31 +33,21 @@
             </div>
         @endforeach
         @if ($open)
-            {{-- ADM-04: "Poin member" is a fixed rupiah discount from the customer's points and needs no reason. --}}
-            <form method="POST" action="{{ route('admin.orders.v2.adjustments', $order) }}" class="mt-2 grid gap-3 sm:grid-cols-3" data-confirm="Terapkan penyesuaian harga ini? Total pesanan langsung berubah." data-adjustment-form>
+            {{-- MEMBER-02 (Owner 2026-12-13): no "Poin member" type any more; points are only used through Qammaris App. --}}
+            <form method="POST" action="{{ route('admin.orders.v2.adjustments', $order) }}" class="mt-2 grid gap-3 sm:grid-cols-3" data-confirm="Terapkan penyesuaian harga ini? Total pesanan langsung berubah.">
                 @csrf {!! $hidden('harga') !!}
                 <label class="text-sm font-medium text-gray-700">Jenis
-                    <select name="direction" class="{{ $input }}" data-adjustment-direction>
+                    <select name="direction" class="{{ $input }}">
                         {{-- Tambahan only while the order can still ask for payment (OnlineOrder::chargesLocked()). --}}
-                        @foreach (array_filter(['discount' => 'Potongan', 'member_points' => 'Poin member', 'surcharge' => $surchargeLocked ? null : 'Tambahan']) as $value => $label)<option value="{{ $value }}" @selected(old('direction') === $value)>{{ $label }}</option>@endforeach
+                        @foreach (array_filter(['discount' => 'Potongan', 'surcharge' => $surchargeLocked ? null : 'Tambahan']) as $value => $label)<option value="{{ $value }}" @selected(old('direction') === $value)>{{ $label }}</option>@endforeach
                     </select>
                 </label>
                 <label class="text-sm font-medium text-gray-700">Nominal (Rp)<input name="amount" data-rupiah-input inputmode="numeric" required value="{{ old('amount') }}" class="{{ $input }}"></label>
-                <label class="text-sm font-medium text-gray-700" data-adjustment-reason @if (old('direction') === 'member_points') hidden @endif>Alasan<input name="reason" @if (old('direction') !== 'member_points') required @endif minlength="5" maxlength="300" value="{{ old('reason') }}" class="{{ $input }}"></label>
+                <label class="text-sm font-medium text-gray-700">Alasan<input name="reason" required minlength="5" maxlength="300" value="{{ old('reason') }}" class="{{ $input }}"></label>
                 <div class="sm:col-span-3"><button class="{{ $primary }}" data-busy-label="Menerapkan…">Terapkan penyesuaian</button>
                     <p class="mt-1 text-xs text-gray-500">Total langsung berubah dan tercatat di Riwayat.</p>
                     @if ($surchargeLocked)<p class="mt-1 text-xs text-gray-500" data-surcharge-locked>{{ \App\Models\OnlineOrder::CHARGES_LOCKED }}</p>@endif</div>
             </form>
-            <script>
-            // ADM-04: points need no reason; the field hides and stops being required.
-            document.querySelectorAll('[data-adjustment-form]').forEach((form) => {
-                const direction = form.querySelector('[data-adjustment-direction]');
-                const reason = form.querySelector('[data-adjustment-reason]');
-                const sync = () => { const points = direction.value === 'member_points'; reason.hidden = points; reason.querySelector('input').required = !points; };
-                direction.addEventListener('change', sync);
-                sync();
-            });
-            </script>
         @endif
     </section>
 

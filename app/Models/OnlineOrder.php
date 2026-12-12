@@ -532,7 +532,7 @@ class OnlineOrder extends Model
     /**
      * #250: once the goods are handed over, or a Biteship driver is booked and may pick them up, nothing asks for
      * payment again. A higher bill would leave the order handed over and unpaid, never Selesai. So the total may
-     * still go down (Potongan, Poin member) but never up: Tambahan, Ubah pesanan, paperbag, ongkir, change requests.
+     * still go down (Potongan) but never up: Tambahan, Ubah pesanan, paperbag, ongkir, change requests.
      */
     public function chargesLocked(): bool
     {
