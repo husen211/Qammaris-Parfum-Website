@@ -236,7 +236,7 @@ A route-table test fails if any new `admin.*` route lacks its area ability. ORD-
   - `App\Support\PhoneNumber` is the shared normalizer, also used by checkout.
 - Slice 5:
   - Keep columns on `online_orders`. Ops live in `OnlineOrderFulfillment`; `keepState()` derives `expired`; the V2 normalizer converts/releases the keep.
-  - `online_order_adjustments` + `OnlineOrderAdjustments`: request; approve/reject under gate `orders.approve-adjustment`, Super Admin. Approved amounts enter `customerTotal()`. A positive amount is refused once `surchargeLocked()` (handover not pending or Biteship driver booked), because it would leave a handed-over order unpaid (#250).
+  - `online_order_adjustments` + `OnlineOrderAdjustments`: request; approve/reject under gate `orders.approve-adjustment`, Super Admin. Approved amounts enter `customerTotal()`. #250: `OnlineOrder::chargesLocked()` (handed over or `biteshipBusy()`) is the one rule that the bill may not go up: `MutatesV2Order::mutateV2` compares `customerTotal()` before and after every V2 change and refuses a rise (`OnlineOrder::CHARGES_LOCKED`), covering Tambahan, paperbag and ongkir in `updateByAdmin`, and change requests; `ChangeOnlineOrder` and the adjustment form use the same helper. `OnlineOrderV2State::snapshotPackagingFee()` runs before money is worked out, so a paperbag switch counts in the same change. `OnlineOrderMoney::basePaymentFromLedger` treats an order that took money and now owes 0 as paid.
   - `online_order_change_requests` + `OnlineOrderChangeRequests`.
   - Shared V2 lock/revision/settle: `Concerns\MutatesV2Order`.
 - `App\Support\OnlineOrderState` is the single rule set for `queue`, flags and `canComplete`, matching contract r4.1 §7/§9 and Owner R8.

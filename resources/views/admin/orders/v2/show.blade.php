@@ -272,10 +272,16 @@
                                 @endforeach
                             </dl>
                             @if ($change->status === 'pending')
+                                {{-- #250: a paperbag added once charges are locked would raise the bill; only Tolak is left. --}}
+                                @php($raisesBill = $order->chargesLocked() && ($change->changes['packaging'] ?? null) === 'paperbag' && $order->packaging !== 'paperbag')
                                 <div class="mt-2 grid gap-2 sm:grid-cols-2">
-                                    <form method="POST" action="{{ route('admin.orders.v2.change-requests.decide', [$order, $change->id, 'approve']) }}" data-confirm="Terapkan perubahan ini ke pesanan?">
-                                        @csrf {!! $hidden('perubahan') !!}<button class="{{ $secondary }} w-full" data-busy-label="…">Terapkan</button>
-                                    </form>
+                                    @if ($raisesBill)
+                                        <p class="text-xs text-gray-600 sm:self-center" data-change-locked>{{ OnlineOrder::CHARGES_LOCKED }}</p>
+                                    @else
+                                        <form method="POST" action="{{ route('admin.orders.v2.change-requests.decide', [$order, $change->id, 'approve']) }}" data-confirm="Terapkan perubahan ini ke pesanan?">
+                                            @csrf {!! $hidden('perubahan') !!}<button class="{{ $secondary }} w-full" data-busy-label="…">Terapkan</button>
+                                        </form>
+                                    @endif
                                     <form method="POST" action="{{ route('admin.orders.v2.change-requests.decide', [$order, $change->id, 'reject']) }}" class="flex gap-2">
                                         @csrf {!! $hidden('perubahan') !!}<input name="note" required minlength="5" maxlength="300" placeholder="Alasan untuk customer" aria-label="Alasan menolak" class="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-3 text-base"><button class="{{ $secondary }}" data-busy-label="…">Tolak</button>
                                     </form>

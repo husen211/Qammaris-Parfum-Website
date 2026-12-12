@@ -507,6 +507,19 @@ class OnlineOrder extends Model
     }
 
     /** ORD-14: a Biteship driver is booked, or a booking started less than two minutes ago is still waiting for Biteship. */
+    /** #250: shown when a change would raise what the customer owes once the goods are out or a driver is booked. */
+    public const CHARGES_LOCKED = 'Barang sudah diserahkan atau kurir Biteship sudah dipesan, jadi tagihan tidak bisa naik lagi.';
+
+    /**
+     * #250: once the goods are handed over, or a Biteship driver is booked and may pick them up, nothing asks for
+     * payment again. A higher bill would leave the order handed over and unpaid, never Selesai. So the total may
+     * still go down (Potongan, Poin member) but never up: Tambahan, Ubah pesanan, paperbag, ongkir, change requests.
+     */
+    public function chargesLocked(): bool
+    {
+        return $this->handover_status === 'handed_over' || $this->biteshipBusy();
+    }
+
     public function biteshipBusy(): bool
     {
         $booking = $this->courier_booking ?? [];

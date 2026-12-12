@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Actions\Orders\OnlineOrderAdjustments;
+use App\Actions\Orders\OnlineOrderChangeRequests;
+use App\Actions\Orders\OnlineOrderDetails;
 use App\Actions\Orders\OnlineOrderFulfillment;
 use App\Exceptions\InvalidOrderTransition;
 use App\Models\OnlineOrder;
@@ -13,6 +15,7 @@ use Tests\Concerns\BuildsV2Orders;
 use Tests\TestCase;
 
 /**
+ * #250: once the goods are handed over or a Biteship driver is booked the bill may not go up (OnlineOrder::chargesLocked()).
  * A "Tambahan" makes the order unpaid. Once the goods are handed over (or a Biteship driver is booked and may pick
  * them up) nothing asks for payment again, so the order would sit handed over and unpaid, never Selesai. Same moment
  * Ubah pesanan stops. A discount stays allowed: it is the way to settle damaged goods.
@@ -91,7 +94,82 @@ class OrderSurchargeLockTest extends TestCase
         $pending = $order->adjustments()->create(['amount' => '50000.00', 'reason' => 'Tambahan lama', 'requested_by' => $this->staff->id, 'status' => 'pending']);
         $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN])->fresh();
 
+        $this->actingAs($owner)->get(route('admin.orders.show', $order))->assertSee('data-adjustment-locked', false)
+            ->assertDontSee(route('admin.orders.v2.adjustments.decide', [$order, $pending->id, 'approve']))->assertSee(route('admin.orders.v2.adjustments.decide', [$order, $pending->id, 'reject']));
         $this->assertThrows(fn () => app(OnlineOrderAdjustments::class)->approve($order->fresh(), $order->fresh()->revision, $owner, $pending->id), InvalidOrderTransition::class, OnlineOrderAdjustments::SURCHARGE_LOCKED);
         $this->assertSame(['pending', 'paid'], [$pending->fresh()->status, $order->fresh()->payment_status]);
+    }
+
+    public function test_super_admin_cannot_add_a_paperbag_after_handover(): void
+    {
+        $order = $this->handedOverWithOpenIssue();
+        $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN])->fresh();
+
+        $this->actingAs($owner)->get(route('admin.orders.show', $order))->assertSee('data-paperbag-locked', false)->assertSee('value="paperbag"  disabled', false);
+        $this->assertThrows(fn () => app(OnlineOrderDetails::class)->updateByAdmin($order->fresh(), $order->fresh()->revision, $owner, ['packaging' => 'paperbag']), InvalidOrderTransition::class, OnlineOrder::CHARGES_LOCKED);
+        $this->assertSame(['no_paperbag', '0.00', 'paid'], [$order->fresh()->packaging, $order->fresh()->packaging_fee, $order->fresh()->payment_status]);
+    }
+
+    public function test_a_paperbag_switch_counts_in_the_same_change(): void
+    {
+        // Before handover a Super Admin may still add a paperbag, and the order shows what is left to pay at once.
+        $order = $this->paidV2Order('pickup');
+        $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN])->fresh();
+        $order = app(OnlineOrderDetails::class)->updateByAdmin($order, $order->revision, $owner, ['packaging' => 'paperbag']);
+        $this->assertSame('unpaid', $order->payment_status);
+        $this->assertSame('unpaid', $order->fresh()->payment_status);
+    }
+
+    public function test_ongkir_cannot_go_up_after_handover(): void
+    {
+        $order = $this->handedOverWithOpenIssue();
+        $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN])->fresh();
+
+        $this->actingAs($owner)->post(route('admin.orders.v2.shipping', $order), ['revision' => $order->revision, 'shipping_fee' => '20.000', 'shipping_payer' => 'added_to_transfer'])
+            ->assertSessionHas('order_notice.message', OnlineOrder::CHARGES_LOCKED);
+        $this->assertSame(['paid', null], [$order->fresh()->payment_status, $order->fresh()->shipping_fee]);
+    }
+
+    public function test_a_paperbag_request_waits_while_a_driver_is_booked(): void
+    {
+        $order = $this->paidV2Order('local_delivery');
+        $order->forceFill(['courier_booking' => ['state' => 'active']])->save();
+        $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN])->fresh();
+        $paperbag = $order->changeRequests()->create(['changes' => ['packaging' => 'paperbag'], 'source' => 'customer']);
+
+        $this->actingAs($owner)->get(route('admin.orders.show', $order))->assertSee('data-change-locked', false)
+            ->assertDontSee(route('admin.orders.v2.change-requests.decide', [$order, $paperbag->id, 'approve']));
+        $this->assertThrows(fn () => app(OnlineOrderChangeRequests::class)->approve($order->fresh(), $order->fresh()->revision, $owner, $paperbag->id), InvalidOrderTransition::class, OnlineOrder::CHARGES_LOCKED);
+        $this->assertSame(['pending', 'no_paperbag', 'paid'], [$paperbag->fresh()->status, $order->fresh()->packaging, $order->fresh()->payment_status]);
+
+        // A change that does not raise the bill still goes through.
+        $paperbag->update(['status' => 'rejected']);
+        $note = $order->changeRequests()->create(['changes' => ['customer_note' => 'Titip ke satpam'], 'source' => 'customer']);
+        $order = app(OnlineOrderChangeRequests::class)->approve($order->fresh(), $order->fresh()->revision, $owner, $note->id);
+        $this->assertSame('Titip ke satpam', $order->customer_note);
+    }
+
+    public function test_all_goods_damaged_full_discount_returned_then_selesai(): void
+    {
+        $order = $this->handedOverWithOpenIssue();
+        $total = (int) round((float) $order->customerTotal());
+
+        $this->adjust($order, 'discount', (string) $total)->assertSessionHas('order_notice.type', 'success');
+        $this->assertSame(['0.00', 'paid'], [$order->fresh()->customerTotal(), $order->fresh()->payment_status]);
+        $this->actingAs($this->staff)->post(route('admin.orders.v2.overpayment', $order), ['revision' => $order->fresh()->revision, 'refund_method' => 'transfer'])
+            ->assertSessionHas('order_notice.type', 'success');
+        $this->assertSame(['active', 'paid'], [$order->fresh()->lifecycle, $order->fresh()->payment_status]);
+
+        $ops = app(OnlineOrderFulfillment::class);
+        $order = $ops->resolveIssue($order->fresh(), (string) $order->issues()->value('public_id'), $order->fresh()->revision, OrderActor::user($this->staff), 'Semua botol diganti uang');
+        $this->assertSame(['completed', 'paid'], [$order->lifecycle, $order->payment_status]);
+    }
+
+    public function test_an_order_that_never_took_money_is_not_settled_by_a_zero_total(): void
+    {
+        $order = $this->v2Order('pickup');
+        $total = (int) round((float) $order->customerTotal());
+        $this->adjust($order, 'discount', (string) $total)->assertSessionHas('order_notice.type', 'success');
+        $this->assertSame(['0.00', 'unpaid'], [$order->fresh()->customerTotal(), $order->fresh()->payment_status]);
     }
 }

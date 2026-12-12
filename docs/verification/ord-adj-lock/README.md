@@ -1,15 +1,46 @@
-# ORD-ADJ-LOCK: Tambahan tidak bisa sesudah barang diserahkan (#250)
+# ORD-ADJ-LOCK: tagihan tidak bisa naik sesudah barang diserahkan (#250)
 
-Pesanan pickup Lunas, kendala terbuka, sudah dipacking dan diserahkan ke customer (`active / handed_over / paid`). Data dan akun sintetis di salinan sqlite lokal, dihapus sesudahnya. Chrome headless, skala 2x.
+Satu aturan: sesudah barang diserahkan atau kurir Biteship dipesan (`OnlineOrder::chargesLocked()`), tagihan tidak boleh naik. Server menolak setiap perubahan V2 yang menaikkan total ("Barang sudah diserahkan atau kurir Biteship sudah dipesan, jadi tagihan tidak bisa naik lagi."). Tampilan tidak menawarkan kontrol yang menaikkan tagihan dan menulis alasannya.
 
-Sebelum: Opsi lanjutan → Penyesuaian harga menawarkan Tambahan; menerapkannya membuat pesanan Belum bayar tanpa langkah Pembayaran (macet).
-Sesudah: pilihan hanya Potongan dan Poin member, dengan satu baris "Barang sudah diserahkan atau kurir Biteship sudah dipesan, jadi Tambahan tidak bisa lagi." Server menolak Tambahan dengan pesan yang sama (juga saat kurir Biteship dipesan dan saat menyetujui pengajuan lama).
+Pesanan pickup Lunas, kendala terbuka, sudah dipacking dan diserahkan (`active / handed_over / paid`), dengan satu pengajuan Tambahan lama Rp25.000 dan satu permintaan customer "Pakai paperbag" yang menunggu. Data dan akun sintetis di salinan sqlite lokal, dihapus sesudahnya. Chrome headless, skala 2x, akun Super Admin.
+
+## Penyesuaian harga (Tambahan)
+
+Sebelum: pilihan Tambahan ditawarkan; menerapkannya membuat pesanan Belum bayar tanpa langkah Pembayaran.
+Sesudah: pilihan hanya Potongan dan Poin member, dengan satu baris alasan.
 
 | | 390 | 1440 |
 | --- | --- | --- |
 | Sebelum | ![](before-penyesuaian-diserahkan-390x844.jpg) | ![](before-penyesuaian-diserahkan-1440x900.jpg) |
 | Sesudah | ![](after-penyesuaian-diserahkan-390x844.jpg) | ![](after-penyesuaian-diserahkan-1440x900.jpg) |
 
-Pilihan dalam dropdown dicek lewat teks halaman: sebelum "Potongan/Poin member/Tambahan", sesudah "Potongan/Poin member".
+## Pengajuan Tambahan lama yang menunggu
 
-Tes: `tests/Feature/OrderSurchargeLockTest.php` (diserahkan, kurir Biteship dipesan, pesanan masih disiapkan tetap boleh, pengajuan lama tidak bisa disetujui sesudah serah terima).
+Sebelum: "Setujui" tampil tetapi hanya menghasilkan galat. Sesudah: tinggal Tolak, dengan alasan.
+
+| | 390 | 1440 |
+| --- | --- | --- |
+| Sebelum | ![](before-harga-menunggu-diserahkan-390x844.jpg) | ![](before-harga-menunggu-diserahkan-1440x900.jpg) |
+| Sesudah | ![](after-harga-menunggu-diserahkan-390x844.jpg) | ![](after-harga-menunggu-diserahkan-1440x900.jpg) |
+
+## Permintaan customer "Pakai paperbag"
+
+Sebelum: "Terapkan" tampil (saat kurir Biteship dipesan, menerapkannya menaikkan tagihan). Sesudah: tinggal Tolak, dengan alasan. Permintaan yang tidak menaikkan total tetap bisa diterapkan.
+
+| | 390 | 1440 |
+| --- | --- | --- |
+| Sebelum | ![](before-perubahan-diserahkan-390x844.jpg) | ![](before-perubahan-diserahkan-1440x900.jpg) |
+| Sesudah | ![](after-perubahan-diserahkan-390x844.jpg) | ![](after-perubahan-diserahkan-1440x900.jpg) |
+
+## Data penerima: Paperbag
+
+Sebelum: Super Admin bisa memilih "Pakai paperbag" sesudah serah terima (total naik Rp4.000, status Lunas basi). Sesudah: pilihan itu nonaktif, dengan alasan; "Tanpa paperbag" tetap bisa.
+
+| | 390 | 1440 |
+| --- | --- | --- |
+| Sebelum | ![](before-paperbag-diserahkan-390x844.jpg) | ![](before-paperbag-diserahkan-1440x900.jpg) |
+| Sesudah | ![](after-paperbag-diserahkan-390x844.jpg) | ![](after-paperbag-diserahkan-1440x900.jpg) |
+
+Ongkir: form ongkir memang tidak tampil sesudah serah terima; kenaikan lewat request langsung kini ditolak server (tes).
+
+Tes: `tests/Feature/OrderSurchargeLockTest.php` (10 tes; 8 gagal di kode `main`, 2 sisanya memastikan yang tetap boleh): Tambahan diserahkan dan kurir dipesan, Tambahan saat disiapkan tetap boleh, pengajuan lama, paperbag Super Admin sesudah serah terima, paperbag dihitung di perubahan yang sama, ongkir naik, permintaan paperbag saat kurir dipesan (permintaan catatan tetap bisa), barang rusak semua (Potongan penuh → Sudah dikembalikan → tutup kendala → Selesai), dan pesanan yang belum pernah dibayar tetap Belum bayar walau total 0.
