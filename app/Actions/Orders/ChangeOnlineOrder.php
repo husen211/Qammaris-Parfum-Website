@@ -44,12 +44,23 @@ class ChangeOnlineOrder
             $linesChanged = $this->replaceLines($order, $lines);
             $benefit = null;
             $shippingChanged = $this->applyShipping($order, $shipping, $benefit);
+            // Owner 2026-12-12: products changed while a typed ongkir stays. A member's order that now reaches the
+            // tier's minimum is free as when the ongkir is set (never charged again the other way round).
+            if ($linesChanged && $benefit === null && $order->fulfillment !== 'pickup' && empty($order->shipping_quote)) {
+                $benefit = $this->members->waiveTypedFee($order, ShippingQuotes::orderItems($order->unsetRelation('items')));
+                $shippingChanged = $shippingChanged || $benefit !== null;
+            }
             if (! $linesChanged && ! $shippingChanged) {
                 return false;
             }
             // Other products in the bag: it is packed again.
             if ($linesChanged && $order->preparation_status !== 'not_started') {
                 $order->preparation_status = 'not_started';
+            }
+            // Other products on hold: the stock set aside for the keep is set aside again (the App follows it).
+            if ($linesChanged && $order->keep_status === 'active' && $order->keep_stock_confirmed_at !== null) {
+                $order->keep_stock_confirmed_at = null;
+                $order->keep_stock_confirmed_by = null;
             }
             $order->unsetRelation('items');
             $after = Rupiah::minorUnits($order->customerTotal());

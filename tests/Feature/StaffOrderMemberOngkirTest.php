@@ -171,12 +171,15 @@ class StaffOrderMemberOngkirTest extends TestCase
         $form = ['fulfillment' => 'local_delivery', 'address' => 'Jl. Sintetis 1, Palu', 'location_url' => '-0.9012345, 119.8701234', 'shipping_fee' => '15.000', 'shipping_payer' => 'added_to_transfer'];
         $this->post(route('admin.orders.v2.change', $order), ['revision' => $order->revision, 'items' => $less] + $form)->assertSessionHas('order_change');
         $this->assertSame(['15000.00', 'added_to_transfer'], [$order->refresh()->shipping_fee, $order->shipping_payer]);
-        // The products change but the ongkir is not set again: it stays, like saving the Ongkir form unchanged.
+        // Owner 2026-12-12: only the products change and the order now reaches Gold's minimum. The typed ongkir
+        // that stays is free as well, without staff typing it again.
         $this->post(route('admin.orders.v2.change', $order), ['revision' => $order->revision, 'items' => $all] + $form)->assertSessionHas('order_change');
-        $this->assertSame(['15000.00', 'added_to_transfer'], [$order->refresh()->shipping_fee, $order->shipping_payer]);
-        $this->post(route('admin.orders.v2.change', $order), ['revision' => $order->revision, 'items' => $all] + ['shipping_fee' => '16.000'] + $form)->assertSessionHas('order_change');
-        $this->assertSame(['store_free', null, '400000.00'], [$order->refresh()->shipping_payer, $order->shipping_quote, $order->customerTotal()]);
+        $this->assertSame(['15000.00', 'store_free', null, '400000.00'], [$order->refresh()->shipping_fee, $order->shipping_payer, $order->shipping_quote, $order->customerTotal()]);
         $this->assertStringContainsString('ongkir gratis (Benefit Gold)', $order->events()->where('kind', 'order_changed')->reorder('id', 'desc')->value('note'));
+        $this->get(route('orders.customer.show', $order->customer_token_encrypted))->assertSee('Rp 400.000');
+        // Back under the minimum: a free ongkir is never charged again.
+        $this->post(route('admin.orders.v2.change', $order), ['revision' => $order->revision, 'items' => $less] + array_merge($form, ['shipping_payer' => 'store_free']))->assertSessionHas('order_change');
+        $this->assertSame(['store_free', '250000.00'], [$order->refresh()->shipping_payer, $order->customerTotal()]);
 
         // QC review: an order with a payment keeps its total, also with a Biteship price in Ubah pesanan.
         $paid = $this->memberOrder('local_delivery', ['location_url' => self::PIN]);
@@ -185,6 +188,10 @@ class StaffOrderMemberOngkirTest extends TestCase
         $lines = $paid->items->map(fn ($item) => ['line_id' => $item->line_id, 'variant_id' => $item->variant_id, 'quantity' => $item->quantity])->all();
         $option = collect($this->postJson(route('admin.orders.v2.change.quotes', $paid), ['items' => $lines] + $point)->assertOk()->json('options'))->firstWhere('provider', 'gosend');
         $this->assertSame([17000, null], [$option['charged'], $option['benefit']]);
+        // A product added to that paid order leaves its ongkir as it is.
+        $more = array_map(fn ($line) => ['quantity' => $line['quantity'] + 1] + $line, $lines);
+        $this->post(route('admin.orders.v2.change', $paid), ['revision' => $paid->revision, 'items' => $more] + array_merge($form, ['shipping_fee' => '10.000']))->assertSessionHas('order_change');
+        $this->assertSame(['10000.00', 'added_to_transfer'], [$paid->refresh()->shipping_fee, $paid->shipping_payer]);
     }
 
     public function test_the_order_link_prices_a_members_order_free_only_for_the_number_on_the_order(): void

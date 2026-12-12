@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\User;
 use App\Support\OnlineOrderMoney;
 use App\Support\OrderActor;
+use App\Support\OrderApi\OrderSerializer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\Concerns\BuildsV2Orders;
@@ -140,6 +141,33 @@ class OrderChangeTest extends TestCase
             ->assertSessionHas('order_change');
         $order->refresh();
         $this->assertSame(['intercity', '21000.00', 'added_to_transfer', 'staff'], [$order->fulfillment, $order->shipping_fee, $order->shipping_payer, $order->shipping_quote['chosen_by']]);
+    }
+
+    public function test_other_products_on_a_keep_are_set_aside_again_and_the_app_reads_it(): void
+    {
+        // Owner 2026-12-12: products change on an order whose keep stock was set aside. The App takes kept stock off
+        // the shelf while `stock_set_aside` is confirmed, so it must follow the new products only once staff set them aside.
+        $order = $this->v2Order('pickup');
+        $fulfillment = app(OnlineOrderFulfillment::class);
+        $order = $fulfillment->startKeep($order, $order->revision, OrderActor::user($this->orderOwner));
+        $order = $fulfillment->confirmKeepStock($order, $order->revision, OrderActor::user($this->orderOwner))->fresh(['items']);
+        $this->assertTrue(OrderSerializer::order($order)['keep']['stock_set_aside']['confirmed']);
+        $lines = $order->items->map(fn ($item) => ['line_id' => $item->line_id, 'variant_id' => $item->variant_id, 'quantity' => $item->quantity])->all();
+        $this->actingAs($this->staff);
+        $this->get(route('admin.orders.v2.edit', $order))->assertSee('Produk berubah: stok keep perlu dipisahkan ulang.');
+
+        // Only the delivery changes: the set-aside stock stays.
+        $this->post(route('admin.orders.v2.change', $order), ['revision' => $order->revision, 'items' => $lines, 'fulfillment' => 'local_delivery',
+            'address' => 'Jl. Sintetis 1, Palu', 'location_url' => '-0.9012345, 119.8701234', 'shipping_fee' => '15.000', 'shipping_payer' => 'added_to_transfer'])->assertSessionHas('order_change');
+        $this->assertNotNull($order->refresh()->keep_stock_confirmed_at);
+
+        // Another product: set aside again, and the order says so.
+        $lines[0]['quantity']++;
+        $this->post(route('admin.orders.v2.change', $order), ['revision' => $order->revision, 'items' => $lines, 'fulfillment' => 'pickup'])->assertSessionHas('order_change');
+        $order->refresh();
+        $this->assertSame(['active', null, null], [$order->keep_status, $order->keep_stock_confirmed_at, $order->keep_stock_confirmed_by]);
+        $this->assertFalse(OrderSerializer::order($order)['keep']['stock_set_aside']['confirmed']);
+        $this->get(route('admin.orders.show', $order))->assertSee('Stok sudah saya pisahkan');
     }
 
     public function test_changes_are_refused_after_handover_for_other_orders_lines_and_without_products(): void

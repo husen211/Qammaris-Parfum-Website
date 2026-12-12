@@ -142,6 +142,7 @@
             </dl>
             <p class="mt-3 rounded-lg bg-gray-50 px-3 py-2 text-sm font-semibold text-gray-900" role="status" aria-live="polite" data-difference>Tidak ada selisih.</p>
             @if ($order->preparation_status !== 'not_started')<p class="mt-2 text-xs text-gray-600" data-repack-note hidden>Produk berubah: pesanan perlu di-packing ulang.</p>@endif
+            @if ($order->keep_status === 'active' && $order->keep_stock_confirmed_at)<p class="mt-2 text-xs text-gray-600" data-keep-note hidden>Produk berubah: stok keep perlu dipisahkan ulang.</p>@endif
             <div class="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
                 <button class="min-h-12 w-full rounded-lg bg-black px-6 text-base font-semibold text-white hover:bg-gray-800 disabled:bg-gray-400 sm:w-auto" data-busy-label="Menyimpan…">Simpan perubahan</button>
                 <a href="{{ route('admin.orders.show', $order) }}" class="inline-flex min-h-11 items-center justify-center rounded-lg px-5 text-sm font-semibold text-gray-700 hover:bg-gray-100">Batal</a>
@@ -187,12 +188,22 @@
         form.querySelector('[data-lines-empty]').hidden = lines.children.length > 0;
         const repack = form.querySelector('[data-repack-note]');
         if (repack) repack.hidden = !changedLines;
+        const keep = form.querySelector('[data-keep-note]');
+        if (keep) keep.hidden = !changedLines;
     };
     const dropQuote = () => { option.value = ''; form.querySelectorAll('[data-quote-options] input').forEach((input) => { input.checked = false; }); };
+    // Other products, other courier price (J&T weighs the parcel): the old prices go and staff are told to price again.
+    const linesChanged = () => {
+        changedLines = true; dropQuote();
+        const quoteStatus = form.querySelector('[data-quote-status]');
+        if (!quoteStatus) return;
+        form.querySelector('[data-quote-options]').replaceChildren();
+        quoteStatus.textContent = fulfillment() !== 'pickup' && digits(fee.value) > 0 ? 'Produk berubah. Hitung ongkir lagi.' : '';
+    };
 
     const add = (item) => {
         const existing = [...lines.querySelectorAll('[data-variant]')].find((input) => input.value === String(item.variant_id));
-        if (existing) { const qty = existing.closest('li').querySelector('[data-qty]'); qty.value = Math.min(99, digits(qty.value) + 1); qty.focus(); changedLines = true; dropQuote(); refresh(); return; }
+        if (existing) { const qty = existing.closest('li').querySelector('[data-qty]'); qty.value = Math.min(99, digits(qty.value) + 1); qty.focus(); linesChanged(); refresh(); return; }
         const i = counter++;
         const row = el('li', 'py-3'); row.dataset.line = '';
         const hidden = (name, value, flag) => { const input = el('input'); input.type = 'hidden'; input.name = `items[${i}][${name}]`; input.value = value ?? ''; if (flag) input.dataset[flag] = ''; return input; };
@@ -209,7 +220,7 @@
         actions.append(remove);
         row.append(hidden('variant_id', item.variant_id, 'variant'), hidden('name', item.name), hidden('volume', item.volume), hidden('price', item.price_value, 'price'), top, actions);
         lines.append(row);
-        changedLines = true; dropQuote(); renumber(); refresh();
+        linesChanged(); renumber(); refresh();
         status.textContent = `${item.name} ditambahkan.`;
         search.value = ''; results.replaceChildren();
     };
@@ -219,11 +230,11 @@
         if (!button) return;
         const row = button.closest('li');
         const name = row.querySelector('.font-semibold')?.textContent;
-        row.remove(); changedLines = true; dropQuote(); renumber(); refresh();
+        row.remove(); linesChanged(); renumber(); refresh();
         if (button.matches('[data-swap]')) { status.textContent = `Cari pengganti ${name}.`; search.focus(); }
         else status.textContent = `${name} dihapus.`;
     });
-    lines.addEventListener('input', (event) => { if (event.target.matches('[data-qty]')) { changedLines = true; dropQuote(); refresh(); } });
+    lines.addEventListener('input', (event) => { if (event.target.matches('[data-qty]')) { linesChanged(); refresh(); } });
 
     let timer; let controller;
     search.addEventListener('input', () => {
