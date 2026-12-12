@@ -27,24 +27,35 @@ class GenerateProductThumbnails extends Command
         $limit = max(1, (int) $this->option('limit'));
         $seconds = max(1, (int) $this->option('seconds'));
         $deadline = microtime(true) + $seconds;
-        // A photo that hangs the decoder ends this run instead of holding the scheduler lock.
-        set_time_limit($seconds + 40);
         $counts = [ProductThumbnails::CREATED => 0, ProductThumbnails::EXISTS => 0, ProductThumbnails::SKIPPED => 0, ProductThumbnails::FAILED => 0];
+        // A photo that hangs the decoder ends this run instead of holding the scheduler lock. Skipped where the host
+        // disables the function; the previous limit is restored for whatever runs next in the same process.
+        $canLimit = function_exists('set_time_limit');
+        $previousLimit = (int) ini_get('max_execution_time');
+        if ($canLimit) {
+            set_time_limit($seconds + 40);
+        }
 
-        $images = ProductImage::query()
-            ->select(['id', 'product_id', 'image_path'])
-            ->where('is_primary', true)
-            ->whereHas('product', fn ($query) => $query->whereHas('qammarisAppIdentity'))
-            ->lazyById(200);
+        try {
+            $images = ProductImage::query()
+                ->select(['id', 'product_id', 'image_path'])
+                ->where('is_primary', true)
+                ->whereHas('product', fn ($query) => $query->whereHas('qammarisAppIdentity'))
+                ->lazyById(200);
 
-        foreach ($images as $image) {
-            if ($limit <= $counts[ProductThumbnails::CREATED] + $counts[ProductThumbnails::FAILED] || microtime(true) >= $deadline) {
-                break;
+            foreach ($images as $image) {
+                if ($limit <= $counts[ProductThumbnails::CREATED] + $counts[ProductThumbnails::FAILED] || microtime(true) >= $deadline) {
+                    break;
+                }
+                $status = $thumbnails->generate((string) $image->image_path);
+                $counts[$status]++;
+                if ($status === ProductThumbnails::FAILED) {
+                    Log::warning('product.thumbnail_failed', ['product_image_id' => $image->id]);
+                }
             }
-            $status = $thumbnails->generate((string) $image->image_path);
-            $counts[$status]++;
-            if ($status === ProductThumbnails::FAILED) {
-                Log::warning('product.thumbnail_failed', ['product_image_id' => $image->id]);
+        } finally {
+            if ($canLimit) {
+                set_time_limit($previousLimit);
             }
         }
 

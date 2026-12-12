@@ -66,6 +66,27 @@ class ProductThumbnailsTest extends TestCase
         $this->assertStringEndsWith('/product-thumbs/abc.png.webp', $thumbnails->url('products/abc.png'));
     }
 
+    public function test_an_unsafe_thumbnail_directory_only_drops_the_thumbnail_url(): void
+    {
+        Storage::disk(self::DISK)->put('products/abc.png', $this->png(400, 300));
+        config(['media.product_thumbnail_directory' => '../outside']);
+
+        $this->assertNull(app(ProductThumbnails::class)->url('products/abc.png'));
+    }
+
+    public function test_command_restores_the_previous_time_limit(): void
+    {
+        $previous = ini_get('max_execution_time');
+        set_time_limit(0);
+
+        try {
+            $this->artisan('qammaris:product-thumbnails')->assertSuccessful();
+            $this->assertSame('0', ini_get('max_execution_time'));
+        } finally {
+            set_time_limit((int) $previous);
+        }
+    }
+
     public function test_phone_jpeg_rotation_flag_is_applied(): void
     {
         if (! function_exists('exif_read_data')) {

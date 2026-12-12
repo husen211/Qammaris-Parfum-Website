@@ -51,13 +51,11 @@ class ProductThumbnails
     /** Public URL of an existing thumbnail, or null (no photo, foreign path, not generated yet). */
     public function url(?string $imagePath): ?string
     {
-        $target = $this->pathFor($imagePath);
-        if ($target === null) {
-            return null;
-        }
-
+        // A bad thumbnail setting only drops the thumbnail; the product-links rows around it stay intact.
         try {
-            return $this->disk()->exists($target) ? $this->disk()->url($target) : null;
+            $target = $this->pathFor($imagePath);
+
+            return $target !== null && $this->disk()->exists($target) ? $this->disk()->url($target) : null;
         } catch (Throwable $error) {
             report($error);
 
