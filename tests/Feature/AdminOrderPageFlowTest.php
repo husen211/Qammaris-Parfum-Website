@@ -8,7 +8,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Concerns\BuildsV2Orders;
 use Tests\TestCase;
 
-/** ADM-04: the step to work on stands out, routine and exception cards are separated, member points need no reason. */
+/** ADM-04: the step to work on stands out and routine and exception cards are separated. MEMBER-02: no manual "Poin member". */
 class AdminOrderPageFlowTest extends TestCase
 {
     use BuildsV2Orders, RefreshDatabase;
@@ -35,26 +35,53 @@ class AdminOrderPageFlowTest extends TestCase
         $this->assertStringContainsString('data-chevron', $html);
         // Steps, then the divider, then the exception cards.
         $this->assertMatchesRegularExpression('/aria-label="Langkah pesanan".*data-flow-divider.*Ada masalah\?.*id="lanjutan"/s', $html);
-        $this->assertStringContainsString('Penyesuaian harga, poin member, batalkan pesanan', $html);
+        $this->assertStringContainsString('Penyesuaian harga, batalkan pesanan', $html);
+        $this->assertStringNotContainsString('poin member', $html);
 
         // A finished order has no current step.
         $order->forceFill(['lifecycle' => 'completed', 'stage' => 'completed'])->save();
         $this->assertStringNotContainsString('data-step-current', $this->get(route('admin.orders.show', $order))->getContent());
     }
 
-    public function test_member_points_discount_needs_no_reason_while_other_adjustments_still_do(): void
+    /**
+     * MEMBER-02 (Owner 2026-12-13): the ADM-04 "Poin member" type lowered the total without touching the member's balance
+     * in Qammaris App, so the same points could be spent again at the store. It is gone from the form and refused by the
+     * server; every adjustment needs a reason. Adjustments already recorded as "Poin member" stay as they are.
+     */
+    public function test_member_points_adjustment_is_gone_and_every_adjustment_needs_a_reason(): void
     {
         $order = $this->v2Order();
         $total = Rupiah::minorUnits($order->customerTotal());
-        $this->actingAs($this->staff)->get(route('admin.orders.show', $order))->assertSee('<option value="member_points"', false)->assertSee('data-adjustment-reason', false);
+        $html = $this->actingAs($this->staff)->get(route('admin.orders.show', $order))->assertOk()->getContent();
+        $this->assertStringNotContainsString('member_points', $html);
+        $this->assertStringNotContainsString('Poin member', $html);
+        $this->assertStringNotContainsString('data-adjustment', $html);
+        $adjustmentForm = substr($html, strpos($html, 'id="harga"'), strpos($html, 'id="batal"') - strpos($html, 'id="harga"'));
+        $this->assertStringContainsString('<option value="discount"', $adjustmentForm);
+        $this->assertStringContainsString('<input name="reason" required minlength="5" maxlength="300"', $adjustmentForm);
 
+        $this->post(route('admin.orders.v2.adjustments', $order), ['revision' => $order->revision, 'direction' => 'member_points', 'amount' => '15.000'])
+            ->assertSessionHasErrors(['direction' => 'Pilih Potongan atau Tambahan.']);
+        $this->post(route('admin.orders.v2.adjustments', $order), ['revision' => $order->revision, 'direction' => 'member_points', 'amount' => '15.000', 'reason' => 'Poin member'])
+            ->assertSessionHasErrors('direction');
         $this->post(route('admin.orders.v2.adjustments', $order), ['revision' => $order->revision, 'direction' => 'discount', 'amount' => '10.000'])
             ->assertSessionHasErrors('reason');
-        $this->post(route('admin.orders.v2.adjustments', $order), ['revision' => $order->revision, 'direction' => 'member_points', 'amount' => '15.000'])
-            ->assertSessionHasNoErrors()->assertSessionHas('order_notice.type', 'success');
+        $this->assertSame(0, $order->adjustments()->count());
+        $this->assertSame($total, Rupiah::minorUnits($order->fresh()->customerTotal()));
 
-        $adjustment = $order->adjustments()->sole();
-        $this->assertSame(['Poin member', 'approved', '-15000.00'], [$adjustment->reason, $adjustment->status, $adjustment->amount]);
+        $this->post(route('admin.orders.v2.adjustments', $order), ['revision' => $order->revision, 'direction' => 'discount', 'amount' => '10.000', 'reason' => 'Botol penyok'])
+            ->assertSessionHasNoErrors()->assertSessionHas('order_notice.type', 'success');
+        $this->assertSame(['Botol penyok', 'approved', '-10000.00'], [$order->adjustments()->sole()->reason, $order->adjustments()->sole()->status, $order->adjustments()->sole()->amount]);
+        $this->assertSame($total - 1000000, Rupiah::minorUnits($order->fresh()->customerTotal()));
+    }
+
+    public function test_a_member_points_adjustment_recorded_before_stays_on_the_order(): void
+    {
+        $order = $this->v2Order();
+        $total = Rupiah::minorUnits($order->customerTotal());
+        $order->adjustments()->create(['amount' => '-15000.00', 'reason' => 'Poin member', 'status' => 'approved', 'requested_by' => $this->staff->id, 'decided_by' => $this->staff->id, 'decided_at' => now()]);
+
+        $this->actingAs($this->staff)->get(route('admin.orders.show', $order))->assertOk()->assertSee('Poin member')->assertSee('Diterapkan');
         $this->assertSame($total - 1500000, Rupiah::minorUnits($order->fresh()->customerTotal()));
     }
 }
