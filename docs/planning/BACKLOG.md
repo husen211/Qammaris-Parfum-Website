@@ -40,6 +40,10 @@ Open limits after this reconciliation (none blocks current use):
 | TEST-MYSQL-02 | `ProductSeeder` fails on duplicate SKU `AFNAN-9PM-50ML` (local seeding only) |
 | P9-01 | Limits listed in its own section |
 
+## UI-KICKER-01 — No gold label above titles on the product and cart pages — IN_REVIEW
+
+Owner 2026-12-12 ("oke setuju", card #254, from the pre-release audit): the small gold uppercase label above a title only repeated it, so it is removed on the product page ("Tentang parfum", "Karakter aroma", "Dari brand yang sama") and the cart ("Pesan parfum pilihan Anda"). Titles, heading levels and `aria-labelledby` ids are unchanged; the heading's top margin that spaced it from the label went with it. The same label on other pages is deliberately left until after the move from Majoo. Branch `claude/hapus-kicker`. `PublicProductDetailTrustTest`, `PublicInquiryFlowTest`. Before/after 390 and 1440: [verification](../verification/ui-kicker-01/README.md). No migration, no data change.
+
 ## MEMBER-01 — One member identity with Qammaris App; free local ongkir by tier — IN_PROGRESS
 
 Owner 2026-12-09 (card #230, relayed by the project coordinator; part of the new member tier system, App plan 0038 Fase 5): Website and App members become one, known by the WhatsApp number, so the Website can detect a buyer's tier and give free ongkir inside Kota Palu: Gold and Platinum from Rp300.000 of goods (after discounts, without ongkir), Diamond without a minimum. No automatic WhatsApp. Owner decisions the same day: Website orders count for the tier spend only (no points, no stamps); reseller is out of scope; on-screen wording stays minimal. Rules in [BUSINESS_RULES](../product/BUSINESS_RULES.md); decision in [ADR-067](../architecture/decisions/ADR-067-member-identity-by-whatsapp-number.md); contract with the App in [MEMBER_BENEFITS_V1_DRAFT](../integrations/MEMBER_BENEFITS_V1_DRAFT.md).

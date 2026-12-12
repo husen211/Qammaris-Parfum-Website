@@ -7,6 +7,7 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class PublicInquiryFlowTest extends TestCase
@@ -17,7 +18,7 @@ class PublicInquiryFlowTest extends TestCase
     {
         parent::setUp();
         // ORD-04: connected labels say plain "Tersedia" only while the App feed is fresh.
-        \Illuminate\Support\Facades\DB::table('qammaris_app_sync_states')->where('id', 'products')->update(['last_synced_at' => now(), 'last_error' => null]);
+        DB::table('qammaris_app_sync_states')->where('id', 'products')->update(['last_synced_at' => now(), 'last_error' => null]);
 
         $this->withoutVite();
     }
@@ -102,7 +103,8 @@ class PublicInquiryFlowTest extends TestCase
         $page->assertOk()
             ->assertDontSee('cartDrawer', false)
             ->assertSee('data-cart-href="'.route('cart.index').'"', false)
-            ->assertSee('Keranjang')
+            ->assertSee('<h1 id="inquiry-title" class="font-mayluxa', false)
+            ->assertDontSee('Pesan parfum pilihan Anda')
             ->assertSee('Brand Current')
             ->assertSee('Product Current')
             ->assertSee('75 ml')

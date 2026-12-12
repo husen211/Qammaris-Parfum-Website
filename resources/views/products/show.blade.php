@@ -276,8 +276,7 @@
 
             <div class="mt-10 grid gap-8 border-t border-gray-200 pt-8 md:mt-14 md:grid-cols-[minmax(0,1.25fr)_minmax(18rem,0.75fr)] md:gap-12 md:pt-10">
                 <section aria-labelledby="description-title">
-                    <p class="text-[10px] font-bold uppercase tracking-[0.2em] text-brand-gold">Tentang parfum</p>
-                    <h2 id="description-title" class="mt-2 font-mayluxa text-2xl text-brand-black md:text-3xl">Deskripsi</h2>
+                    <h2 id="description-title" class="font-mayluxa text-2xl text-brand-black md:text-3xl">Deskripsi</h2>
                     @if ($descriptionText !== '')
                         <p class="mt-4 max-w-3xl whitespace-pre-line text-sm font-light leading-7 text-gray-600 md:text-base">{{ $descriptionText }}</p>
                     @else
@@ -286,8 +285,7 @@
                 </section>
 
                 <section aria-labelledby="notes-title">
-                    <p class="text-[10px] font-bold uppercase tracking-[0.2em] text-brand-gold">Karakter aroma</p>
-                    <h2 id="notes-title" class="mt-2 font-mayluxa text-2xl text-brand-black md:text-3xl">Fragrance notes</h2>
+                    <h2 id="notes-title" class="font-mayluxa text-2xl text-brand-black md:text-3xl">Fragrance notes</h2>
                     @if ($notes->isNotEmpty())
                         <dl class="mt-4 divide-y divide-gray-200 border-y border-gray-200">
                             @foreach ($notes as $label => $values)
@@ -310,8 +308,7 @@
             <div class="container mx-auto px-4 lg:px-12">
                 <div class="mb-8 flex items-end justify-between gap-4 md:mb-10">
                     <div>
-                        <p class="text-[10px] font-bold uppercase tracking-[0.2em] text-brand-gold">Dari brand yang sama</p>
-                        <h2 id="related-title" class="mt-2 font-mayluxa text-3xl text-brand-black">Produk terkait</h2>
+                        <h2 id="related-title" class="font-mayluxa text-3xl text-brand-black">Produk terkait</h2>
                     </div>
                     @if ($product->brand_id)
                         <a href="{{ route('products.index', ['brand' => [$product->brand_id]]) }}" class="hidden min-h-11 items-center text-xs font-semibold uppercase tracking-[0.16em] underline underline-offset-4 hover:text-brand-gold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black sm:inline-flex">Lihat semua</a>
