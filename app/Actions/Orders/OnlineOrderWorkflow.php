@@ -5,6 +5,7 @@ namespace App\Actions\Orders;
 use App\Exceptions\OnlineOrderRejected;
 use App\Models\OnlineOrder;
 use App\Models\User;
+use App\Support\CustomerOrderHistory;
 use App\Support\Rupiah;
 use Closure;
 use Illuminate\Support\Facades\DB;
@@ -218,6 +219,8 @@ class OnlineOrderWorkflow
             $order->{$prefix.'_token_encrypted'} = $token;
             if ($prefix === 'customer') {
                 $order->customer_link_expires_at = now()->addDays(OnlineOrder::CUSTOMER_LINK_DAYS);
+                // ORD-34: no browser's Pesanan Saya keeps this order under the old link.
+                CustomerOrderHistory::forgetOrder($order);
             }
             $this->event($order, 'link_regenerated', 'admin', $actor, note: $prefix === 'staff' ? 'Link staf' : 'Link customer');
         });

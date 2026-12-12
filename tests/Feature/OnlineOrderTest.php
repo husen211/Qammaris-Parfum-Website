@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Brand;
 use App\Models\Category;
+use App\Models\GuestOrderHistoryEntry;
 use App\Models\OnlineOrder;
 use App\Models\Product;
 use App\Models\ProductExternalIdentity;
@@ -171,7 +172,11 @@ class OnlineOrderTest extends TestCase
         $this->get(route('orders.customer.show', $token))->assertNotFound()->assertDontSee('Mykonos');
         $this->travelBack();
 
+        // ORD-34: a browser that opened the old link loses the order from Pesanan Saya.
+        $this->get(route('orders.customer.show', $token))->assertOk();
+        $this->assertSame(1, GuestOrderHistoryEntry::where('online_order_id', $order->id)->count());
         $this->actingAs($this->admin)->post(route('admin.orders.regenerate-link', $order), ['audience' => 'customer'])->assertRedirect();
+        $this->assertSame(0, GuestOrderHistoryEntry::where('online_order_id', $order->id)->count());
         $this->get(route('orders.customer.show', $token))->assertNotFound();
         $this->get(route('orders.customer.show', $order->fresh()->customer_token_encrypted))->assertOk();
 
