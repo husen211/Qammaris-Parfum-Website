@@ -12,6 +12,8 @@ Schedule::command('qammaris:orders:prune-api')->dailyAt('03:30');
 Schedule::command('qammaris:restock-requests:deliver')->everyMinute()->withoutOverlapping();
 // ORD-15: payment deadlines (48 hours) and automatic cancellation of unpaid orders.
 Schedule::command('qammaris:orders:expire-unpaid')->everyFiveMinutes()->withoutOverlapping();
+// POS-PHOTO-01: small product photos for the Qammaris POS grid; after the backfill a run only checks files.
+Schedule::command('qammaris:product-thumbnails')->everyMinute()->withoutOverlapping();
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());

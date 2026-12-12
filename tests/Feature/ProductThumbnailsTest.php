@@ -1,0 +1,163 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Brand;
+use App\Models\Product;
+use App\Models\ProductExternalIdentity;
+use App\Models\ProductImage;
+use App\Services\ProductThumbnails;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Filesystem\Filesystem;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+/** POS-PHOTO-01 (issue #208): 320 px WebP copies of product photos for the Qammaris POS grid. */
+class ProductThumbnailsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const DISK = 'product-thumbnails-test';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        if (! function_exists('imagewebp')) {
+            $this->markTestSkipped('GD WebP is required.');
+        }
+        config(['media.product_disk' => self::DISK]);
+        Storage::fake(self::DISK);
+    }
+
+    public function test_creates_a_small_webp_and_leaves_the_original_untouched(): void
+    {
+        $original = $this->png(1080, 720);
+        Storage::disk(self::DISK)->put('products/abc.png', $original);
+        $thumbnails = app(ProductThumbnails::class);
+
+        $this->assertNull($thumbnails->url('products/abc.png'));
+        $this->assertSame(ProductThumbnails::CREATED, $thumbnails->generate('products/abc.png'));
+
+        $thumbnail = Storage::disk(self::DISK)->get('product-thumbs/abc.png.webp');
+        [$width, $height, $type] = getimagesizefromstring($thumbnail);
+        $this->assertSame([320, 213, IMAGETYPE_WEBP], [$width, $height, $type]);
+        $this->assertLessThan(strlen($original), strlen($thumbnail));
+        $this->assertSame($original, Storage::disk(self::DISK)->get('products/abc.png'));
+        $this->assertStringEndsWith('/product-thumbs/abc.png.webp', $thumbnails->url('products/abc.png'));
+        // A legacy stored path with the storage prefix reads the same thumbnail.
+        $this->assertSame($thumbnails->url('products/abc.png'), $thumbnails->url('/storage/products/abc.png'));
+
+        $this->assertSame(ProductThumbnails::EXISTS, $thumbnails->generate('products/abc.png'));
+    }
+
+    public function test_tall_and_small_photos_keep_their_shape_and_are_never_enlarged(): void
+    {
+        Storage::disk(self::DISK)->put('products/tall.jpg', $this->png(600, 1200));
+        Storage::disk(self::DISK)->put('products/nested/small.png', $this->png(200, 100));
+        $thumbnails = app(ProductThumbnails::class);
+
+        $thumbnails->generate('products/tall.jpg');
+        $thumbnails->generate('products/nested/small.png');
+
+        $this->assertSame([160, 320], array_slice(getimagesizefromstring(Storage::disk(self::DISK)->get('product-thumbs/tall.jpg.webp')), 0, 2));
+        $this->assertSame([200, 100], array_slice(getimagesizefromstring(Storage::disk(self::DISK)->get('product-thumbs/nested__small.png.webp')), 0, 2));
+    }
+
+    public function test_broken_missing_and_foreign_photos_are_skipped_without_retrying_every_run(): void
+    {
+        Storage::disk(self::DISK)->put('products/broken.jpg', 'not an image');
+        $thumbnails = app(ProductThumbnails::class);
+
+        $this->assertSame(ProductThumbnails::FAILED, $thumbnails->generate('products/broken.jpg'));
+        $this->assertSame(ProductThumbnails::SKIPPED, $thumbnails->generate('products/broken.jpg'));
+        $this->assertSame(ProductThumbnails::FAILED, $thumbnails->generate('products/missing.jpg'));
+        $this->assertSame(ProductThumbnails::SKIPPED, $thumbnails->generate('products/missing.jpg'));
+        Cache::flush();
+        $this->assertSame(ProductThumbnails::FAILED, $thumbnails->generate('products/broken.jpg'));
+
+        foreach (['blog/a.jpg', 'https://cdn.example.test/products/a.jpg', 'products/../a.jpg', ''] as $foreign) {
+            $this->assertSame(ProductThumbnails::SKIPPED, $thumbnails->generate($foreign), $foreign);
+            $this->assertNull($thumbnails->url($foreign), $foreign);
+        }
+        $this->assertSame([], Storage::disk(self::DISK)->allFiles('product-thumbs'));
+    }
+
+    public function test_files_stay_readable_for_the_web_server_under_the_scheduler_umask(): void
+    {
+        $root = sys_get_temp_dir().'/qammaris-thumbs-'.Str::random(8);
+        config(['filesystems.disks.thumbnail-modes' => ['driver' => 'local', 'root' => $root, 'url' => 'https://qammarisparfum.test/storage', 'visibility' => 'public', 'throw' => false]]);
+        config(['media.product_disk' => 'thumbnail-modes']);
+        Storage::disk('thumbnail-modes')->put('products/abc.png', $this->png(400, 400));
+        $previous = umask(077);
+
+        try {
+            $this->assertSame(ProductThumbnails::CREATED, app(ProductThumbnails::class)->generate('products/abc.png'));
+        } finally {
+            umask($previous);
+        }
+
+        clearstatcache();
+        $this->assertSame(0755, fileperms($root.'/product-thumbs') & 0777);
+        $this->assertSame(0644, fileperms($root.'/product-thumbs/abc.png.webp') & 0777);
+        $this->assertSame('https://qammarisparfum.test/storage/product-thumbs/abc.png.webp', app(ProductThumbnails::class)->url('products/abc.png'));
+        (new Filesystem)->deleteDirectory($root);
+    }
+
+    public function test_command_backfills_primary_photos_of_app_linked_products_within_its_limit(): void
+    {
+        $brand = Brand::create(['name' => 'Mykonos', 'is_active' => true]);
+        $make = function (string $name, ?string $appId, array $photos) use ($brand): Product {
+            $product = Product::create(['brand_id' => $brand->id, 'name' => $name, 'base_price' => 100000, 'is_active' => true]);
+            if ($appId !== null) {
+                $product->externalIdentities()->create(['provider' => ProductExternalIdentity::PROVIDER_QAMMARIS_APP, 'external_product_id' => $appId]);
+            }
+            foreach ($photos as $index => $path) {
+                Storage::disk(self::DISK)->put($path, $this->png(500, 500));
+                ProductImage::create(['product_id' => $product->id, 'image_path' => $path, 'is_primary' => $index === 0, 'sort_order' => $index]);
+            }
+
+            return $product;
+        };
+        $make('Linked one', 'app-1', ['products/one.png', 'products/one-side.png']);
+        $make('Linked two', 'app-2', ['products/two.png']);
+        $make('Linked without photo', 'app-3', []);
+        $make('Website only', null, ['products/web.png']);
+        $make('Shopee only', null, ['products/shopee.png'])->externalIdentities()->create(['provider' => ProductExternalIdentity::PROVIDER_SHOPEE, 'external_product_id' => '123']);
+
+        $this->artisan('qammaris:product-thumbnails', ['--limit' => 1])
+            ->expectsOutput('Thumbnails: 1 created, 0 already there, 0 skipped, 0 failed.')->assertSuccessful();
+        $this->artisan('qammaris:product-thumbnails')
+            ->expectsOutput('Thumbnails: 1 created, 1 already there, 0 skipped, 0 failed.')->assertSuccessful();
+        $this->artisan('qammaris:product-thumbnails')
+            ->expectsOutput('Thumbnails: 0 created, 2 already there, 0 skipped, 0 failed.')->assertSuccessful();
+
+        $this->assertEqualsCanonicalizing(['product-thumbs/one.png.webp', 'product-thumbs/two.png.webp'], Storage::disk(self::DISK)->allFiles('product-thumbs'));
+    }
+
+    public function test_command_is_scheduled_every_minute_without_overlap(): void
+    {
+        $event = collect(app(Schedule::class)->events())
+            ->first(fn ($event) => str_contains((string) $event->command, 'qammaris:product-thumbnails'));
+
+        $this->assertNotNull($event);
+        $this->assertSame('* * * * *', $event->expression);
+        $this->assertTrue($event->withoutOverlapping);
+    }
+
+    private function png(int $width, int $height): string
+    {
+        $image = imagecreatetruecolor($width, $height);
+        imagesavealpha($image, true);
+        imagefill($image, 0, 0, imagecolorallocatealpha($image, 30, 60, 200, 40));
+        imagefilledellipse($image, intdiv($width, 2), intdiv($height, 2), intdiv($width, 2), intdiv($height, 2), imagecolorallocate($image, 240, 200, 40));
+        ob_start();
+        imagepng($image);
+        $bytes = (string) ob_get_clean();
+        imagedestroy($image);
+
+        return $bytes;
+    }
+}
