@@ -111,8 +111,10 @@ Product links for the Daftar Tunggu message (WAIT-02, read-only, outside the fro
 App GET /integrations/qammaris-app/orders/v1/product-links?app_product_ids=<id>,<id> (1-50 ids, each [A-Za-z0-9_-]{1,128})
   -> AuthenticateOrderApi (same client, secret and path+query signature as the Order API)
   -> ProductLinkApiController: qammaris_app identities whose product is published, active and not hidden in the App
-  -> 200 {"data":[{"app_product_id","url": route('products.show', slug)}]}; other ids are left out; bad ids -> 422 validation_failed
+  -> 200 {"data":[{"app_product_id","url": route('products.show', slug),"image_url","thumbnail_url"}]}; other ids are left out; bad ids -> 422 validation_failed
 ```
+
+POS product photos (POS-PHOTO-01, issue #208): `image_url` is the primary photo (`ProductMediaStorage::url`, null without a stored file) and `thumbnail_url` its 320 px WebP for the Qammaris POS grid, null until generated. `ProductThumbnails` writes one WebP per photo (longest side 320, never enlarged, quality 78, about 10-20 KB) into the flat `product-thumbs/` directory of the product disk, named after the original path (nested paths get a short hash), so URLs never change content; each file is written aside, verified and renamed into place, and originals are only read. The scheduler runs `qammaris:product-thumbnails` every minute without overlap (lock expires after 10 minutes; at most 100 new files or 20 s per run, with a PHP time limit) for primary photos of App-linked products, so the first runs are the backfill and later uploads follow within a minute; nothing is generated inside the API request. A broken or missing source is skipped for a day (cache marker set before decoding). The production scheduler runs with umask 077, so the directory is set public after writing; files take the disk's public visibility.
 
 Member tier lookup (MEMBER-01, flag `ORDERS_MEMBER_BENEFITS`, [ADR-067](decisions/ADR-067-member-identity-by-whatsapp-number.md), [contract draft](../integrations/MEMBER_BENEFITS_V1_DRAFT.md)):
 

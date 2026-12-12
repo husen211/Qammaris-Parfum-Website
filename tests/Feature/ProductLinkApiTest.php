@@ -5,7 +5,10 @@ namespace Tests\Feature;
 use App\Models\Brand;
 use App\Models\Product;
 use App\Models\ProductExternalIdentity;
+use App\Models\ProductImage;
+use App\Services\ProductThumbnails;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Tests\Concerns\SignsOrderApiRequests;
 use Tests\TestCase;
 
@@ -48,12 +51,57 @@ class ProductLinkApiTest extends TestCase
         $ids = implode(',', ['unknown-id', self::HIDDEN, self::LIVE, self::DRAFT, self::ARCHIVED, self::LIVE]);
 
         $this->orderApi('GET', '/product-links?app_product_ids='.$ids)->assertOk()
-            ->assertExactJson(['data' => [['app_product_id' => self::LIVE, 'url' => route('products.show', $live->slug)]]])
+            ->assertExactJson(['data' => [['app_product_id' => self::LIVE, 'url' => route('products.show', $live->slug), 'image_url' => null, 'thumbnail_url' => null]]])
             ->assertHeader('X-Qammaris-Request-Id');
         $this->get(route('products.show', $live->slug))->assertOk();
         $this->get(route('products.show', Product::where('name', 'Hidden in App')->sole()->slug))->assertNotFound();
 
         $this->orderApi('GET', '/product-links?app_product_ids='.self::DRAFT)->assertOk()->assertExactJson(['data' => []]);
+    }
+
+    public function test_rows_carry_the_primary_photo_and_its_pos_thumbnail_once_generated(): void
+    {
+        if (! function_exists('imagewebp')) {
+            $this->markTestSkipped('GD WebP is required.');
+        }
+        config(['media.product_disk' => 'product-link-photos']);
+        $disk = Storage::fake('product-link-photos');
+        $brand = Product::where('name', 'Mykonos Black Opera 15 ml')->sole()->brand_id;
+        $make = function (string $uuid, string $name, array $photos) use ($brand, $disk): Product {
+            $product = Product::create(['brand_id' => $brand, 'name' => $name, 'base_price' => 100000, 'is_active' => true,
+                'publication_status' => Product::PUBLICATION_PUBLISHED, 'published_at' => now()]);
+            $product->externalIdentities()->create(['provider' => ProductExternalIdentity::PROVIDER_QAMMARIS_APP, 'external_product_id' => $uuid]);
+            foreach ($photos as $index => [$path, $stored]) {
+                if ($stored) {
+                    $image = imagecreatetruecolor(640, 640);
+                    ob_start();
+                    imagepng($image);
+                    $disk->put($path, (string) ob_get_clean());
+                    imagedestroy($image);
+                }
+                ProductImage::create(['product_id' => $product->id, 'image_path' => $path, 'is_primary' => $index === 1, 'sort_order' => $index]);
+            }
+
+            return $product;
+        };
+        $make('a1111111-1111-4111-8111-111111111111', 'With thumbnail', [['products/side.png', true], ['products/front.png', true]]);
+        $waiting = $make('b2222222-2222-4222-8222-222222222222', 'Thumbnail not made yet', [['products/x.png', false], ['products/waiting.png', true]]);
+        $make('c3333333-3333-4333-8333-333333333333', 'Photo file missing', [['products/y.png', false], ['products/gone.png', false]]);
+        app(ProductThumbnails::class)->generate('products/front.png');
+        app(ProductThumbnails::class)->generate('products/side.png');
+
+        $rows = collect($this->orderApi('GET', '/product-links?app_product_ids=a1111111-1111-4111-8111-111111111111,b2222222-2222-4222-8222-222222222222,c3333333-3333-4333-8333-333333333333,'.self::LIVE)
+            ->assertOk()->json('data'))->keyBy('app_product_id');
+
+        $this->assertSame([$disk->url('products/front.png'), $disk->url('product-thumbs/front.png.webp')],
+            [$rows['a1111111-1111-4111-8111-111111111111']['image_url'], $rows['a1111111-1111-4111-8111-111111111111']['thumbnail_url']]);
+        $this->assertSame([$disk->url('products/waiting.png'), null],
+            [$rows['b2222222-2222-4222-8222-222222222222']['image_url'], $rows['b2222222-2222-4222-8222-222222222222']['thumbnail_url']]);
+        $this->assertSame([null, null], [$rows['c3333333-3333-4333-8333-333333333333']['image_url'], $rows['c3333333-3333-4333-8333-333333333333']['thumbnail_url']]);
+        $this->assertSame([null, null], [$rows[self::LIVE]['image_url'], $rows[self::LIVE]['thumbnail_url']]);
+        $this->assertSame(route('products.show', $waiting->slug), $rows['b2222222-2222-4222-8222-222222222222']['url']);
+        // Nothing is generated while answering.
+        $this->assertFalse($disk->exists('product-thumbs/waiting.png.webp'));
     }
 
     public function test_requests_are_signed_and_ids_are_validated(): void
