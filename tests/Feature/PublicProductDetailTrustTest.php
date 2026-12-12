@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\ProductImage;
 use App\Models\ProductVariant;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -23,7 +24,7 @@ class PublicProductDetailTrustTest extends TestCase
     {
         parent::setUp();
         // ORD-04: connected labels say plain "Tersedia" only while the App feed is fresh.
-        \Illuminate\Support\Facades\DB::table('qammaris_app_sync_states')->where('id', 'products')->update(['last_synced_at' => now(), 'last_error' => null]);
+        DB::table('qammaris_app_sync_states')->where('id', 'products')->update(['last_synced_at' => now(), 'last_error' => null]);
 
         $this->withoutVite();
         Storage::fake('public');
@@ -334,6 +335,26 @@ class PublicProductDetailTrustTest extends TestCase
 
         $this->get(route('products.show', $product))->assertOk()
             ->assertDontSee('aria-labelledby="related-title"', false);
+    }
+
+    public function test_section_titles_stand_without_a_repeating_label_above_them(): void
+    {
+        $product = $this->createProduct('Plain Titles Detail', [
+            'fragrance_notes' => ['top' => ['Bergamot']],
+        ]);
+        $this->createOffer($product);
+        $this->createOffer($this->createProduct('Plain Titles Related'));
+
+        $html = $this->get(route('products.show', $product))->assertOk()
+            ->assertSee('<h2 id="description-title" class="font-mayluxa', false)
+            ->assertSee('<h2 id="notes-title" class="font-mayluxa', false)
+            ->assertSee('<h2 id="related-title" class="font-mayluxa', false)
+            ->assertDontSee('Tentang parfum')
+            ->assertDontSee('Karakter aroma')
+            ->assertDontSee('Dari brand yang sama')
+            ->getContent();
+
+        $this->assertSame(0, preg_match('/<p[^>]*text-brand-gold[^>]*>/', $html));
     }
 
     private function relatedSection(string $html): string
