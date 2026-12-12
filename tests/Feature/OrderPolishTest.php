@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Actions\Orders\OnlineOrderAdjustments;
 use App\Actions\Orders\OnlineOrderDetails;
 use App\Actions\Orders\RecordOnlineOrderMoney;
+use App\Exceptions\OnlineOrderRejected;
 use App\Exceptions\OrderActionNotAllowed;
 use App\Models\Brand;
 use App\Models\Category;
@@ -134,9 +135,11 @@ class OrderPolishTest extends TestCase
         $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN])->fresh();
         $order = $details->updateByAdmin($order->fresh(), $order->fresh()->revision, $owner, ['packaging' => 'no_paperbag']);
         $this->assertSame(['400000.00', 'paid'], [$order->customerTotal(), $order->payment_status]);
-        $this->assertSame(400000, OnlineOrderAdjustments::overpaidCents($order), 'Rp4.000 overpaid, shown for a refund decision');
-        $order = app(RecordOnlineOrderMoney::class)->decideRefund($order, $order->revision, $owner, '4000', 'Paperbag dibatalkan');
-        $this->assertSame(['pending', 'refund_pending'], [$order->refund_status, $order->payment_status]);
+        $this->assertSame(400000, OnlineOrderAdjustments::overpaidCents($order), 'Rp4.000 overpaid, shown in "Customer lebih bayar"');
+        // WEB-03: returned through "Sudah dikembalikan", not a refund decision, so the order stays Lunas and can be packed.
+        $this->assertThrows(fn () => app(RecordOnlineOrderMoney::class)->decideRefund($order, $order->revision, $owner, '4000', 'Paperbag dibatalkan'), OnlineOrderRejected::class);
+        $order = app(RecordOnlineOrderMoney::class)->returnOverpayment($order, $order->revision, $staff, 'cash');
+        $this->assertSame([null, 'paid', 0], [$order->refund_status, $order->payment_status, OnlineOrderAdjustments::overpaidCents($order)]);
     }
 
     public function test_checkout_charges_paperbag_once_even_when_replayed(): void

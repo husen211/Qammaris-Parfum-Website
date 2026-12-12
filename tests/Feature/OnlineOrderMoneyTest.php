@@ -94,7 +94,13 @@ class OnlineOrderMoneyTest extends TestCase
         $this->assertSame('paid', $order->payment_status);
         $this->assertNull($order->refund_status);
 
-        // Price reduction after payment: Super Admin decides a partial refund.
+        // WEB-03: no refund decision while the order is still being prepared.
+        $this->assertRejected(fn () => $this->money->decideRefund($order, $order->revision, $this->owner, '50000', 'Diskon member setelah bayar'), 'running order');
+        $this->assertSame([null, 'paid'], [$order->fresh()->refund_status, $order->fresh()->payment_status]);
+
+        // Once Selesai (handed over), Super Admin decides a partial refund.
+        DB::table('online_orders')->where('id', $order->id)->update(['lifecycle' => 'completed', 'handover_status' => 'handed_over', 'handed_to' => 'customer']);
+        $order = $order->fresh();
         $order = $this->money->decideRefund($order, $order->revision, $this->owner, '50000', 'Diskon member setelah bayar');
         $this->assertSame(['pending', 'refund_pending'], [$order->refund_status, $order->payment_status]);
         $order = $this->money->recordRefund($order, $order->revision, $this->owner, '20000', 'transfer', 'TRF-1');

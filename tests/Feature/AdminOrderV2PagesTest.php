@@ -250,7 +250,12 @@ class AdminOrderV2PagesTest extends TestCase
         $this->actingAs($this->owner);
         $page = $this->get(route('admin.orders.show', $order))->assertSee('Refund dan rekonsiliasi')->assertSee('Lebih bayar');
 
-        $this->post(route('admin.orders.money.refund-decision', $order), ['revision' => $order->revision, 'refund_due' => '20.000', 'reason' => 'Kembalikan selisih diskon']);
+        // WEB-03: no refund decision while the order is being prepared; once cancelled, the cancel sets it.
+        $this->post(route('admin.orders.money.refund-decision', $order), ['revision' => $order->revision, 'refund_due' => '20.000', 'reason' => 'Kembalikan selisih diskon'])
+            ->assertSessionHas('order_notice.type', 'error');
+        $this->assertNull($order->refresh()->refund_due_amount);
+        $this->post(route('admin.orders.v2.cancel', $order), ['revision' => $order->revision, 'reason' => 'Customer batal pesan', 'refund_due' => '20.000'])
+            ->assertSessionHas('order_notice.type', 'success');
         $this->post(route('admin.orders.money.refunds', $order->refresh()), ['revision' => $order->revision, 'amount' => '20000', 'refund_method' => 'transfer', 'reference' => 'TRF-9']);
         $order->refresh();
         $this->assertSame(['refunded', 'refunded'], [$order->refund_status, $order->payment_status]);
@@ -258,7 +263,9 @@ class AdminOrderV2PagesTest extends TestCase
         $refund = OnlineOrderPayment::where('type', 'refund')->sole();
         $this->post(route('admin.orders.money.reverse', [$order, $refund->id]), ['revision' => $order->revision, 'reason' => 'Transfer gagal']);
         $this->assertSame('pending', $order->refresh()->refund_status);
-        $this->get(route('admin.orders.show', $order))->assertSee('Pembatalan entri')->assertSee('Sisa refund');
+        // The ledger list sits in the payment step, which a cancelled order no longer shows; the reversal is kept.
+        $this->assertSame(1, OnlineOrderPayment::where('basis', 'reversal')->where('reverses_id', $refund->id)->count());
+        $this->get(route('admin.orders.show', $order))->assertSee('Sisa refund');
     }
 
     public function test_customer_change_request_is_reviewed_and_legacy_paths_refuse_v2_orders(): void

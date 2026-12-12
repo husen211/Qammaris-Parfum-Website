@@ -2,6 +2,7 @@
     Money panel (Super Admin; Staff Order too since ORD-27) (ORD-02d, ADR-051): refund decision, refund payout, reconciliation. Also included on ORD-01
     pages, because a legacy cancel after payment needs reconciliation. Nothing here is ever assumed.
 --}}
+@use('App\Actions\Orders\RecordOnlineOrderMoney')
 @use('App\Models\OnlineOrder')
 @use('App\Support\OnlineOrderLabels')
 @use('App\Support\OnlineOrderMoney')
@@ -55,16 +56,21 @@
             <button class="{{ $button }} sm:col-span-3" data-busy-label="Menyimpan…">Simpan rekonsiliasi</button>
         </form>
     @elseif ($money['received'] > 0)
-        <form method="POST" action="{{ route('admin.orders.money.refund-decision', $order) }}" class="mt-4 grid gap-3 border-t border-gray-100 pt-4 sm:grid-cols-[12rem_1fr]" data-confirm="Simpan keputusan refund?">
-            @csrf <input type="hidden" name="revision" value="{{ $order->revision }}"> <input type="hidden" name="_section" value="keuangan">
-            <label class="text-sm font-medium text-gray-700">{{ $dueCents === null ? 'Nominal yang dikembalikan (Rp)' : 'Koreksi nominal refund (Rp)' }}
-                <input name="refund_due" data-rupiah-input inputmode="numeric" required value="{{ old('refund_due', $dueCents !== null ? (int) ($dueCents / 100) : '') }}" placeholder="0 = tidak ada refund" class="{{ $input }}">
-            </label>
-            <label class="text-sm font-medium text-gray-700">Alasan
-                <input name="reason" required maxlength="300" value="{{ old('reason') }}" placeholder="Misalnya: customer batal, dana dikembalikan penuh" class="{{ $input }}">
-            </label>
-            <button class="{{ $button }} sm:col-span-2" data-busy-label="Menyimpan…">{{ $dueCents === null ? 'Simpan keputusan refund' : 'Simpan koreksi' }}</button>
-        </form>
+        {{-- WEB-03: no refund decision while the order is still being prepared; a refund status would block packing and handover. --}}
+        @if ($order->refundDecidable())
+            <form method="POST" action="{{ route('admin.orders.money.refund-decision', $order) }}" class="mt-4 grid gap-3 border-t border-gray-100 pt-4 sm:grid-cols-[12rem_1fr]" data-confirm="Simpan keputusan refund?">
+                @csrf <input type="hidden" name="revision" value="{{ $order->revision }}"> <input type="hidden" name="_section" value="keuangan">
+                <label class="text-sm font-medium text-gray-700">{{ $dueCents === null ? 'Nominal yang dikembalikan (Rp)' : 'Koreksi nominal refund (Rp)' }}
+                    <input name="refund_due" data-rupiah-input inputmode="numeric" required value="{{ old('refund_due', $dueCents !== null ? (int) ($dueCents / 100) : '') }}" placeholder="0 = tidak ada refund" class="{{ $input }}">
+                </label>
+                <label class="text-sm font-medium text-gray-700">Alasan
+                    <input name="reason" required maxlength="300" value="{{ old('reason') }}" placeholder="Misalnya: customer batal, dana dikembalikan penuh" class="{{ $input }}">
+                </label>
+                <button class="{{ $button }} sm:col-span-2" data-busy-label="Menyimpan…">{{ $dueCents === null ? 'Simpan keputusan refund' : 'Simpan koreksi' }}</button>
+            </form>
+        @else
+            <p class="mt-3 text-sm text-gray-600" data-refund-later>{{ RecordOnlineOrderMoney::ORDER_STILL_RUNNING }}</p>
+        @endif
         @if ($remainingRefund > 0)
             <form method="POST" action="{{ route('admin.orders.money.refunds', $order) }}" class="mt-4 grid gap-3 border-t border-gray-100 pt-4 sm:grid-cols-3" data-confirm="Catat pengembalian dana ini?">
                 @csrf <input type="hidden" name="revision" value="{{ $order->revision }}"> <input type="hidden" name="_section" value="keuangan">

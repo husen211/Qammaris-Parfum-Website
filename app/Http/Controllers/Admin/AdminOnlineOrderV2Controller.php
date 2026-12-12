@@ -557,7 +557,8 @@ class AdminOnlineOrderV2Controller extends Controller
         $data = $request->validate(['revision' => ['required', 'integer'], 'reason' => ['required', 'string', 'max:200'], 'refund_due' => ['nullable', 'string', 'max:15']],
             ['reason.required' => 'Tulis alasan pembatalan.']);
 
-        return $this->attempt($order, 'batal', fn () => $this->fulfillment->cancel($order, (int) $data['revision'], $this->actor($request), $data['reason'], filled($data['refund_due'] ?? null) ? $this->rupiah($data['refund_due']) : null), 'Pesanan dibatalkan.');
+        // WEB-02: 0 = the store keeps what was paid (the form says "Tulis 0 bila tidak dikembalikan").
+        return $this->attempt($order, 'batal', fn () => $this->fulfillment->cancel($order, (int) $data['revision'], $this->actor($request), $data['reason'], filled($data['refund_due'] ?? null) ? $this->rupiah($data['refund_due'], true) : null), 'Pesanan dibatalkan.');
     }
 
     public function linkCustomer(Request $request, OnlineOrder $order): RedirectResponse

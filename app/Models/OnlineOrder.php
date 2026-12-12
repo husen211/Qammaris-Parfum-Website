@@ -269,6 +269,16 @@ class OnlineOrder extends Model
         return in_array($this->stage, [self::STAGE_COMPLETED, self::STAGE_CANCELLED], true);
     }
 
+    /**
+     * WEB-03: a refund decision takes the order out of "Lunas", and packing and handover need Lunas. So it is only
+     * for an order that has ended (batal, selesai) or whose goods have already left; before that a price change goes
+     * through Ubah pesanan or Penyesuaian harga, and an overpayment through "Sudah dikembalikan".
+     */
+    public function refundDecidable(): bool
+    {
+        return in_array($this->lifecycle, ['cancelled', 'completed'], true) || $this->handover_status === 'handed_over';
+    }
+
     public function hasCustomerDetails(): bool
     {
         return $this->customer_name !== null && $this->fulfillment !== null;
