@@ -5,11 +5,13 @@ namespace Tests\Feature;
 use App\Actions\Orders\OnlineOrderAdjustments;
 use App\Actions\Orders\OnlineOrderFulfillment;
 use App\Actions\Orders\RecordOnlineOrderMoney;
+use App\Exceptions\OnlineOrderRejected;
 use App\Exceptions\OrderRevisionConflict;
 use App\Exceptions\PaymentRequired;
 use App\Models\OnlineOrder;
 use App\Models\OnlineOrderPayment;
 use App\Models\User;
+use App\Support\OnlineOrderMoney;
 use App\Support\OnlineOrderState;
 use App\Support\OrderActor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -77,12 +79,17 @@ class OrderPaymentGateTest extends TestCase
 
     public function test_refund_pending_is_blocked_and_issues_costs_release_and_delivery_are_not_gated(): void
     {
-        // Overpaid by a discount, refund decided but not paid out: refund_pending is not "paid".
+        // Overpaid by a discount, refund decided but not paid out: refund_pending is not "paid". Since WEB-03 a running
+        // order refuses the decision, so a row decided before that fix is written directly.
         $order = $this->paidV2Order('local_delivery');
         $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN])->fresh();
         $adjustments = app(OnlineOrderAdjustments::class);
         $order = $adjustments->request($order, $order->revision, $this->staff, '-10000', 'Diskon member terlambat');
-        $order = app(RecordOnlineOrderMoney::class)->decideRefund($order, $order->revision, $owner, '10000', 'Kembalikan selisih diskon');
+        $this->assertThrows(fn () => app(RecordOnlineOrderMoney::class)->decideRefund($order, $order->revision, $owner, '10000', 'Kembalikan selisih diskon'), OnlineOrderRejected::class);
+        $order->forceFill(['refund_due_amount' => '10000.00', 'refund_reason' => 'Kembalikan selisih diskon', 'refund_decided_by' => $owner->id, 'refund_decided_at' => now()]);
+        OnlineOrderMoney::apply($order, OnlineOrderMoney::basePaymentFromLedger($order));
+        $order->save();
+        $order = $order->fresh();
         $this->assertSame(['active', 'refund_pending'], [$order->lifecycle, $order->payment_status]);
         $this->assertPaymentRequired($this->api($order, '/claims', ['task' => 'preparation', 'actor' => $this->actor()]));
 

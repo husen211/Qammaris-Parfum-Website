@@ -27,6 +27,14 @@ class RecordOnlineOrderMoney
     /** ORD-03: ledger-only source when an admin records the payment without naming one; API v1 shows null for it. */
     public const ADMIN_RECORDED = 'admin_recorded';
 
+    /** WEB-03: shown when a refund decision is tried on an order still being prepared, and in its place on the money panel. */
+    public const ORDER_STILL_RUNNING = 'Pesanan masih berjalan. Selisih harga lewat Ubah pesanan atau Penyesuaian harga.';
+
+    /** WEB-03 QC: a payment entry on an order that has gone this far stays (OnlineOrder::paymentEntriesLocked()). */
+    public const COMPLETED_PAYMENT_KEPT = 'Pesanan sudah selesai. Hanya entri refund yang bisa dibatalkan.';
+
+    public const HANDED_OVER_PAYMENT_KEPT = 'Barang sudah diserahkan atau driver sudah dipesan. Hanya entri refund yang bisa dibatalkan.';
+
     public function recordPayment(OnlineOrder $order, int $revision, User $actor, string $amount, string $method, ?string $source, ?string $reference = null, ?string $note = null): OnlineOrder
     {
         return $this->mutate($order, $revision, $actor, 'orders.manage', function (OnlineOrder $order) use ($actor, $amount, $method, $source, $reference, $note): void {
@@ -49,15 +57,23 @@ class RecordOnlineOrderMoney
         });
     }
 
-    /** Super Admin decides how much must be returned (0 = nothing). A later change is a correction with its own reason. */
+    /**
+     * Super Admin decides how much must be returned (0 = nothing). A later change is a correction with its own reason.
+     * Only for an order that has ended (WEB-03, see OnlineOrder::refundDecidable()). A running order that got a decision
+     * before that fix may only have it removed (0), which puts its payment state back as if none had been made.
+     */
     public function decideRefund(OnlineOrder $order, int $revision, User $actor, string $due, string $reason): OnlineOrder
     {
         return $this->mutate($order, $revision, $actor, 'orders.refund', function (OnlineOrder $order) use ($actor, $due, $reason): void {
             if ($order->refund_status === 'needs_reconciliation') {
                 throw new OnlineOrderRejected('Riwayat pembayaran pesanan ini belum lengkap. Lakukan rekonsiliasi dulu.');
             }
-            ['received' => $received, 'refunded' => $refunded] = OnlineOrderMoney::totals($order);
             $cents = $this->cents($due, allowZero: true);
+            $removing = ! $order->refundDecidable() && $order->refund_due_amount !== null && $cents === 0;
+            if (! $order->refundDecidable() && ! $removing) {
+                throw new OnlineOrderRejected(self::ORDER_STILL_RUNNING);
+            }
+            ['received' => $received, 'refunded' => $refunded] = OnlineOrderMoney::totals($order);
             if ($received === 0) {
                 throw new OnlineOrderRejected('Belum ada pembayaran yang tercatat, jadi tidak ada yang perlu dikembalikan.');
             }
@@ -66,6 +82,13 @@ class RecordOnlineOrderMoney
             }
             if ($cents < $refunded) {
                 throw new OnlineOrderRejected('Nominal refund tidak boleh lebih kecil dari yang sudah dikembalikan ('.Rupiah::format(Rupiah::decimal($refunded)).'). Batalkan entri refund dulu bila salah catat.');
+            }
+            if ($removing) {
+                $reason = $this->reason($reason);
+                $order->forceFill(['refund_due_amount' => null, 'refund_reason' => null, 'refund_decided_by' => null, 'refund_decided_at' => null]);
+                $this->event($order, $actor, 'refund_corrected', 'Keputusan refund dihapus · '.$reason);
+
+                return;
             }
             $corrected = $order->refund_due_amount !== null;
             $this->decide($order, $actor, $cents, $this->reason($reason));
@@ -122,6 +145,9 @@ class RecordOnlineOrderMoney
             $entry = OnlineOrderPayment::where('online_order_id', $order->id)->whereKey($entryId)->first();
             if (! $entry || $entry->basis === 'reversal' || OnlineOrderPayment::where('reverses_id', $entry->id)->exists()) {
                 throw new OnlineOrderRejected('Entri ini tidak dapat dibatalkan.');
+            }
+            if ($entry->type === OnlineOrderPayment::TYPE_PAYMENT && $order->paymentEntriesLocked()) {
+                throw new OnlineOrderRejected($order->lifecycle === 'completed' ? self::COMPLETED_PAYMENT_KEPT : self::HANDED_OVER_PAYMENT_KEPT);
             }
             $reason = $this->reason($reason);
             $totals = OnlineOrderMoney::totals($order);

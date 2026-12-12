@@ -8,6 +8,7 @@ use App\Actions\Orders\OnlineOrderChangeRequests;
 use App\Actions\Orders\OnlineOrderFulfillment;
 use App\Actions\Orders\RecordOnlineOrderMoney;
 use App\Exceptions\InvalidOrderTransition;
+use App\Exceptions\OnlineOrderRejected;
 use App\Exceptions\OrderActionNotAllowed;
 use App\Exceptions\OrderValidationFailed;
 use App\Exceptions\PaymentRequired;
@@ -103,12 +104,11 @@ class OnlineOrderKeepAdjustmentChangeTest extends TestCase
         $this->assertSame('adjustment_applied', $event->kind);
         $this->assertStringContainsString('lebih bayar', $event->note);
 
-        // Refunds stay a Super Admin decision.
-        // ORD-27 (Owner 2026-11-17): Staff Order may decide the refund too.
-        $this->assertNotNull(app(\App\Actions\Orders\RecordOnlineOrderMoney::class)->decideRefund($order->fresh(), $order->fresh()->revision, $this->staff, '20000', 'Kembalikan selisih')->refund_due_amount);
-        $order = $order->fresh();
-        $order = $money->decideRefund($order, $order->revision, $this->owner, '20000', 'Kembalikan selisih diskon');
-        $this->assertSame(['pending', 'refund_pending'], [$order->refund_status, $order->payment_status]);
+        // WEB-03: no refund decision while the order is still being prepared (it would block packing); the
+        // overpayment goes back through "Sudah dikembalikan" (ORD-27) and the order stays Lunas.
+        $this->assertRejected(fn () => $money->decideRefund($order->fresh(), $order->fresh()->revision, $this->owner, '20000', 'Kembalikan selisih diskon'), OnlineOrderRejected::class);
+        $order = $money->returnOverpayment($order->fresh(), $order->fresh()->revision, $this->staff, 'transfer');
+        $this->assertSame([null, null, 'paid', 0], [$order->refund_due_amount, $order->refund_status, $order->payment_status, OnlineOrderAdjustments::overpaidCents($order)]);
 
         $this->assertRejected(fn () => $adjustments->request($order, $order->revision, $this->staff, '0', 'Nol tidak boleh'), OrderValidationFailed::class);
         $this->assertRejected(fn () => $adjustments->request($order, $order->revision, $this->staff, '-500000', 'Terlalu besar sekali'), OrderValidationFailed::class);
