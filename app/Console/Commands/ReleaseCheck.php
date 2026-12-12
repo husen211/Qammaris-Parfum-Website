@@ -115,7 +115,7 @@ class ReleaseCheck extends Command
         $this->add(...match (true) {
             ForwardBiteshipWebhook::enabled() => ['PASS', 'teruskan ke App', 'event order App diteruskan ke '.parse_url($url, PHP_URL_HOST)],
             $url === '' && (string) config('services.biteship.forward_secret') === '' => ['INFO', 'teruskan ke App', 'mati (APP_BITESHIP_FORWARD_URL kosong)'],
-            default => ['FAIL', 'teruskan ke App', 'APP_BITESHIP_FORWARD_URL harus https dan APP_BITESHIP_FORWARD_SECRET minimal 32 karakter'],
+            default => ['FAIL', 'teruskan ke App', 'APP_BITESHIP_FORWARD_URL harus https (http loopback hanya di local) dan APP_BITESHIP_FORWARD_SECRET minimal 32 karakter'],
         });
     }
 

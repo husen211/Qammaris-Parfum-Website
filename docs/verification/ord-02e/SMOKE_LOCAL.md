@@ -13,7 +13,7 @@ This is a **smoke test** of the real Website code running on an isolated local i
 | Contract | r4.1, OpenAPI `1.0.0-rc.4.1` |
 | Database | MariaDB **11.8.9**, the production version. Official Windows zip, SHA-256 checked against `sha256sums.txt`. Separate process bound to 127.0.0.1 with its own datadir and random root password. Scratch database holds synthetic data only. |
 | Instance | `http://127.0.0.1:8130`. Not reachable from the internet. |
-| Settings | `APP_ENV=staging`, fresh `APP_KEY`, sessions/cache/queue on the database, a real `queue:work` and `schedule:work`, `MAIL_MAILER=log`, catalog sync off. |
+| Settings | `APP_ENV=staging`, fresh `APP_KEY`, sessions/cache/queue on the database, a real `queue:work` and `schedule:work`, `MAIL_MAILER=log`, catalog sync off. A repeat uses `APP_ENV=local` (DEV-APP-LOCAL-01, 2026-12-12): the preflight now passes an http loopback webhook only there. |
 | Flags | `ORDERS_V2_ENABLED`, `QAMMARIS_ORDER_API_ENABLED` and `QAMMARIS_ORDER_WEBHOOK_ENABLED` on. `QAMMARIS_ORDER_APP_TASK_LINKS` off. |
 | Secrets | Random per direction, in a local file outside both repositories, readable only by the Windows user. The App was given the path, never the values. |
 | Webhook target | the App's local receiver, `http://127.0.0.1:8000/api/integrations/website/orders/events` |

@@ -128,7 +128,7 @@ Used when hosted staging is not yet available. Both agents work on the same mach
 
 - Database: a separate MariaDB **11.8.9** process, the production version, from the official Windows zip with a verified SHA-256. It binds to 127.0.0.1 only and uses its own datadir with a random root password. Its scratch database contains only synthetic data.
 - Instance:
-  - `APP_ENV=staging` with a fresh `APP_KEY`;
+  - `APP_ENV=local` with a fresh `APP_KEY` (the preflight passes an http webhook to 127.0.0.1, localhost or ::1 only with `APP_ENV=local`);
   - database sessions, cache and queue;
   - a real `queue:work` and `schedule:work`;
   - catalog sync off and mail set to log;
