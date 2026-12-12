@@ -1,4 +1,4 @@
-# WEB-02 / WEB-03: batal dengan dikembalikan 0, keputusan refund hanya untuk pesanan yang sudah selesai
+# WEB-02 / WEB-03: batal dengan dikembalikan 0, keputusan refund hanya untuk pesanan batal atau selesai
 
 Audit pra-rilis 2026-12-12. Issue #241, branch `claude/refund-batal-nol`.
 
@@ -11,7 +11,7 @@ Diambil 2026-12-12 di salinan sqlite lokal (port 8112), Chrome headless, skala 2
 | Sebelum: 0 ditolak ("Nominal harus rupiah bulat…") | ![](before-batal-nol-ditolak-390x844.jpg) | ![](before-batal-nol-ditolak-1440x900.jpg) |
 | Sesudah: pesanan dibatalkan | ![](after-batal-nol-diterima-390x844.jpg) | ![](after-batal-nol-diterima-1440x900.jpg) |
 
-Sesudah batal dengan 0: Harus kembali Rp 0, status "Tidak ada refund", Lunas tetap, tanpa entri refund di ledger.
+Sesudah batal dengan 0: Harus kembali Rp 0, status "Tidak ada refund", tanpa entri refund di ledger. Lunas tetap untuk pesanan yang lunas penuh; batal 0 dengan DP sebagian membuat status Belum bayar.
 
 ## WEB-03: panel Keuangan
 
@@ -20,8 +20,16 @@ Sesudah batal dengan 0: Harus kembali Rp 0, status "Tidak ada refund", Lunas tet
 | Pesanan aktif, sebelum (form Keputusan refund) | ![](before-keuangan-aktif-390x844.jpg) | ![](before-keuangan-aktif-1440x900.jpg) |
 | Pesanan aktif, sesudah (satu baris, tanpa form) | ![](after-keuangan-aktif-390x844.jpg) | ![](after-keuangan-aktif-1440x900.jpg) |
 | Pesanan batal, sebelum | ![](before-keuangan-batal-390x844.jpg) | ![](before-keuangan-batal-1440x900.jpg) |
-| Pesanan batal, sesudah (tidak berubah: Koreksi nominal refund tetap ada) | ![](after-keuangan-batal-390x844.jpg) | ![](after-keuangan-batal-1440x900.jpg) |
+| Pesanan batal 0, sesudah QC (catatan pembayaran dan Batalkan entri tampil, Koreksi nominal refund tetap ada) | ![](after-keuangan-batal-390x844.jpg) | ![](after-keuangan-batal-1440x900.jpg) |
+
+## QC putaran 1
+
+| | 390 | 1440 |
+| --- | --- | --- |
+| Pesanan batal dengan refund Rp100.000 tercatat: ledger + Batalkan entri di Keuangan | ![](after-keuangan-batal-refund-390x844.jpg) | ![](after-keuangan-batal-refund-1440x900.jpg) |
+| Pesanan selesai: ledger + form keputusan refund | ![](after-keuangan-selesai-390x844.jpg) | ![](after-keuangan-selesai-1440x900.jpg) |
+| Pesanan berjalan dengan keputusan lama (sebelum WEB-03): hanya Hapus keputusan refund | ![](after-keuangan-aktif-hapus-keputusan-390x844.jpg) | ![](after-keuangan-aktif-hapus-keputusan-1440x900.jpg) |
 
 ## Tes
 
-`tests/Feature/OrderRefundGuardTest.php` (6 tes), plus penyesuaian di `AdminOrderV2PagesTest`, `OnlineOrderKeepAdjustmentChangeTest`, `OnlineOrderMoneyTest`, `OrderPaymentGateTest`, `OrderPolishTest`.
+`tests/Feature/OrderRefundGuardTest.php` (10 tes), plus penyesuaian di `AdminOrderV2PagesTest`, `OnlineOrderKeepAdjustmentChangeTest`, `OnlineOrderMoneyTest`, `OrderPaymentGateTest`, `OrderPolishTest`.

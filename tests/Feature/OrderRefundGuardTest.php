@@ -8,6 +8,7 @@ use App\Exceptions\OnlineOrderRejected;
 use App\Models\OnlineOrder;
 use App\Models\OnlineOrderPayment;
 use App\Models\User;
+use App\Support\OnlineOrderMoney;
 use App\Support\OrderActor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Concerns\BuildsV2Orders;
@@ -15,8 +16,8 @@ use Tests\TestCase;
 
 /**
  * Pre-release audit 2026-12-12. WEB-02: cancelling a paid order with "dikembalikan 0" is accepted and writes no refund
- * entry. WEB-03: a refund decision is only for an order that has ended or been handed over; on an order still being
- * prepared it would take the order out of Lunas and block packing and handover for good.
+ * entry. WEB-03: a refund decision is only for an order that has ended; on a running order it would take the order
+ * out of Lunas and block packing, handover and Selesai for good.
  */
 class OrderRefundGuardTest extends TestCase
 {
@@ -115,7 +116,7 @@ class OrderRefundGuardTest extends TestCase
         $this->assertSame(['refunded', 'refunded'], [$order->refresh()->refund_status, $order->payment_status]);
     }
 
-    public function test_completed_and_handed_over_orders_still_take_a_refund_decision(): void
+    public function test_completed_orders_take_a_refund_decision_but_handed_over_with_an_open_issue_waits(): void
     {
         $ops = app(OnlineOrderFulfillment::class);
         $actor = OrderActor::user($this->staff);
@@ -126,19 +127,97 @@ class OrderRefundGuardTest extends TestCase
             return $ops->handover($order, $order->revision, $actor, 'customer');
         };
 
-        // Selesai: e.g. one bottle arrived broken and the store returns part of the money.
+        // Selesai: the store returns part of the money afterwards.
         $completed = $handOver($this->paidV2Order('pickup'));
         $this->assertSame('completed', $completed->lifecycle);
         $completed = $money->decideRefund($completed, $completed->revision, $this->staff, '50000', 'Satu botol pecah');
         $this->assertSame(['completed', 'pending', 'refund_pending'], [$completed->lifecycle, $completed->refund_status, $completed->payment_status]);
 
-        // Handed over with an open issue (so not yet Selesai): the goods have left, nothing is blocked any more.
+        // Handed over with an open issue is still running: a refund status there would keep it from ever being Selesai.
         $open = $this->paidV2Order('pickup');
         $open = $ops->openIssue($open, $open->revision, $actor, 'other', 'Customer komplain botol bocor');
         $open = $handOver($open);
-        $this->assertSame(['active', 'handed_over'], [$open->lifecycle, $open->handover_status]);
-        $this->actingAs($this->staff)->get(route('admin.orders.show', $open))->assertSee('Simpan keputusan refund');
+        $this->assertSame(['active', 'handed_over', 'paid'], [$open->lifecycle, $open->handover_status, $open->payment_status]);
+        $this->actingAs($this->staff)->get(route('admin.orders.show', $open))->assertSee(RecordOnlineOrderMoney::ORDER_STILL_RUNNING)->assertDontSee('Simpan keputusan refund');
+        $this->assertThrows(fn () => $money->decideRefund($open->fresh(), $open->fresh()->revision, $this->staff, '50000', 'Botol bocor'), OnlineOrderRejected::class);
+        $this->assertNull($open->fresh()->refund_due_amount);
+
+        // Closing the issue completes it; then the refund decision is open.
+        $open = $ops->resolveIssue($open->fresh(), (string) $open->issues()->value('public_id'), $open->fresh()->revision, $actor, 'Diganti potongan');
+        $this->assertSame(['completed', 'paid'], [$open->lifecycle, $open->payment_status]);
         $open = $money->decideRefund($open, $open->revision, $this->staff, '50000', 'Botol bocor');
-        $this->assertSame(['pending', 'refund_pending'], [$open->refund_status, $open->payment_status]);
+        $this->assertSame(['completed', 'pending'], [$open->lifecycle, $open->refund_status]);
+    }
+
+    public function test_ended_orders_list_the_ledger_with_reversal_in_keuangan(): void
+    {
+        $order = $this->paidV2Order('pickup');
+        $this->actingAs($this->owner)->post(route('admin.orders.v2.cancel', $order), ['revision' => $order->revision, 'reason' => 'Customer batal pesan', 'refund_due' => '100.000']);
+        $this->post(route('admin.orders.money.refunds', $order->refresh()), ['revision' => $order->revision, 'amount' => '100000', 'refund_method' => 'transfer']);
+        $refund = $order->payments()->where('type', OnlineOrderPayment::TYPE_REFUND)->sole();
+
+        $page = $this->actingAs($this->staff)->get(route('admin.orders.show', $order->refresh()))->assertOk();
+        $page->assertSee('aria-label="Catatan pembayaran"', false)->assertSee(route('admin.orders.money.reverse', [$order, $refund->id]))->assertSee('Batalkan entri');
+        $this->post(route('admin.orders.money.reverse', [$order, $refund->id]), ['revision' => $order->revision, '_section' => 'keuangan', 'reason' => 'Salah ketik nominal'])
+            ->assertSessionHas('order_notice.type', 'success');
+        $this->get(route('admin.orders.show', $order))->assertSee('Pembatalan entri')->assertSee('Sisa refund');
+        $this->assertSame(['pending', 'refund_pending'], [$order->refresh()->refund_status, $order->payment_status]);
+    }
+
+    public function test_a_running_order_decided_before_the_fix_can_only_remove_that_decision(): void
+    {
+        $order = $this->paidV2Order('pickup');
+        $money = app(RecordOnlineOrderMoney::class);
+        // A row from before WEB-03: Rp10.000 decided on a running order, which blocked packing.
+        $order->forceFill(['refund_due_amount' => '10000.00', 'refund_reason' => 'Potongan setelah bayar', 'refund_decided_by' => $this->staff->id, 'refund_decided_at' => now()]);
+        OnlineOrderMoney::apply($order, OnlineOrderMoney::basePaymentFromLedger($order));
+        $order->save();
+        $this->assertSame(['pending', 'refund_pending'], [$order->refresh()->refund_status, $order->payment_status]);
+
+        $page = $this->actingAs($this->staff)->get(route('admin.orders.show', $order))->assertSee('Hapus keputusan refund')->assertDontSee('Simpan koreksi')->assertDontSee('Catat pengembalian dana');
+        $page->assertSee('data-refund-remove', false);
+        $this->assertThrows(fn () => $money->decideRefund($order->fresh(), $order->fresh()->revision, $this->staff, '5000', 'Koreksi jadi lima ribu'), OnlineOrderRejected::class);
+
+        $this->post(route('admin.orders.money.refund-decision', $order), ['revision' => $order->revision, '_section' => 'keuangan', 'refund_due' => '0', 'reason' => 'Salah jalur, pakai Penyesuaian harga'])
+            ->assertSessionHas('order_notice.type', 'success');
+        $order->refresh();
+        $this->assertSame([null, null, null, 'paid'], [$order->refund_due_amount, $order->refund_reason, $order->refund_status, $order->payment_status]);
+        $this->assertStringContainsString('Keputusan refund dihapus', $order->events()->reorder('id', 'desc')->value('note'));
+        $this->get(route('admin.orders.show', $order))->assertDontSee('Hapus keputusan refund');
+        $this->assertThrows(fn () => $money->decideRefund($order->fresh(), $order->fresh()->revision, $this->staff, '0', 'Lagi sekali'), OnlineOrderRejected::class);
+
+        $ops = app(OnlineOrderFulfillment::class);
+        $order = $ops->pack($order, $order->revision, OrderActor::user($this->staff), $order->items->map(fn ($item) => ['line_id' => $item->line_id, 'quantity' => $item->quantity])->all());
+        $this->assertSame('packed', $order->preparation_status);
+    }
+
+    public function test_removing_needs_recorded_refunds_reversed_first(): void
+    {
+        $order = $this->paidV2Order('pickup');
+        $money = app(RecordOnlineOrderMoney::class);
+        $order->forceFill(['refund_due_amount' => '10000.00', 'refund_reason' => 'Potongan setelah bayar', 'refund_decided_by' => $this->staff->id, 'refund_decided_at' => now()]);
+        $order->save();
+        $order = $money->recordRefund($order->fresh(), $order->fresh()->revision, $this->staff, '10000', 'transfer');
+
+        $this->assertThrows(fn () => $money->decideRefund($order, $order->revision, $this->staff, '0', 'Salah jalur sekali'), OnlineOrderRejected::class);
+        $order = $money->reverse($order, $order->revision, $this->staff, $order->payments()->where('type', OnlineOrderPayment::TYPE_REFUND)->value('id'), 'Belum ditransfer');
+        $order = $money->decideRefund($order, $order->revision, $this->staff, '0', 'Salah jalur sekali');
+        $this->assertSame([null, 'paid'], [$order->refund_due_amount, $order->payment_status]);
+    }
+
+    public function test_cancel_refuses_less_than_what_was_already_returned(): void
+    {
+        $order = $this->paidV2Order('pickup');
+        $this->actingAs($this->owner)->post(route('admin.orders.v2.adjustments', $order), ['revision' => $order->revision, 'direction' => 'discount', 'amount' => '10.000', 'reason' => 'Potongan member'])
+            ->assertSessionHas('order_notice.type', 'success');
+        $this->post(route('admin.orders.v2.overpayment', $order), ['revision' => $order->fresh()->revision, 'refund_method' => 'transfer'])->assertSessionHas('order_notice.type', 'success');
+        $this->get(route('admin.orders.show', $order))->assertSee('Sudah dikembalikan Rp 10.000; isi minimal itu.');
+
+        $this->post(route('admin.orders.v2.cancel', $order), ['revision' => $order->fresh()->revision, 'reason' => 'Customer batal pesan', 'refund_due' => '0'])
+            ->assertSessionHas('order_notice.type', 'error');
+        $this->assertSame('active', $order->fresh()->lifecycle);
+        $this->post(route('admin.orders.v2.cancel', $order), ['revision' => $order->fresh()->revision, 'reason' => 'Customer batal pesan', 'refund_due' => '10.000'])
+            ->assertSessionHas('order_notice.type', 'success');
+        $this->assertSame(['cancelled', '10000.00', 'refunded'], [$order->fresh()->lifecycle, $order->fresh()->refund_due_amount, $order->fresh()->refund_status]);
     }
 }

@@ -54,7 +54,8 @@ class RecordOnlineOrderMoney
 
     /**
      * Super Admin decides how much must be returned (0 = nothing). A later change is a correction with its own reason.
-     * Only for an order that has ended or been handed over (WEB-03, see OnlineOrder::refundDecidable()).
+     * Only for an order that has ended (WEB-03, see OnlineOrder::refundDecidable()). A running order that got a decision
+     * before that fix may only have it removed (0), which puts its payment state back as if none had been made.
      */
     public function decideRefund(OnlineOrder $order, int $revision, User $actor, string $due, string $reason): OnlineOrder
     {
@@ -62,11 +63,12 @@ class RecordOnlineOrderMoney
             if ($order->refund_status === 'needs_reconciliation') {
                 throw new OnlineOrderRejected('Riwayat pembayaran pesanan ini belum lengkap. Lakukan rekonsiliasi dulu.');
             }
-            if (! $order->refundDecidable()) {
+            $cents = $this->cents($due, allowZero: true);
+            $removing = ! $order->refundDecidable() && $order->refund_due_amount !== null && $cents === 0;
+            if (! $order->refundDecidable() && ! $removing) {
                 throw new OnlineOrderRejected(self::ORDER_STILL_RUNNING);
             }
             ['received' => $received, 'refunded' => $refunded] = OnlineOrderMoney::totals($order);
-            $cents = $this->cents($due, allowZero: true);
             if ($received === 0) {
                 throw new OnlineOrderRejected('Belum ada pembayaran yang tercatat, jadi tidak ada yang perlu dikembalikan.');
             }
@@ -75,6 +77,13 @@ class RecordOnlineOrderMoney
             }
             if ($cents < $refunded) {
                 throw new OnlineOrderRejected('Nominal refund tidak boleh lebih kecil dari yang sudah dikembalikan ('.Rupiah::format(Rupiah::decimal($refunded)).'). Batalkan entri refund dulu bila salah catat.');
+            }
+            if ($removing) {
+                $reason = $this->reason($reason);
+                $order->forceFill(['refund_due_amount' => null, 'refund_reason' => null, 'refund_decided_by' => null, 'refund_decided_at' => null]);
+                $this->event($order, $actor, 'refund_corrected', 'Keputusan refund dihapus · '.$reason);
+
+                return;
             }
             $corrected = $order->refund_due_amount !== null;
             $this->decide($order, $actor, $cents, $this->reason($reason));

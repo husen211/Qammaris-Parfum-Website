@@ -219,7 +219,7 @@ A route-table test fails if any new `admin.*` route lacks its area ability. ORD-
 - Slice 2 ([ADR-051](decisions/ADR-051-order-cutover-and-money-ledger.md)):
   - `state_model` (`legacy`|`v2`) is fixed per order. The stage hook runs for legacy rows only; ORD-01 step operations refuse V2 rows.
   - `online_order_payments` is an append-only ledger with reversal rows.
-  - `App\Actions\Orders\RecordOnlineOrderMoney` handles payments, refund decisions, payouts, reversals and reconciliation. Gate `orders.refund` = Super Admin (Staff Order too since ORD-27). A refund decision needs `OnlineOrder::refundDecidable()` (cancelled, completed or handed over; WEB-03), because it takes the order out of `paid` and packing/handover need `paid`.
+  - `App\Actions\Orders\RecordOnlineOrderMoney` handles payments, refund decisions, payouts, reversals and reconciliation. Gate `orders.refund` = Super Admin (Staff Order too since ORD-27). A refund decision needs `OnlineOrder::refundDecidable()` (cancelled or completed; WEB-03), because it takes the order out of `paid` and packing, handover and completion need `paid`; on a running order an existing decision can only be removed (0 → `refund_due_amount` null). Partial `admin/orders/v2/_ledger` lists the ledger with reversal in the Pembayaran step and, for ended V2 orders, in the Keuangan panel.
   - `App\Support\OnlineOrderMoney` derives `refund_status` and the refund part of `payment_status`.
 - Slice 3:
   - `App\Actions\Orders\OnlineOrderFulfillment` holds the V2 operations: preparation, packing with exact per-line quantities, courier responsibility/request, J&T with atomic `picked_up` → handover and optional tracking, handover, delivery, issues, and cancel.

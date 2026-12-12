@@ -263,9 +263,8 @@ class AdminOrderV2PagesTest extends TestCase
         $refund = OnlineOrderPayment::where('type', 'refund')->sole();
         $this->post(route('admin.orders.money.reverse', [$order, $refund->id]), ['revision' => $order->revision, 'reason' => 'Transfer gagal']);
         $this->assertSame('pending', $order->refresh()->refund_status);
-        // The ledger list sits in the payment step, which a cancelled order no longer shows; the reversal is kept.
         $this->assertSame(1, OnlineOrderPayment::where('basis', 'reversal')->where('reverses_id', $refund->id)->count());
-        $this->get(route('admin.orders.show', $order))->assertSee('Sisa refund');
+        $this->get(route('admin.orders.show', $order))->assertSee('Pembatalan entri')->assertSee('Sisa refund');
     }
 
     public function test_customer_change_request_is_reviewed_and_legacy_paths_refuse_v2_orders(): void

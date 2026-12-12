@@ -56,8 +56,12 @@
             <button class="{{ $button }} sm:col-span-3" data-busy-label="Menyimpan…">Simpan rekonsiliasi</button>
         </form>
     @elseif ($money['received'] > 0)
-        {{-- WEB-03: no refund decision while the order is still being prepared; a refund status would block packing and handover. --}}
+        {{-- WEB-03: no refund decision while the order is still running; a refund status would block packing, handover and Selesai. --}}
         @if ($order->refundDecidable())
+            {{-- The Pembayaran step no longer opens on an ended order, so its ledger (and "Batalkan entri") lives here. --}}
+            @if ($order->isV2())
+                @include('admin.orders.v2._ledger', ['section' => 'keuangan'])
+            @endif
             <form method="POST" action="{{ route('admin.orders.money.refund-decision', $order) }}" class="mt-4 grid gap-3 border-t border-gray-100 pt-4 sm:grid-cols-[12rem_1fr]" data-confirm="Simpan keputusan refund?">
                 @csrf <input type="hidden" name="revision" value="{{ $order->revision }}"> <input type="hidden" name="_section" value="keuangan">
                 <label class="text-sm font-medium text-gray-700">{{ $dueCents === null ? 'Nominal yang dikembalikan (Rp)' : 'Koreksi nominal refund (Rp)' }}
@@ -70,8 +74,18 @@
             </form>
         @else
             <p class="mt-3 text-sm text-gray-600" data-refund-later>{{ RecordOnlineOrderMoney::ORDER_STILL_RUNNING }}</p>
+            @if ($dueCents !== null)
+                {{-- Decided while running, before WEB-03: the only change left is removing the decision. --}}
+                <form method="POST" action="{{ route('admin.orders.money.refund-decision', $order) }}" class="mt-3 flex flex-wrap items-end gap-2" data-confirm="Hapus keputusan refund?" data-refund-remove>
+                    @csrf <input type="hidden" name="revision" value="{{ $order->revision }}"> <input type="hidden" name="_section" value="keuangan"> <input type="hidden" name="refund_due" value="0">
+                    <label class="min-w-0 flex-1 text-sm font-medium text-gray-700">Alasan
+                        <input name="reason" required minlength="5" maxlength="300" value="{{ old('reason') }}" class="{{ $input }}">
+                    </label>
+                    <button class="{{ $button }}" data-busy-label="Menyimpan…">Hapus keputusan refund</button>
+                </form>
+            @endif
         @endif
-        @if ($remainingRefund > 0)
+        @if ($remainingRefund > 0 && $order->refundDecidable())
             <form method="POST" action="{{ route('admin.orders.money.refunds', $order) }}" class="mt-4 grid gap-3 border-t border-gray-100 pt-4 sm:grid-cols-3" data-confirm="Catat pengembalian dana ini?">
                 @csrf <input type="hidden" name="revision" value="{{ $order->revision }}"> <input type="hidden" name="_section" value="keuangan">
                 <p class="text-sm text-gray-700 sm:col-span-3">Sisa refund: <strong class="tabular-nums">{{ $rp($remainingRefund) }}</strong>. Boleh dibayar sebagian.</p>
