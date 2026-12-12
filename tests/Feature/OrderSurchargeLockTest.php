@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Actions\Orders\CreateOnlineOrder;
 use App\Actions\Orders\OnlineOrderAdjustments;
 use App\Actions\Orders\OnlineOrderChangeRequests;
 use App\Actions\Orders\OnlineOrderDetails;
@@ -57,9 +58,9 @@ class OrderSurchargeLockTest extends TestCase
         $this->assertSame(['active', 'handed_over', 'paid'], [$order->lifecycle, $order->handover_status, $order->payment_status]);
 
         $page = $this->actingAs($this->staff)->get(route('admin.orders.show', $order))->assertOk();
-        $page->assertSee('data-surcharge-locked', false)->assertSee(OnlineOrderAdjustments::SURCHARGE_LOCKED)->assertDontSee('<option value="surcharge"', false);
+        $page->assertSee('data-surcharge-locked', false)->assertSee(OnlineOrder::CHARGES_LOCKED)->assertDontSee('<option value="surcharge"', false);
 
-        $this->adjust($order, 'surcharge', '50.000')->assertSessionHas('order_notice.type', 'error')->assertSessionHas('order_notice.message', OnlineOrderAdjustments::SURCHARGE_LOCKED);
+        $this->adjust($order, 'surcharge', '50.000')->assertSessionHas('order_notice.type', 'error')->assertSessionHas('order_notice.message', OnlineOrder::CHARGES_LOCKED);
         $this->assertSame(0, $order->adjustments()->count());
         $this->assertSame('paid', $order->fresh()->payment_status);
 
@@ -73,10 +74,10 @@ class OrderSurchargeLockTest extends TestCase
         $order->forceFill(['courier_booking' => ['state' => 'active']])->save();
         $this->assertTrue($order->fresh()->biteshipBusy());
 
-        $this->actingAs($this->staff)->get(route('admin.orders.show', $order))->assertSee(OnlineOrderAdjustments::SURCHARGE_LOCKED)->assertDontSee('<option value="surcharge"', false);
-        $this->adjust($order, 'surcharge', '50.000')->assertSessionHas('order_notice.message', OnlineOrderAdjustments::SURCHARGE_LOCKED);
+        $this->actingAs($this->staff)->get(route('admin.orders.show', $order))->assertSee(OnlineOrder::CHARGES_LOCKED)->assertDontSee('<option value="surcharge"', false);
+        $this->adjust($order, 'surcharge', '50.000')->assertSessionHas('order_notice.message', OnlineOrder::CHARGES_LOCKED);
         $this->assertSame('paid', $order->fresh()->payment_status);
-        $this->assertThrows(fn () => app(OnlineOrderAdjustments::class)->request($order->fresh(), $order->fresh()->revision, $this->staff, '50000', 'Botol diganti ukuran'), InvalidOrderTransition::class, OnlineOrderAdjustments::SURCHARGE_LOCKED);
+        $this->assertThrows(fn () => app(OnlineOrderAdjustments::class)->request($order->fresh(), $order->fresh()->revision, $this->staff, '50000', 'Botol diganti ukuran'), InvalidOrderTransition::class, OnlineOrder::CHARGES_LOCKED);
     }
 
     public function test_a_surcharge_still_works_while_the_order_is_being_prepared(): void
@@ -94,9 +95,9 @@ class OrderSurchargeLockTest extends TestCase
         $pending = $order->adjustments()->create(['amount' => '50000.00', 'reason' => 'Tambahan lama', 'requested_by' => $this->staff->id, 'status' => 'pending']);
         $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN])->fresh();
 
-        $this->actingAs($owner)->get(route('admin.orders.show', $order))->assertSee('data-adjustment-locked', false)
+        $this->actingAs($owner)->get(route('admin.orders.show', $order))->assertSee('data-surcharge-locked', false)
             ->assertDontSee(route('admin.orders.v2.adjustments.decide', [$order, $pending->id, 'approve']))->assertSee(route('admin.orders.v2.adjustments.decide', [$order, $pending->id, 'reject']));
-        $this->assertThrows(fn () => app(OnlineOrderAdjustments::class)->approve($order->fresh(), $order->fresh()->revision, $owner, $pending->id), InvalidOrderTransition::class, OnlineOrderAdjustments::SURCHARGE_LOCKED);
+        $this->assertThrows(fn () => app(OnlineOrderAdjustments::class)->approve($order->fresh(), $order->fresh()->revision, $owner, $pending->id), InvalidOrderTransition::class, OnlineOrder::CHARGES_LOCKED);
         $this->assertSame(['pending', 'paid'], [$pending->fresh()->status, $order->fresh()->payment_status]);
     }
 
@@ -171,5 +172,19 @@ class OrderSurchargeLockTest extends TestCase
         $total = (int) round((float) $order->customerTotal());
         $this->adjust($order, 'discount', (string) $total)->assertSessionHas('order_notice.type', 'success');
         $this->assertSame(['0.00', 'unpaid'], [$order->fresh()->customerTotal(), $order->fresh()->payment_status]);
+    }
+
+    public function test_the_paperbag_lock_is_only_shown_on_v2_orders(): void
+    {
+        $this->v2Order('pickup');
+        config(['orders.v2_enabled' => false]);
+        [$legacy] = app(CreateOnlineOrder::class)->handle($this->orderOwner, $this->orderLines, [
+            'customer_name' => 'E2E Siti Rahma', 'customer_phone' => '081234567890', 'fulfillment' => 'pickup',
+            'address' => null, 'postcode' => null, 'packaging' => 'no_paperbag', 'customer_note' => null,
+        ]);
+        $legacy->forceFill(['courier_booking' => ['state' => 'active']])->save();
+        $this->assertFalse($legacy->fresh()->isV2());
+
+        $this->actingAs($this->orderOwner)->get(route('admin.orders.show', $legacy))->assertOk()->assertDontSee('data-paperbag-locked', false);
     }
 }

@@ -41,6 +41,14 @@ Sebelum: Super Admin bisa memilih "Pakai paperbag" sesudah serah terima (total n
 | Sebelum | ![](before-paperbag-diserahkan-390x844.jpg) | ![](before-paperbag-diserahkan-1440x900.jpg) |
 | Sesudah | ![](after-paperbag-diserahkan-390x844.jpg) | ![](after-paperbag-diserahkan-1440x900.jpg) |
 
+## QC putaran 2: satu bunyi, sekali per bagian
+
+Semua kunci memakai satu kalimat (`OnlineOrder::CHARGES_LOCKED`) dan tampil sekali per bagian: di Permintaan perubahan di bawah judul, di Penyesuaian harga di bawah form, di Data penerima di bawah Paperbag. Tombol yang terkunci (Terapkan, Setujui) hilang tanpa mengulang kalimat. Screenshot di atas yang menampilkan kalimat per item atau "Tambahan tidak bisa lagi" diambil sebelum perapian ini. Kunci paperbag di tampilan kini hanya untuk pesanan V2.
+
+| | 390 | 1440 |
+| --- | --- | --- |
+| Sesudah perapian | ![](after-teks-kunci-diserahkan-390x844.jpg) | ![](after-teks-kunci-diserahkan-1440x900.jpg) |
+
 Ongkir: form ongkir memang tidak tampil sesudah serah terima; kenaikan lewat request langsung kini ditolak server (tes).
 
-Tes: `tests/Feature/OrderSurchargeLockTest.php` (10 tes; 8 gagal di kode `main`, 2 sisanya memastikan yang tetap boleh): Tambahan diserahkan dan kurir dipesan, Tambahan saat disiapkan tetap boleh, pengajuan lama, paperbag Super Admin sesudah serah terima, paperbag dihitung di perubahan yang sama, ongkir naik, permintaan paperbag saat kurir dipesan (permintaan catatan tetap bisa), barang rusak semua (Potongan penuh → Sudah dikembalikan → tutup kendala → Selesai), dan pesanan yang belum pernah dibayar tetap Belum bayar walau total 0.
+Tes: `tests/Feature/OrderSurchargeLockTest.php` (11 tes; 8 gagal di kode `main`, sisanya memastikan yang tetap boleh dan kunci paperbag hanya V2): Tambahan diserahkan dan kurir dipesan, Tambahan saat disiapkan tetap boleh, pengajuan lama, paperbag Super Admin sesudah serah terima, paperbag dihitung di perubahan yang sama, ongkir naik, permintaan paperbag saat kurir dipesan (permintaan catatan tetap bisa), barang rusak semua (Potongan penuh → Sudah dikembalikan → tutup kendala → Selesai), dan pesanan yang belum pernah dibayar tetap Belum bayar walau total 0.

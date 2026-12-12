@@ -23,9 +23,6 @@ class OnlineOrderAdjustments
 {
     use MutatesV2Order;
 
-    /** Shown when a surcharge is tried once charges are locked (OnlineOrder::chargesLocked()); also the form's hint. */
-    public const SURCHARGE_LOCKED = 'Barang sudah diserahkan atau kurir Biteship sudah dipesan, jadi Tambahan tidak bisa lagi.';
-
     public function request(OnlineOrder $order, int $revision, User $actor, string $amount, string $reason): OnlineOrder
     {
         abort_unless($actor->exists && Gate::forUser($actor)->allows('orders.manage'), 403);
@@ -44,7 +41,7 @@ class OnlineOrderAdjustments
                 throw new OrderValidationFailed('Periksa penyesuaian harga.', $fields);
             }
             if (Rupiah::minorUnits($amount) > 0 && $order->chargesLocked()) {
-                throw new InvalidOrderTransition(self::SURCHARGE_LOCKED);
+                throw new InvalidOrderTransition(OnlineOrder::CHARGES_LOCKED);
             }
             if (Rupiah::minorUnits($order->customerTotal()) + Rupiah::minorUnits($amount) < 0) {
                 throw new OrderValidationFailed('Total pesanan tidak boleh di bawah 0.', ['amount' => 'Terlalu besar']);
@@ -95,7 +92,7 @@ class OnlineOrderAdjustments
                 throw new InvalidOrderTransition('Penyesuaian ini tidak sedang menunggu persetujuan.');
             }
             if ($status === 'approved' && Rupiah::minorUnits($adjustment->amount) > 0 && $order->chargesLocked()) {
-                throw new InvalidOrderTransition(self::SURCHARGE_LOCKED);
+                throw new InvalidOrderTransition(OnlineOrder::CHARGES_LOCKED);
             }
             if ($status === 'approved' && Rupiah::minorUnits($order->customerTotal()) + Rupiah::minorUnits($adjustment->amount) < 0) {
                 throw new OrderValidationFailed('Total pesanan tidak boleh di bawah 0.', ['amount' => 'Terlalu besar']);

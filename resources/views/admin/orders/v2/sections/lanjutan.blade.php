@@ -1,5 +1,4 @@
 {{-- ORD-03 "Opsi lanjutan": price adjustments (applied directly since ADM-01; older pending ones wait for Super Admin) and cancelling. --}}
-@use('App\Actions\Orders\OnlineOrderAdjustments')
 @php($surchargeLocked = $order->chargesLocked())
 @php($pendingAdjustments = $order->adjustments->where('status', 'pending')->count())
 <details id="lanjutan" class="{{ $card }}" @if ($isOpen('harga') || $isOpen('batal') || ($pendingAdjustments > 0 && auth()->user()->can('orders.approve-adjustment'))) open @endif>
@@ -19,12 +18,11 @@
                     @can('orders.approve-adjustment')
                         @php($approvable = ! ($surchargeLocked && \App\Support\Rupiah::minorUnits($adjustment->amount) > 0))
                         <div class="mt-2 grid gap-2 sm:grid-cols-2">
+                            {{-- A locked Tambahan keeps only Tolak; the reason is the one line under the form below. --}}
                             @if ($approvable)
                                 <form method="POST" action="{{ route('admin.orders.v2.adjustments.decide', [$order, $adjustment->id, 'approve']) }}" data-confirm="Setujui perubahan harga ini?">
                                     @csrf {!! $hidden('harga') !!}<button class="{{ $secondary }} w-full" data-busy-label="…">Setujui</button>
                                 </form>
-                            @else
-                                <p class="text-xs text-gray-600 sm:self-center" data-adjustment-locked>{{ OnlineOrderAdjustments::SURCHARGE_LOCKED }}</p>
                             @endif
                             <form method="POST" action="{{ route('admin.orders.v2.adjustments.decide', [$order, $adjustment->id, 'reject']) }}" class="flex gap-2">
                                 @csrf {!! $hidden('harga') !!}<input name="note" required minlength="5" maxlength="300" placeholder="Alasan tolak" aria-label="Alasan menolak" class="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-3 text-base"><button class="{{ $secondary }}" data-busy-label="…">Tolak</button>
@@ -48,7 +46,7 @@
                 <label class="text-sm font-medium text-gray-700" data-adjustment-reason @if (old('direction') === 'member_points') hidden @endif>Alasan<input name="reason" @if (old('direction') !== 'member_points') required @endif minlength="5" maxlength="300" value="{{ old('reason') }}" class="{{ $input }}"></label>
                 <div class="sm:col-span-3"><button class="{{ $primary }}" data-busy-label="Menerapkan…">Terapkan penyesuaian</button>
                     <p class="mt-1 text-xs text-gray-500">Total langsung berubah dan tercatat di Riwayat.</p>
-                    @if ($surchargeLocked)<p class="mt-1 text-xs text-gray-500" data-surcharge-locked>{{ OnlineOrderAdjustments::SURCHARGE_LOCKED }}</p>@endif</div>
+                    @if ($surchargeLocked)<p class="mt-1 text-xs text-gray-500" data-surcharge-locked>{{ \App\Models\OnlineOrder::CHARGES_LOCKED }}</p>@endif</div>
             </form>
             <script>
             // ADM-04: points need no reason; the field hides and stops being required.

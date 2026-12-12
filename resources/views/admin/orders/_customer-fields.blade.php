@@ -59,8 +59,8 @@
         <label for="packaging" class="block text-sm font-medium text-gray-700">Paperbag</label>
         <select id="packaging" name="packaging" class="{{ $input }}">
             <option value="">Pilih…</option>
-            {{-- #250: adding a paperbag would raise the bill once charges are locked; removing it stays possible. --}}
-            @php($paperbagLocked = $order?->chargesLocked() && $order->packaging !== 'paperbag')
+            {{-- #250 (V2 only): adding a paperbag would raise the bill once charges are locked; removing it stays possible. --}}
+            @php($paperbagLocked = $order?->isV2() && $order->chargesLocked() && $order->packaging !== 'paperbag')
             @foreach (\App\Models\OnlineOrder::PACKAGING as $key => $label)
                 <option value="{{ $key }}" @selected($value('packaging') === $key) @disabled($paperbagLocked && $key === 'paperbag')>{{ $label }}</option>
             @endforeach
