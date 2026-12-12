@@ -5,10 +5,12 @@ namespace Tests\Feature;
 use App\Actions\Orders\OnlineOrderAdjustments;
 use App\Actions\Orders\OnlineOrderDetails;
 use App\Actions\Orders\RecordOnlineOrderMoney;
+use App\Exceptions\OnlineOrderRejected;
 use App\Exceptions\OrderActionNotAllowed;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\GuestOrderHistory;
+use App\Models\GuestOrderHistoryEntry;
 use App\Models\OnlineOrder;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -85,6 +87,96 @@ class OrderPolishTest extends TestCase
         $this->assertNull(session(CustomerOrderHistory::COOKIE));
     }
 
+    /** ORD-34 (audit WEB-01): a link made again by staff never reaches a browser that only opened the old one. */
+    public function test_pesanan_saya_drops_an_order_whose_link_was_made_again(): void
+    {
+        $order = $this->v2Order('local_delivery');
+        $old = $order->customer_token_encrypted;
+        $wrongPerson = $this->get(route('orders.customer.show', $old))->assertOk()->getCookie(CustomerOrderHistory::COOKIE)->getValue();
+        $this->assertSame(OnlineOrder::tokenHash($old), GuestOrderHistoryEntry::sole()->token_hash, 'The opened link, hashed');
+        $this->defaultCookies = [];
+        $this->withCookie(CustomerOrderHistory::COOKIE, $wrongPerson)->get(route('orders.customer.mine'))
+            ->assertSee($order->code)->assertSee(route('orders.customer.show', $old), false);
+
+        $this->defaultCookies = [];
+        $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN])->fresh();
+        $this->actingAs($owner)->post(route('admin.orders.v2.customer-link', $order), ['revision' => $order->fresh()->revision])->assertRedirect();
+        $new = $order->fresh()->customer_token_encrypted;
+        $this->assertNotSame($old, $new);
+        $this->assertSame(0, GuestOrderHistoryEntry::count(), 'Every browser forgets the order under the old link');
+        auth()->logout();
+
+        // The old holder: no card, no new link, no name/phone/address; the old link is dead and adds nothing back.
+        $this->defaultCookies = [];
+        $list = $this->withCookie(CustomerOrderHistory::COOKIE, $wrongPerson)->get(route('orders.customer.mine'))->assertOk()
+            ->assertSee('Belum ada pesanan di browser ini')->assertDontSee($order->code)->assertDontSee('E2E Siti Rahma');
+        $this->assertStringNotContainsString($new, $list->getContent());
+        $this->defaultCookies = [];
+        $this->withCookie(CustomerOrderHistory::COOKIE, $wrongPerson)->get(route('orders.customer.show', $old))->assertNotFound();
+        $this->defaultCookies = [];
+        $this->withCookie(CustomerOrderHistory::COOKIE, $wrongPerson)->get(route('orders.customer.mine'))->assertDontSee($order->code);
+        $this->assertSame(0, GuestOrderHistoryEntry::count());
+
+        // The holder of the new link sees the order as before.
+        $this->defaultCookies = [];
+        $customer = $this->get(route('orders.customer.show', $new))->assertOk()->getCookie(CustomerOrderHistory::COOKIE)->getValue();
+        $this->defaultCookies = [];
+        $this->withCookie(CustomerOrderHistory::COOKIE, $customer)->get(route('orders.customer.mine'))
+            ->assertSee($order->code)->assertSee(route('orders.customer.show', $new), false);
+        $this->defaultCookies = [];
+        $this->withCookie(CustomerOrderHistory::COOKIE, $wrongPerson)->get(route('orders.customer.mine'))->assertDontSee($order->code);
+    }
+
+    /** ORD-34: an entry left behind (a race with the new link, or saved before hashes) is removed, never shown. */
+    public function test_pesanan_saya_removes_entries_that_cannot_prove_the_current_link(): void
+    {
+        $replaced = $this->v2Order('pickup');
+        $legacy = $this->v2Order('pickup');
+        $kept = $this->v2Order('pickup');
+        $cookie = $this->get(route('orders.customer.show', $replaced->customer_token_encrypted))->getCookie(CustomerOrderHistory::COOKIE)->getValue();
+        foreach ([$legacy, $kept] as $order) {
+            $this->defaultCookies = [];
+            $this->withCookie(CustomerOrderHistory::COOKIE, $cookie)->get(route('orders.customer.show', $order->customer_token_encrypted))->assertOk();
+        }
+        // The link changes without passing through the action (as if the entry was written just after it ran).
+        $replaced->forceFill(['customer_token_hash' => OnlineOrder::tokenHash($token = str_repeat('b', 40)), 'customer_token_encrypted' => $token])->save();
+        // An entry from before ORD-34 has no hash.
+        GuestOrderHistoryEntry::where('online_order_id', $legacy->id)->update(['token_hash' => null]);
+
+        $this->defaultCookies = [];
+        $list = $this->withCookie(CustomerOrderHistory::COOKIE, $cookie)->get(route('orders.customer.mine'))->assertOk()
+            ->assertSee($kept->code)->assertDontSee($replaced->code)->assertDontSee($legacy->code);
+        $this->assertStringNotContainsString($token, $list->getContent());
+        $this->assertStringNotContainsString($legacy->customer_token_encrypted, $list->getContent());
+        $this->assertSame([$kept->id], GuestOrderHistoryEntry::pluck('online_order_id')->all(), 'Stale entries are deleted');
+
+        // Opening the link again (the customer still holds it) brings the order back, now with its hash.
+        $this->defaultCookies = [];
+        $this->withCookie(CustomerOrderHistory::COOKIE, $cookie)->get(route('orders.customer.show', $legacy->customer_token_encrypted))->assertOk();
+        $this->defaultCookies = [];
+        $this->withCookie(CustomerOrderHistory::COOKIE, $cookie)->get(route('orders.customer.mine'))->assertSee($legacy->code)->assertSee($kept->code);
+    }
+
+    /** ORD-34: a replayed checkout (same session, same key) never hands out a link staff made again. */
+    public function test_replayed_checkout_after_a_new_link_does_not_return_it(): void
+    {
+        $variant = $this->variant('Polish Link', 100000);
+        $this->withSession(['cart' => [$variant->id => ['variant_id' => $variant->id, 'quantity' => 1]]])->get(route('cart.checkout.show'));
+        $form = ['customer_name' => 'E2E Link', 'customer_phone' => '080000000303', 'delivery' => 'pickup', 'packaging' => 'no_paperbag', 'payment_preference' => 'transfer',
+            'checkout_quote' => session('checkout_quote'), 'checkout_key' => session('checkout_key')];
+        $first = $this->post(route('cart.checkout'), $form);
+        $order = OnlineOrder::sole();
+        $first->assertRedirect(route('orders.customer.show', $order->customer_token_encrypted));
+        $this->post(route('cart.checkout'), $form)->assertRedirect(route('orders.customer.show', $order->customer_token_encrypted));
+
+        $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN])->fresh();
+        $new = app(OnlineOrderDetails::class)->regenerateCustomerLink($order->fresh(), $owner);
+        $replay = $this->post(route('cart.checkout'), $form)->assertRedirect(route('cart.index'))->assertSessionHas('error');
+        $this->assertStringNotContainsString($new, (string) $replay->headers->get('Location'));
+        $this->assertSame(1, OnlineOrder::count());
+        $this->assertSame(0, GuestOrderHistoryEntry::count());
+    }
+
     public function test_status_page_links_back_and_catalog_navigation_offers_pesanan_saya(): void
     {
         $order = $this->v2Order('pickup');
@@ -134,9 +226,11 @@ class OrderPolishTest extends TestCase
         $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN])->fresh();
         $order = $details->updateByAdmin($order->fresh(), $order->fresh()->revision, $owner, ['packaging' => 'no_paperbag']);
         $this->assertSame(['400000.00', 'paid'], [$order->customerTotal(), $order->payment_status]);
-        $this->assertSame(400000, OnlineOrderAdjustments::overpaidCents($order), 'Rp4.000 overpaid, shown for a refund decision');
-        $order = app(RecordOnlineOrderMoney::class)->decideRefund($order, $order->revision, $owner, '4000', 'Paperbag dibatalkan');
-        $this->assertSame(['pending', 'refund_pending'], [$order->refund_status, $order->payment_status]);
+        $this->assertSame(400000, OnlineOrderAdjustments::overpaidCents($order), 'Rp4.000 overpaid, shown in "Customer lebih bayar"');
+        // WEB-03: returned through "Sudah dikembalikan", not a refund decision, so the order stays Lunas and can be packed.
+        $this->assertThrows(fn () => app(RecordOnlineOrderMoney::class)->decideRefund($order, $order->revision, $owner, '4000', 'Paperbag dibatalkan'), OnlineOrderRejected::class);
+        $order = app(RecordOnlineOrderMoney::class)->returnOverpayment($order, $order->revision, $staff, 'cash');
+        $this->assertSame([null, 'paid', 0], [$order->refund_status, $order->payment_status, OnlineOrderAdjustments::overpaidCents($order)]);
     }
 
     public function test_checkout_charges_paperbag_once_even_when_replayed(): void

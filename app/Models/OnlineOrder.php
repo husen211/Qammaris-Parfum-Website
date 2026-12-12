@@ -269,6 +269,26 @@ class OnlineOrder extends Model
         return in_array($this->stage, [self::STAGE_COMPLETED, self::STAGE_CANCELLED], true);
     }
 
+    /**
+     * WEB-03 QC: a payment entry stays once the order is Selesai, handed over or has a Biteship driver booked. Without it
+     * the order would be unpaid with no Pembayaran step left to record a payment in. Refund entries can always be undone.
+     */
+    public function paymentEntriesLocked(): bool
+    {
+        return $this->lifecycle === 'completed'
+            || ($this->lifecycle === 'active' && ($this->handover_status === 'handed_over' || $this->biteshipBusy()));
+    }
+
+    /**
+     * WEB-03: a refund decision takes the order out of "Lunas", and packing, handover and Selesai all need Lunas. So it
+     * is only for an order that has ended (batal, selesai); before that a price change goes through Ubah pesanan or
+     * Penyesuaian harga, and an overpayment through "Sudah dikembalikan".
+     */
+    public function refundDecidable(): bool
+    {
+        return in_array($this->lifecycle, ['cancelled', 'completed'], true);
+    }
+
     public function hasCustomerDetails(): bool
     {
         return $this->customer_name !== null && $this->fulfillment !== null;
@@ -504,6 +524,19 @@ class OnlineOrder extends Model
             && ($this->shipping_quote['kind'] ?? null) !== 'instant'
             // "not_needed": no delivery chosen yet (a new WhatsApp order), so no courier either.
             && in_array($this->courier_status, ['unassigned', 'not_needed'], true) && ! $this->biteshipBusy();
+    }
+
+    /** #250: shown when a change would raise what the customer owes once the goods are out or a driver is booked. */
+    public const CHARGES_LOCKED = 'Barang sudah diserahkan atau kurir Biteship sudah dipesan, jadi tagihan tidak bisa naik lagi.';
+
+    /**
+     * #250: once the goods are handed over, or a Biteship driver is booked and may pick them up, nothing asks for
+     * payment again. A higher bill would leave the order handed over and unpaid, never Selesai. So the total may
+     * still go down (Potongan, Poin member) but never up: Tambahan, Ubah pesanan, paperbag, ongkir, change requests.
+     */
+    public function chargesLocked(): bool
+    {
+        return $this->handover_status === 'handed_over' || $this->biteshipBusy();
     }
 
     /** ORD-14: a Biteship driver is booked, or a booking started less than two minutes ago is still waiting for Biteship. */
