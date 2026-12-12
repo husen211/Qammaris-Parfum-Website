@@ -40,15 +40,30 @@ class StaffFulfillmentChoiceTest extends TestCase
         return preg_replace('/\s+/', ' ', $response->getContent());
     }
 
+    /** The "Cara menerima" fieldset alone, so layout checks do not depend on the rest of the page. */
+    private function picker(string $page): string
+    {
+        $marker = strpos($page, 'data-fulfillment-choice');
+        $this->assertNotFalse($marker);
+        $start = strrpos(substr($page, 0, $marker), '<fieldset');
+
+        return substr($page, $start, strpos($page, '</fieldset>', $start) - $start);
+    }
+
     public function test_buat_pesanan_offers_three_choices_and_holds_the_address_until_one_is_chosen(): void
     {
         $page = $this->html($this->actingAs($this->staff)->get(route('admin.orders.create'))->assertOk());
 
         $this->assertStringNotContainsString('<select id="fulfillment"', $page);
         foreach (OnlineOrder::FULFILLMENTS as $value => $label) {
-            $this->assertMatchesRegularExpression('/<input type="radio" name="fulfillment" value="'.$value.'" class="sr-only" data-label="'.preg_quote($label, '/').'" >/', $page);
-            $this->assertStringContainsString('<span>'.$label.'</span>', $page);
+            $this->assertMatchesRegularExpression('/<input type="radio" name="fulfillment" value="'.$value.'" class="sr-only" data-label="'.preg_quote($label, '/').'" data-fulfillment >/', $page);
+            $this->assertStringContainsString('data-choice-label>'.$label.'</span>', $page);
         }
+        // ADM-06: sized by its own width (rows when narrow, three tiles from 42rem), not by the screen.
+        $picker = $this->picker($page);
+        $this->assertStringContainsString('<div class="@container mt-1"> <div data-fulfillment-group', $picker);
+        $this->assertStringContainsString('@2xl:grid-cols-3', $picker);
+        $this->assertStringNotContainsString('sm:grid-cols-3', $picker);
         $this->assertStringContainsString('data-fulfillment-group data-unchosen="true"', $page);
         $this->assertStringContainsString('data-fulfillment-prompt >Pilih cara menerima dulu. Kolom alamat muncul setelah ini.</p>', $page);
         // Address, kode pos and the Titik antar card stay hidden until a way of receiving is chosen.
@@ -96,9 +111,15 @@ class StaffFulfillmentChoiceTest extends TestCase
 
         // Data penerima shows the luar kota choice, the card with its map, and a far pin without a Palu kecamatan.
         $page = $this->html($this->get(route('admin.orders.show', $made))->assertOk());
-        $this->assertMatchesRegularExpression('/value="intercity" class="sr-only" data-label="Kirim ke luar kota" checked/', $page);
+        $this->assertMatchesRegularExpression('/value="intercity" class="sr-only" data-label="Kirim ke luar kota" data-fulfillment checked/', $page);
         $this->assertStringContainsString('data-fulfillment-group data-unchosen="false"', $page);
         $this->assertStringContainsString('data-fulfillment-prompt hidden', $page);
+        // ADM-06 (the Owner's case): in the narrow right column Nama/Nomor HP and the picker follow the card's width.
+        $this->assertStringContainsString('<div class="@container"> <div class="grid gap-4 @md:grid-cols-2"> <div> <label for="customer_name"', $page);
+        $this->assertStringNotContainsString('<div class="grid gap-4 sm:grid-cols-2"> <div> <label for="customer_name"', $page);
+        $picker = $this->picker($page);
+        $this->assertStringContainsString('@2xl:grid-cols-3', $picker);
+        $this->assertStringNotContainsString('sm:grid-cols-3', $picker);
         $this->assertMatchesRegularExpression('/Titik terbaca: ±\d+,\d km dari toko<\/p>/', $page);
         $this->assertStringNotContainsString('sekitar Tatanga', $page);
         $this->assertMatchesRegularExpression('/<div data-pin-card-map >/', $page);
@@ -111,13 +132,37 @@ class StaffFulfillmentChoiceTest extends TestCase
         $this->assertStringContainsString('data-fulfillment-choice', $page);
         $this->assertStringNotContainsString('data-local-fields', $page);
         foreach (OnlineOrder::FULFILLMENTS as $label) {
-            $this->assertStringContainsString($label, $page);
+            $this->assertStringContainsString('data-choice-label>'.$label.'</span>', $page);
         }
+        // ADM-06: the same picker as Data penerima (one partial), with the short hints under the labels.
+        $this->assertStringContainsString('data-fulfillment-group data-unchosen="false"', $page);
+        $picker = $this->picker($page);
+        $this->assertStringContainsString('@2xl:grid-cols-3', $picker);
+        $this->assertStringContainsString('Kurir instan</span>', $picker);
+        $this->assertStringNotContainsString('data-fulfillment-prompt', $picker);
+        $this->assertStringContainsString('data-fulfillment-error hidden', $picker);
 
         $this->post(route('admin.orders.v2.change', $order), ['revision' => $order->fresh()->revision, 'fulfillment' => 'intercity',
             'address' => 'Jl. Sintetis Makassar No. 1', 'wilayah_kode' => self::KARUWISI, 'location_url' => self::PETOBO,
             'items' => $order->items->map(fn ($item) => ['line_id' => $item->line_id, 'quantity' => $item->quantity])->all()])->assertSessionHasNoErrors();
         $this->assertSame(self::PETOBO, $order->fresh()->location_url);
+    }
+
+    public function test_ubah_pesanan_shows_a_refused_cara_menerima_on_the_choice_itself(): void
+    {
+        // ADM-06: Ubah pesanan now has the same error line as Data penerima, read out on the radios.
+        $order = $this->v2Order('intercity');
+        $this->actingAs($this->staff);
+        $this->from(route('admin.orders.v2.edit', $order))->post(route('admin.orders.v2.change', $order), ['revision' => $order->fresh()->revision,
+            'fulfillment' => 'drone'])
+            ->assertRedirect(route('admin.orders.v2.edit', $order))->assertSessionHasErrors('fulfillment');
+
+        $picker = $this->picker($this->html($this->get(route('admin.orders.v2.edit', $order))->assertOk()));
+        $this->assertStringContainsString('data-fulfillment-choice aria-describedby="fulfillment-error"', $picker);
+        $this->assertStringContainsString('data-invalid="true"', $picker);
+        $this->assertSame(3, substr_count($picker, 'aria-invalid="true"'));
+        $this->assertMatchesRegularExpression('/<p id="fulfillment-error" class="[^"]*" role="alert" data-fulfillment-error >[^<]+<\/p>/', $picker);
+        $this->assertStringNotContainsString('data-fulfillment-error hidden', $picker);
     }
 
     public function test_staff_can_save_a_dalam_kota_order_whose_stored_pin_lies_outside_the_box(): void
