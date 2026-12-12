@@ -67,7 +67,7 @@ Tanpa SSH: cara B di langkah 2, dengan baris `ORDERS_MEMBER_BENEFITS=true`.
 
 ### Cek (tanpa membuat pesanan)
 
-Pakai satu nomor yang di App sudah Gold atau lebih, dan satu nomor yang bukan member. Di checkout berhenti di langkah pertama (form alamat dan kurir): harga ongkir sudah tampil di sana. Jangan menekan **Pilih pembayaran**, **Bayar**, **Pesan & minta cek stok**, atau **Lanjut ke pembayaran**.
+Pakai satu nomor yang di App sudah Gold atau lebih, dan satu nomor yang bukan member. Satu checkout hanya memeriksa 3 nomor berbeda (nomor ke-4 selalu ongkir biasa); untuk menguji nomor lain, buka jendela samaran baru. Di checkout berhenti di langkah pertama (form alamat dan kurir): harga ongkir sudah tampil di sana. Jangan menekan **Pilih pembayaran**, **Bayar**, **Pesan & minta cek stok**, atau **Lanjut ke pembayaran**.
 
 1. Admin → Pelanggan → buka pelanggan dengan nomor member itu: tampil "Member Gold" (sesuai tiernya).
 2. Checkout di HP: keranjang Rp300.000 atau lebih, daerah di Kota Palu, titik antar di Kota Palu, nomor member: GoSend atau GrabExpress tampil harga dicoret, **Gratis**, **Benefit Gold**.

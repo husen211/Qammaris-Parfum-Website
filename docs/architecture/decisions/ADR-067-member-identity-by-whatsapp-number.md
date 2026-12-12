@@ -19,7 +19,7 @@ The store's new member tiers (Silver, Gold, Platinum, Diamond) live in Qammaris 
 ## Consequences
 
 - Someone can type a member's number to get that member's free ongkir. The loss is one local ongkir; the order's spend then counts for the real member, and staff see every order before it ships. Accepted by design; a proof by code would need automatic WhatsApp.
-- A typed number reveals whether it has free ongkir (not the name or anything else). The price endpoint is rate limited as before.
+- A typed number reveals whether it has free ongkir (not the name or anything else). The price endpoint is rate limited per IP as before (30/minute, 300/hour). Since the Owner's decision of 2026-12-12 (pre-release audit WEB-05) one checkout asks the benefit for at most 3 different numbers; later numbers are priced like any number, with no tier and no reason. A new checkout or a new session starts again from zero, so the per-IP limit stays the only bound across sessions. No extra number check for staff.
 - The store pays the instant courier in full for these orders; the existing courier cost and reimbursement flow is unchanged.
 - The benefit is fixed when the courier is priced. Later staff changes (Ubah pesanan, a points deduction) do not take it back, following "ongkir is never raised for the customer" (ADR-057). `OnlineOrder::shippingBenefitLabel()` stops naming the benefit once staff set another ongkir.
 - OpenStreetMap's boundaries around Palu are not always right. A Palu pin it places in Sigi or Donggala pays the usual ongkir; staff can waive it by hand. Without an OpenStreetMap answer, a pin just outside Palu but within 5 km of a kecamatan centre is treated as Palu.
