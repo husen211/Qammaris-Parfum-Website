@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\QammarisAppUrl;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Validator;
@@ -13,10 +14,10 @@ class QammarisAppClient
 {
     public function configured(): bool
     {
-        $url = parse_url((string) config('qammaris_app.base_url'));
+        $base = (string) config('qammaris_app.base_url');
+        $url = parse_url($base);
 
-        return is_array($url) && ($url['scheme'] ?? '') === 'https'
-            && ! empty($url['host']) && ! isset($url['user']) && ! isset($url['pass'])
+        return QammarisAppUrl::allowed($base) && is_array($url)
             && ! isset($url['query']) && ! isset($url['fragment'])
             && trim((string) config('qammaris_app.api_key')) !== ''
             && trim((string) config('qammaris_app.webhook_secret')) !== '';

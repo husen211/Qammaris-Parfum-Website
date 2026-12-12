@@ -18,7 +18,7 @@ QAMMARIS_APP_API_KEY=
 QAMMARIS_APP_WEBHOOK_SECRET=
 ```
 
-Never put real values in Git, command arguments or logs. Blank values disable delivery (webhook 503, reconciliation command queues nothing). No employee JWT is used. The API base URL must be HTTPS without embedded credentials/query/fragment. The worker always uses connection `database`, independently of `QUEUE_CONNECTION`.
+Never put real values in Git, command arguments or logs. Blank values disable delivery (webhook 503, reconciliation command queues nothing). No employee JWT is used. The API base URL must be HTTPS without embedded credentials/query/fragment. Local exception: only with `APP_ENV=local`, the App addresses (this base URL, the order webhook, the App order page, the Biteship forward) may be plain `http://` to `127.0.0.1`, `localhost` or `::1`, for a Qammaris App on the same laptop such as `http://127.0.0.1:8040` (one rule: `App\Support\QammarisAppUrl`); the tier lookup and catalog sync still need `QAMMARIS_APP_API_KEY` and `QAMMARIS_APP_WEBHOOK_SECRET` set. The worker always uses connection `database`, independently of `QUEUE_CONNECTION`.
 
 Webhook URL: `https://<approved-website-domain>/integrations/qammaris-app/webhook`. Staging URL is approved and active; production URL is **not approved for cutover**. HMAC uses `X-Qammaris-Timestamp` (Unix seconds), `.`, then unchanged raw JSON bytes; signature is lowercase hexadecimal in `X-Qammaris-Signature`. Clocks must agree within 300 seconds. On retry the app signs a new header timestamp. Receiver returns 401 for invalid signature, 422 for invalid signed body, 413 for >16 KiB, 429 for throttling, 503 for unavailable config/queue, and 202 only after durable enqueue.
 

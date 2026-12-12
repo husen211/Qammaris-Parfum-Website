@@ -71,6 +71,23 @@ class OrderApiPreflightTest extends TestCase
         $this->assertSame('WARN', $checks['fixture:local']['status']);
     }
 
+    public function test_an_http_loopback_webhook_passes_only_in_local(): void
+    {
+        config(['orders_api.webhook_url' => 'http://127.0.0.1:8040/api/integrations/website/orders/events']);
+        $webhookTarget = function (): array {
+            Artisan::call('qammaris:order-api:preflight', ['--json' => true]);
+
+            return collect(json_decode(Artisan::output(), true)['checks'])->keyBy('check')['webhook_target'];
+        };
+
+        $this->app['env'] = 'local';
+        $this->assertSame('PASS', $webhookTarget()['status']);
+
+        $this->app['env'] = 'staging';
+        $this->assertSame('FAIL', $webhookTarget()['status']);
+        $this->assertStringContainsString('bukan https', $webhookTarget()['detail']);
+    }
+
     public function test_production_is_refused_and_flags_off_fail(): void
     {
         $this->app['env'] = 'production';

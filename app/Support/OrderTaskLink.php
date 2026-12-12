@@ -29,7 +29,7 @@ final class OrderTaskLink
     private static function fitsEnvironment(string $base): bool
     {
         $host = strtolower((string) parse_url($base, PHP_URL_HOST));
-        if ($host === '' || parse_url($base, PHP_URL_SCHEME) !== 'https') {
+        if ($host === '' || ! QammarisAppUrl::allowed($base)) {
             return false;
         }
         $production = in_array($host, self::PRODUCTION_HOSTS, true);
