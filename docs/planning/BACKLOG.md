@@ -70,6 +70,19 @@ Owner 2026-12-10: the flag goes on **on the POS cutover night** (steps in the [c
 
 Owner 2026-12-02 (via the App orchestrator, card #205): the store moves from Majoo to Qammaris POS around 15 Dec 2026 and the App deducts stock for Website orders itself, so it needs the App product behind each order line. `items[].app_product_id` = the `qammaris_app` UUID the line's product holds when the order is read (follows App merges), `null` when it has none. Additive; safe to release before the App reads it. Branch `order-api-app-product-id`; [r4.6 draft](../integrations/R4_6_DRAFT_APP_PRODUCT_ID.md), `OrderApiAppProductIdTest`. Not released; the App still has to adopt the r4.6 OpenAPI copy.
 
+## UI-FIT-01 — Nothing cut off on iPad and phones; branded error pages — IN_REVIEW
+
+Owner 2026-12-12 ("UI kepotong itu sekalian diperbaikin aja", plus the error pages; card #247), from the pre-release audit (WEB-11 to WEB-16). Same root cause as ADM-06: screen breakpoints used inside a column that the admin sidebar (from `md`) makes narrow. Each block now follows its own width (`@container`, Tailwind v4):
+
+- **Order page stepper (WEB-11):** step labels from a 24rem stepper (768 and 834 included), up to two lines (`line-clamp-2`, no `truncate`); narrower, the "Langkah x dari 5" line.
+- **Pesanan Online header (WEB-12):** the explanatory sentence under the title is gone (minimal text); the buttons sit beside the title only from a 48rem header and otherwise wrap below it, labels never break. Customer names in the list may take two lines instead of an ellipsis.
+- **Produk list (WEB-13):** five-column table from a 56rem list, otherwise the stacked rows with Ubah/Arsip (iPad portrait and laptop 1024 now use these); pagination wraps and uses the smallest window.
+- **Pelanggan detail (WEB-14):** one column that never grows past the screen (`minmax(0,1fr)`), two columns from 56rem; order summaries up to two lines.
+- **Checkout bar (WEB-15):** the total never wraps; long button labels have a short form in the phone bar only ("Pesan & minta cek stok" → "Pesan", "Lanjut ke pembayaran" → "Lanjut"); the summary button from `lg` keeps the full label.
+- **Error pages (WEB-16):** standalone Qammaris page for 404, 419, 429, 500, 503 and the 4xx/5xx fallbacks, Indonesian, one button (catalog, previous page of this site, reload, or "Kembali ke admin" under `/admin`). A 419 on "Pesan" returns to the checkout with what was typed and "Sesi habis. Periksa pesanan, lalu tekan lagi."; the cart comes back from a 7-day backup cookie of variant ids and quantities (`KeepCartBackup`). Why the cart was lost: the session itself expired (cookie lifetime = `SESSION_LIFETIME`), not only the token. [ADR-068](../architecture/decisions/ADR-068-cart-backup-and-branded-error-pages.md).
+
+Branch `claude/ui-kepotong-halaman-galat`. `ErrorPagesTest`, `CheckoutSessionExpiryTest`, `ResponsiveLayoutTest`. Before/after screenshots (390, 834, 1440; overflow measured at 360, 390, 768, 834, 1024, 1440, 1920): [verification](../verification/ui-fit-01/README.md). No migration, no data change.
+
 ## HOME-NEW-ARRIVAL — "Baru Tiba" on the homepage — LIVE (PR #203, `b7522aa`, 2026-11-17; Owner checked it on a phone)
 
 Owner 2026-11-17 (card #202): a new homepage section above Produk Terlaris that looks clearly different from it. Approved concept "A Editorial, dynamic": cream band, one large auto-rotating stage plus a numbered list of 5, no price anywhere; on desktop, hovering a list row switches the stage at once while the autoplay progress line keeps running. Selection rule in [BUSINESS_RULES](../product/BUSINESS_RULES.md#katalog-search-dan-beranda) (newest 5 first publications within 60 days, real photo, price > 0, not sold out, hidden under 3).

@@ -17,6 +17,7 @@ use App\Models\ProductVariant;
 use App\Models\StoreInfo;
 use App\Models\StorePaymentAccount;
 use App\Services\PinKecamatan;
+use App\Support\CartBackup;
 use App\Support\CatalogAvailability;
 use App\Support\CustomerOrderHistory;
 use App\Support\DeliveryPin;
@@ -80,17 +81,7 @@ class CartController extends Controller
             ], 422);
         }
 
-        $cart[$variant->id] = [
-            'variant_id' => $variant->id,
-            'product_id' => $variant->product_id,
-            'product_name' => $variant->product->name,
-            'slug' => $variant->product->slug,
-            'brand_name' => $variant->product->brand?->name ?? 'Brand belum diisi',
-            'volume' => $variant->volume,
-            'price' => $variant->price,
-            'quantity' => $nextQuantity,
-            'image' => $variant->product->primaryImage?->image_url ?? asset('images/product-placeholder.svg'),
-        ];
+        $cart[$variant->id] = CartBackup::entry($variant, $nextQuantity);
 
         session(['cart' => $cart]);
 

@@ -109,10 +109,12 @@
     </div>
 @endif
 
-<div class="bg-white border border-gray-200 rounded-lg shadow-sm overflow-hidden">
-    <div>
+{{-- UI-FIT-01: the table follows the list's own width (@container), not the screen: five columns only from 56rem, the
+     stacked rows (with Ubah/Arsip) below that, so the actions are never cut off beside the sidebar on an iPad. --}}
+<div class="@container bg-white border border-gray-200 rounded-lg shadow-sm overflow-hidden" data-product-list>
+    <div class="overflow-x-auto">
         <table class="w-full">
-            <thead class="hidden md:table-header-group">
+            <thead class="hidden @4xl:table-header-group">
                 <tr class="bg-gray-50 border-b border-gray-200">
                     <th class="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Produk</th>
                     <th class="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Merek & jenis</th>
@@ -127,8 +129,8 @@
                 @php($offers = $product->variants->where('is_active', true))
                 @php($priceText = $offers->count() === 1 && (float) $offers->first()->price > 0 ? $offers->first()->volume.' ml · '.$product->price_range : ($offers->isNotEmpty() ? $product->price_range : null))
                 <tr class="hover:bg-gray-50 transition-colors group">
-                    <td class="px-4 py-5 md:px-6 md:py-4">
-                        <div class="flex items-start md:items-center">
+                    <td class="px-4 py-5 @4xl:px-6 @4xl:py-4">
+                        <div class="flex items-start @4xl:items-center">
                             <div class="h-14 w-14 flex-shrink-0 rounded-md border border-gray-200 overflow-hidden bg-gray-100">
                                 @if($product->primaryImage)
                                     <img src="{{ $product->primaryImage->image_url }}" alt="{{ $product->name }}" class="h-full w-full object-cover transition-transform duration-500">
@@ -150,7 +152,7 @@
                                     <p class="mt-1 text-xs {{ $note['missing'] ? 'text-gray-600' : 'font-medium text-emerald-700' }}">{{ $note['missing'] ? 'Kurang: '.implode(', ', $note['missing']) : 'Siap ditayangkan' }}</p>
                                 @endif
 
-                                <div class="mt-3 space-y-3 md:hidden">
+                                <div class="mt-3 space-y-3 @4xl:hidden">
                                     <div class="text-xs text-gray-500">
                                         <span class="font-medium text-gray-800">{{ $product->brand?->name ?? 'Merek belum diisi' }}</span>
                                         · {{ $product->category?->name ?? 'Kategori belum diisi' }}
@@ -162,17 +164,17 @@
                             </div>
                         </div>
                     </td>
-                    <td class="hidden px-6 py-4 md:table-cell">
+                    <td class="hidden px-6 py-4 @4xl:table-cell">
                         <div class="text-sm text-gray-900 font-medium">{{ $product->brand?->name ?? 'Merek belum diisi' }}</div>
                         <div class="text-xs text-gray-500">{{ $product->category?->name ?? 'Kategori belum diisi' }}</div>
                     </td>
-                    <td class="hidden px-6 py-4 md:table-cell">
+                    <td class="hidden px-6 py-4 @4xl:table-cell">
                         <span class="text-sm font-mono font-medium {{ $priceText ? 'text-gray-700' : 'text-gray-400' }}">{{ $priceText ?? 'Belum ada ukuran & harga' }}</span>
                     </td>
-                    <td class="hidden px-6 py-4 md:table-cell">
+                    <td class="hidden px-6 py-4 @4xl:table-cell">
                         @include('admin.products._availability', ['product' => $product])
                     </td>
-                    <td class="hidden px-6 py-4 text-right text-sm font-medium md:table-cell">
+                    <td class="hidden px-6 py-4 text-right text-sm font-medium @4xl:table-cell">
                         <div class="flex justify-end">
                             @include('admin.products._actions', ['product' => $product, 'catalogReturnPath' => $catalogReturnPath])
                         </div>
@@ -198,8 +200,9 @@
         </table>
     </div>
     @if($products->hasPages())
-    <div class="px-6 py-4 border-t border-gray-200 bg-gray-50">
-        {{ $products->links('pagination::tailwind') }}
+    {{-- UI-FIT-01: the page numbers wrap under the count instead of running past the card beside the sidebar. --}}
+    <div class="px-4 py-4 border-t border-gray-200 bg-gray-50 sm:px-6 [&_nav>div:last-child]:flex-wrap [&_nav>div:last-child]:gap-y-3">
+        {{ $products->onEachSide(0)->links('pagination::tailwind') }}
     </div>
     @endif
 </div>
