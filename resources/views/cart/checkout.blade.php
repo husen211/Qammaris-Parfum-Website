@@ -33,6 +33,15 @@
         $whatsappAvailable => 'Lanjut ke WhatsApp',
         default => 'Kontak belum tersedia',
     };
+    // UI-FIT-01: in the phone's bottom bar the button sits beside "Total tagihan"; long labels get a short form there so
+    // neither the total nor the button breaks onto two lines. The full label stays from lg (the summary's own button).
+    $shortLabels = [
+        'Pesan & minta cek stok' => 'Pesan',
+        'Pesan & minta cek ongkir' => 'Pesan',
+        'Pesan & lanjut ke WhatsApp' => 'Pesan',
+        'Lanjut ke pembayaran' => 'Lanjut',
+        'Menyimpan pesanan…' => 'Menyimpan…',
+    ];
 @endphp
 
 @section('content')
@@ -258,11 +267,11 @@
                         @if ($savesOrder)
                             <button type="button" data-bar-toggle aria-expanded="false" aria-controls="checkout-breakdown" class="flex min-h-12 min-w-0 flex-1 flex-col items-start justify-center text-left [touch-action:manipulation] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black lg:hidden">
                                 <span class="text-xs text-gray-600">Total tagihan</span>
-                                <span class="flex items-center gap-1 text-lg font-semibold leading-6 text-brand-black"><span class="tabular-nums" data-bar-total>{{ format_rupiah(\App\Support\Rupiah::decimal(\App\Support\Rupiah::minorUnits($subtotal) + (old('packaging') === 'paperbag' ? $paperbagFee * 100 : 0))) }}</span><svg aria-hidden="true" data-bar-chevron class="h-4 w-4 shrink-0 rotate-180 text-gray-600 transition-transform motion-reduce:transition-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>
+                                <span class="flex items-center gap-1 text-lg font-semibold leading-6 text-brand-black"><span class="whitespace-nowrap tabular-nums" data-bar-total>{{ format_rupiah(\App\Support\Rupiah::decimal(\App\Support\Rupiah::minorUnits($subtotal) + (old('packaging') === 'paperbag' ? $paperbagFee * 100 : 0))) }}</span><svg aria-hidden="true" data-bar-chevron class="h-4 w-4 shrink-0 rotate-180 text-gray-600 transition-transform motion-reduce:transition-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>
                                 <span class="sr-only">Lihat rincian</span>
                             </button>
                         @endif
-                        <button type="submit" @disabled(! $canSubmit) class="flex min-h-12 items-center justify-center bg-brand-black px-4 text-xs font-semibold uppercase tracking-widest text-white [touch-action:manipulation] hover:bg-gray-800 active:bg-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-600 gap-3 lg:min-h-14 lg:w-full {{ $savesOrder ? 'max-w-[58%] shrink-0 text-center leading-4 lg:max-w-none' : 'w-full' }}" @if ($autoShipping) data-label-check="{{ $needsStockCheck ? 'Pesan & minta cek stok' : 'Pesan & minta cek ongkir' }}" data-label-pay="{{ $twoSteps ? 'Bayar' : $submitLabel }}" data-needs-check="{{ $needsStockCheck ? '1' : '0' }}" @if ($twoSteps) data-label-step="Pilih pembayaran" @endif @endif>@if ($whatsappAvailable && ! $autoShipping)<x-icon name="whatsapp" class="text-[1.2rem]" />@endif<span data-submit-label>{{ $submitLabel }}</span></button>
+                        <button type="submit" @disabled(! $canSubmit) class="flex min-h-12 items-center justify-center bg-brand-black px-4 text-xs font-semibold uppercase text-white [touch-action:manipulation] hover:bg-gray-800 active:bg-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-600 gap-3 lg:min-h-14 lg:w-full {{ $savesOrder ? 'shrink-0 whitespace-nowrap text-center tracking-wider lg:tracking-widest' : 'w-full tracking-widest' }}" @if ($autoShipping) data-label-check="{{ $needsStockCheck ? 'Pesan & minta cek stok' : 'Pesan & minta cek ongkir' }}" data-label-pay="{{ $twoSteps ? 'Bayar' : $submitLabel }}" data-needs-check="{{ $needsStockCheck ? '1' : '0' }}" @if ($twoSteps) data-label-step="Pilih pembayaran" @endif @endif>@if ($whatsappAvailable && ! $autoShipping)<x-icon name="whatsapp" class="text-[1.2rem]" />@endif @if ($savesOrder)<span class="hidden lg:inline"><span data-submit-label>{{ $submitLabel }}</span></span><span class="lg:hidden" data-submit-label-short>{{ $shortLabels[$submitLabel] ?? $submitLabel }}</span>@else<span data-submit-label>{{ $submitLabel }}</span>@endif</button>
                     </div>
                     <p data-order-feedback role="status" aria-live="polite" class="mx-auto mt-1 max-w-5xl text-xs text-gray-600 empty:hidden lg:mt-2 lg:min-h-5"></p>
                 </div>
@@ -287,6 +296,13 @@ const orderSubmit = orderForm?.querySelector('button[type="submit"]');
 const orderFeedback = document.querySelector('[data-order-feedback]');
 const orderLabel = orderSubmit?.querySelector('[data-submit-label]') ?? orderSubmit;
 const initialOrderLabel = orderLabel?.textContent;
+// UI-FIT-01: the phone bar's short label follows every change of the full one.
+const shortOrderLabels = @json($shortLabels);
+const orderLabelShort = orderSubmit?.querySelector('[data-submit-label-short]');
+const setOrderLabel = (text) => {
+    orderLabel.textContent = text;
+    if (orderLabelShort) orderLabelShort.textContent = shortOrderLabels[text] ?? text;
+};
 let orderRetryTimer;
 // ORD-04: the address block belongs to delivery only; pickup sends no address.
 const deliveryOnly = orderForm?.querySelector('[data-delivery-only]');
@@ -339,8 +355,8 @@ const syncOngkir = () => {
     // ORD-32: step 1's button only moves on ("Pilih pembayaran"); step 2's makes the order.
     if (autoShipping && orderSubmit?.dataset.labelPay) {
         const waits = orderSubmit.dataset.needsCheck === '1' || (choice !== 'pickup' && option?.value === 'manual');
-        orderLabel.textContent = orderForm.dataset.checkoutStep === '1' ? orderSubmit.dataset.labelStep
-            : waits ? orderSubmit.dataset.labelCheck : orderSubmit.dataset.labelPay;
+        setOrderLabel(orderForm.dataset.checkoutStep === '1' ? orderSubmit.dataset.labelStep
+            : waits ? orderSubmit.dataset.labelCheck : orderSubmit.dataset.labelPay);
     }
 };
 // ORD-04: show the paperbag charge and running total for the chosen option (display only; the server computes).
@@ -411,11 +427,11 @@ orderForm?.addEventListener('submit', (event) => {
     }
     // A repeated tap resends the same checkout key; the server answers with the same order.
     orderSubmit.disabled = true;
-    orderLabel.textContent = @json($savesOrder ? ($twoSteps ? 'Memproses…' : 'Menyimpan pesanan…') : 'Membuka WhatsApp…');
+    setOrderLabel(@json($savesOrder ? ($twoSteps ? 'Memproses…' : 'Menyimpan pesanan…') : 'Membuka WhatsApp…'));
     orderFeedback.textContent = 'Menyiapkan rincian pesanan…';
     orderRetryTimer = window.setTimeout(() => {
         orderSubmit.disabled = false;
-        orderLabel.textContent = initialOrderLabel;
+        setOrderLabel(initialOrderLabel);
         syncOngkir();
         orderFeedback.textContent = @json($savesOrder ? 'Belum ada balasan. Periksa koneksi, lalu coba lagi; pesanan tidak akan tercatat dua kali.' : 'WhatsApp belum terbuka? Periksa koneksi, lalu coba lagi.');
     }, 15000);
@@ -424,7 +440,7 @@ window.addEventListener('pageshow', () => {
     window.clearTimeout(orderRetryTimer);
     if (orderSubmit) {
         orderSubmit.disabled = {{ $canSubmit ? 'false' : 'true' }};
-        orderLabel.textContent = initialOrderLabel;
+        setOrderLabel(initialOrderLabel);
         orderFeedback.textContent = '';
         syncDelivery();
     }
