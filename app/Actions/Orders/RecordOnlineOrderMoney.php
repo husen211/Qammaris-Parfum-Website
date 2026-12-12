@@ -28,9 +28,12 @@ class RecordOnlineOrderMoney
     public const ADMIN_RECORDED = 'admin_recorded';
 
     /** WEB-03: shown when a refund decision is tried on an order still being prepared, and in its place on the money panel. */
+    public const ORDER_STILL_RUNNING = 'Pesanan masih berjalan. Selisih harga lewat Ubah pesanan atau Penyesuaian harga.';
+
+    /** WEB-03 QC: a payment entry on an order that has gone this far stays (OnlineOrder::paymentEntriesLocked()). */
     public const COMPLETED_PAYMENT_KEPT = 'Pesanan sudah selesai. Hanya entri refund yang bisa dibatalkan.';
 
-    public const ORDER_STILL_RUNNING = 'Pesanan masih berjalan. Selisih harga lewat Ubah pesanan atau Penyesuaian harga.';
+    public const HANDED_OVER_PAYMENT_KEPT = 'Barang sudah diserahkan atau driver sudah dipesan. Hanya entri refund yang bisa dibatalkan.';
 
     public function recordPayment(OnlineOrder $order, int $revision, User $actor, string $amount, string $method, ?string $source, ?string $reference = null, ?string $note = null): OnlineOrder
     {
@@ -143,8 +146,8 @@ class RecordOnlineOrderMoney
             if (! $entry || $entry->basis === 'reversal' || OnlineOrderPayment::where('reverses_id', $entry->id)->exists()) {
                 throw new OnlineOrderRejected('Entri ini tidak dapat dibatalkan.');
             }
-            if ($order->lifecycle === 'completed' && $entry->type === OnlineOrderPayment::TYPE_PAYMENT) {
-                throw new OnlineOrderRejected(self::COMPLETED_PAYMENT_KEPT);
+            if ($entry->type === OnlineOrderPayment::TYPE_PAYMENT && $order->paymentEntriesLocked()) {
+                throw new OnlineOrderRejected($order->lifecycle === 'completed' ? self::COMPLETED_PAYMENT_KEPT : self::HANDED_OVER_PAYMENT_KEPT);
             }
             $reason = $this->reason($reason);
             $totals = OnlineOrderMoney::totals($order);

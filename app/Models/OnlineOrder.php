@@ -270,6 +270,16 @@ class OnlineOrder extends Model
     }
 
     /**
+     * WEB-03 QC: a payment entry stays once the order is Selesai, handed over or has a Biteship driver booked. Without it
+     * the order would be unpaid with no Pembayaran step left to record a payment in. Refund entries can always be undone.
+     */
+    public function paymentEntriesLocked(): bool
+    {
+        return $this->lifecycle === 'completed'
+            || ($this->lifecycle === 'active' && ($this->handover_status === 'handed_over' || $this->biteshipBusy()));
+    }
+
+    /**
      * WEB-03: a refund decision takes the order out of "Lunas", and packing, handover and Selesai all need Lunas. So it
      * is only for an order that has ended (batal, selesai); before that a price change goes through Ubah pesanan or
      * Penyesuaian harga, and an overpayment through "Sudah dikembalikan".

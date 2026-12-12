@@ -282,4 +282,47 @@ class OrderRefundGuardTest extends TestCase
 
         $this->actingAs($this->staff)->get(route('admin.orders.show', $order))->assertSee(RecordOnlineOrderMoney::ORDER_STILL_RUNNING)->assertDontSee('Hapus keputusan refund');
     }
+
+    public function test_payment_entries_stay_once_handed_over_or_a_driver_is_booked(): void
+    {
+        $ops = app(OnlineOrderFulfillment::class);
+        $actor = OrderActor::user($this->staff);
+        $money = app(RecordOnlineOrderMoney::class);
+
+        // Handed over with an open issue: still active, but the Pembayaran step will not open again.
+        $handed = $this->paidV2Order('pickup');
+        $handed = $ops->openIssue($handed, $handed->revision, $actor, 'other', 'Customer komplain botol bocor');
+        $handed = $ops->pack($handed, $handed->revision, $actor, $handed->items->map(fn ($item) => ['line_id' => $item->line_id, 'quantity' => $item->quantity])->all());
+        $handed = $ops->handover($handed, $handed->revision, $actor, 'customer');
+        $this->assertSame(['active', 'handed_over'], [$handed->lifecycle, $handed->handover_status]);
+        $payment = $handed->payments()->where('type', OnlineOrderPayment::TYPE_PAYMENT)->sole();
+        $this->actingAs($this->staff)->get(route('admin.orders.show', $handed))->assertSee('aria-label="Catatan pembayaran"', false)
+            ->assertDontSee(route('admin.orders.money.reverse', [$handed, $payment->id]));
+        $this->post(route('admin.orders.money.reverse', [$handed, $payment->id]), ['revision' => $handed->revision, '_section' => 'keuangan', 'reason' => 'Coba batalkan bayar'])
+            ->assertSessionHas('order_notice.message', RecordOnlineOrderMoney::HANDED_OVER_PAYMENT_KEPT);
+        $this->assertSame('paid', $handed->fresh()->payment_status);
+
+        // A refund entry there can still be undone.
+        $handed->forceFill(['refund_due_amount' => '20000.00', 'refund_reason' => 'Botol bocor', 'refund_decided_by' => $this->staff->id, 'refund_decided_at' => now()]);
+        OnlineOrderMoney::apply($handed, OnlineOrderMoney::basePaymentFromLedger($handed));
+        $handed->save();
+        $handed = $money->recordRefund($handed->fresh(), $handed->fresh()->revision, $this->staff, '20000', 'transfer');
+        $refund = $handed->payments()->where('type', OnlineOrderPayment::TYPE_REFUND)->sole();
+        $handed = $money->reverse($handed, $handed->revision, $this->staff, $refund->id, 'Refund salah catat');
+        $this->assertSame(1, OnlineOrderPayment::where('reverses_id', $refund->id)->count());
+
+        // A Biteship driver booked, not yet handed over: same rule.
+        $booked = $this->paidV2Order('pickup');
+        $booked->forceFill(['courier_booking' => ['state' => 'active']])->save();
+        $this->assertTrue($booked->fresh()->biteshipBusy());
+        $payment = $booked->payments()->where('type', OnlineOrderPayment::TYPE_PAYMENT)->sole();
+        $this->get(route('admin.orders.show', $booked))->assertDontSee(route('admin.orders.money.reverse', [$booked, $payment->id]));
+        $this->assertThrows(fn () => $money->reverse($booked->fresh(), $booked->fresh()->revision, $this->staff, $payment->id, 'Salah catat transfer'), OnlineOrderRejected::class, RecordOnlineOrderMoney::HANDED_OVER_PAYMENT_KEPT);
+
+        // Still preparing, no driver: the payment entry can be undone and the Pembayaran step opens again.
+        $open = $this->paidV2Order('pickup');
+        $payment = $open->payments()->where('type', OnlineOrderPayment::TYPE_PAYMENT)->sole();
+        $open = $money->reverse($open, $open->revision, $this->staff, $payment->id, 'Salah catat transfer');
+        $this->assertSame(['active', 'unpaid'], [$open->lifecycle, $open->payment_status]);
+    }
 }

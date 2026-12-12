@@ -32,7 +32,7 @@ Sesudah batal dengan 0: Harus kembali Rp 0, status "Tidak ada refund", tanpa ent
 
 ## Tes
 
-`tests/Feature/OrderRefundGuardTest.php` (13 tes), plus penyesuaian di `AdminOrderV2PagesTest`, `OnlineOrderKeepAdjustmentChangeTest`, `OnlineOrderMoneyTest`, `OrderPaymentGateTest`, `OrderPolishTest`.
+`tests/Feature/OrderRefundGuardTest.php` (14 tes), plus penyesuaian di `AdminOrderV2PagesTest`, `OnlineOrderKeepAdjustmentChangeTest`, `OnlineOrderMoneyTest`, `OrderPaymentGateTest`, `OrderPolishTest`.
 
 ## QC putaran 2
 
@@ -41,3 +41,7 @@ Pesanan diserahkan yang macet (kendala dibuka, diserahkan, keputusan refund Rp20
 | | 390 | 1440 |
 | --- | --- | --- |
 | Pesanan diserahkan macet, panel Keuangan | ![](after-keuangan-diserahkan-macet-390x844.jpg) | ![](after-keuangan-diserahkan-macet-1440x900.jpg) |
+
+## QC putaran 3
+
+Entri pembayaran hanya bisa dibatalkan selama barang belum diserahkan dan driver Biteship belum dipesan (atau pesanan batal); sesudahnya hanya entri refund. Pada screenshot "Pesanan diserahkan macet" di atas, tautan "Batalkan entri ini…" di bawah Pembayaran kini tidak tampil lagi; di bawah Refund tetap ada. Dicek lewat tes (`test_payment_entries_stay_once_handed_over_or_a_driver_is_booked`).
