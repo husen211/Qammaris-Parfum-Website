@@ -25,6 +25,8 @@
         'paid' => (int) round($paidCents / 100),
         'before' => (int) round($totalCents / 100),
         'quoteUrl' => route('admin.orders.v2.change.quotes', $order),
+        // ORD-35: a courier price kept on the order (also a free one) was for the old products.
+        'savedQuote' => ! empty($order->shipping_quote),
     ];
 @endphp
 <div class="mx-auto max-w-3xl space-y-4">
@@ -195,9 +197,10 @@
     // Other products, other courier price (J&T weighs the parcel): the old prices go; ui/order-change-quote.js says to price again.
     const linesChanged = () => {
         const box = form.querySelector('[data-quote-options]');
-        const hadQuote = option.value !== '' || (box?.children.length ?? 0) > 0;
+        const chosen = option.value !== '';
+        const hadQuote = chosen || (box?.children.length ?? 0) > 0;
         changedLines = true; dropQuote(); box?.replaceChildren();
-        form.dispatchEvent(new CustomEvent('order:lines-changed', { detail: { hadQuote, pickup: fulfillment() === 'pickup', fee: digits(fee.value) } }));
+        form.dispatchEvent(new CustomEvent('order:lines-changed', { detail: { hadQuote, chosen, savedQuote: config.savedQuote, pickup: fulfillment() === 'pickup', fee: digits(fee.value) } }));
     };
 
     const add = (item) => {

@@ -177,6 +177,20 @@ class OrderChangeTest extends TestCase
         $this->get(route('admin.orders.show', $order))->assertDontSee('data-keep-again', false);
     }
 
+    public function test_ubah_pesanan_knows_a_kept_courier_price_also_a_free_one(): void
+    {
+        // ORD-35: a courier price kept on the order (here a member's free GoSend, Rp 0) was for the old products, so the
+        // page reminds staff to price again when the products change (resources/js/ui/order-change-quote.js).
+        $order = $this->v2Order('local_delivery', ['address' => 'Jl. Sintetis 1, Palu']);
+        $order->forceFill(['shipping_fee' => '0.00', 'shipping_payer' => 'added_to_transfer',
+            'shipping_quote' => ['kind' => 'instant', 'provider' => 'gosend', 'label' => 'GoSend', 'charged' => 0, 'price' => 18000, 'chosen_by' => 'staff']])->saveQuietly();
+        $this->actingAs($this->staff)->get(route('admin.orders.v2.edit', $order))->assertOk()->assertSee('"savedQuote":true', false);
+
+        $typed = $this->v2Order('local_delivery', ['address' => 'Jl. Sintetis 1, Palu']);
+        $typed->forceFill(['shipping_fee' => '15000.00', 'shipping_payer' => 'added_to_transfer'])->saveQuietly();
+        $this->get(route('admin.orders.v2.edit', $typed))->assertOk()->assertSee('"savedQuote":false', false);
+    }
+
     public function test_changes_are_refused_after_handover_for_other_orders_lines_and_without_products(): void
     {
         $order = $this->v2Order('pickup');
