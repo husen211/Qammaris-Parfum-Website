@@ -10,11 +10,12 @@ use App\Models\OnlineOrder;
  */
 final class OnlineOrderV2State
 {
-    /** Saving hook for V2 rows: defaults per fulfillment, details arrival, derived stage. */
-    public static function normalize(OnlineOrder $order): void
+    /**
+     * ORD-04: the paperbag charge is a snapshot taken when the packaging is chosen or changed, never added twice.
+     * Also called before money is worked out in a V2 change (#250), so a paperbag switch counts in that same change.
+     */
+    public static function snapshotPackagingFee(OnlineOrder $order): void
     {
-        $order->lifecycle ??= 'awaiting_customer';
-        // ORD-04: the paperbag charge is a snapshot taken when the packaging is chosen or changed, never added twice.
         if ($order->isDirty('packaging')) {
             $order->packaging_fee = match ($order->packaging) {
                 'paperbag' => Rupiah::decimal((int) config('orders.paperbag_fee') * 100),
@@ -22,6 +23,13 @@ final class OnlineOrderV2State
                 default => null,
             };
         }
+    }
+
+    /** Saving hook for V2 rows: defaults per fulfillment, details arrival, derived stage. */
+    public static function normalize(OnlineOrder $order): void
+    {
+        $order->lifecycle ??= 'awaiting_customer';
+        self::snapshotPackagingFee($order);
         // Shared customer/admin detail code marks arrival by setting stage; for V2 that activates the order.
         if ($order->lifecycle === 'awaiting_customer' && $order->isDirty('stage') && $order->stage === OnlineOrder::STAGE_DETAILS_RECEIVED) {
             $order->lifecycle = 'active';

@@ -261,6 +261,9 @@
             @if ($order->changeRequests->where('status', 'pending')->isNotEmpty() || $isOpen('perubahan'))
                 <section id="perubahan" class="{{ $card }}" aria-labelledby="perubahan-title">
                     <h2 id="perubahan-title" class="text-base font-semibold text-gray-900">Permintaan perubahan dari customer</h2>
+                    {{-- #250: a paperbag added once charges are locked would raise the bill; its Terapkan is gone, said once here. --}}
+                    @php($raisesBill = fn ($change) => $order->chargesLocked() && ($change->changes['packaging'] ?? null) === 'paperbag' && $order->packaging !== 'paperbag')
+                    @if ($order->changeRequests->where('status', 'pending')->contains($raisesBill))<p class="mt-1 text-xs text-gray-600" data-change-locked>{{ OnlineOrder::CHARGES_LOCKED }}</p>@endif
                     @include('admin.orders.v2._notice', ['section' => 'perubahan'])
                     @foreach ($order->changeRequests->sortByDesc('id') as $change)
                         <div class="mt-3 rounded-lg border p-3 text-sm {{ $change->status === 'pending' ? 'border-amber-300 bg-amber-50' : 'border-gray-200' }}">
@@ -273,9 +276,11 @@
                             </dl>
                             @if ($change->status === 'pending')
                                 <div class="mt-2 grid gap-2 sm:grid-cols-2">
-                                    <form method="POST" action="{{ route('admin.orders.v2.change-requests.decide', [$order, $change->id, 'approve']) }}" data-confirm="Terapkan perubahan ini ke pesanan?">
-                                        @csrf {!! $hidden('perubahan') !!}<button class="{{ $secondary }} w-full" data-busy-label="…">Terapkan</button>
-                                    </form>
+                                    @unless ($raisesBill($change))
+                                        <form method="POST" action="{{ route('admin.orders.v2.change-requests.decide', [$order, $change->id, 'approve']) }}" data-confirm="Terapkan perubahan ini ke pesanan?">
+                                            @csrf {!! $hidden('perubahan') !!}<button class="{{ $secondary }} w-full" data-busy-label="…">Terapkan</button>
+                                        </form>
+                                    @endunless
                                     <form method="POST" action="{{ route('admin.orders.v2.change-requests.decide', [$order, $change->id, 'reject']) }}" class="flex gap-2">
                                         @csrf {!! $hidden('perubahan') !!}<input name="note" required minlength="5" maxlength="300" placeholder="Alasan untuk customer" aria-label="Alasan menolak" class="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-3 text-base"><button class="{{ $secondary }}" data-busy-label="…">Tolak</button>
                                     </form>

@@ -454,6 +454,8 @@ Keputusan: [ADR-058](../architecture/decisions/ADR-058-admin-courier-booking-bit
   - ADM-04 (Owner 2026-10-21): jenis **Poin member** = potongan rupiah tetap dari poin yang dipakai customer; tidak perlu alasan (tercatat "Poin member").
   - Owner 2026-10-17 (ADM-01): siapa pun dengan akses pesanan (termasuk Staff Order) menerapkan potongan/tambahan langsung, dengan alasan, tanpa persetujuan Super Admin. Total langsung berubah; siapa yang menerapkan tercatat di Riwayat. Total tidak boleh di bawah 0.
   - Pengajuan lama yang masih menunggu tetap diputuskan Super Admin.
+  - **Sesudah barang diserahkan atau kurir Biteship dipesan, tagihan tidak bisa naik** (audit pra-rilis 12 Des, #250): tidak ada Tambahan, Ubah pesanan, tambah paperbag, ongkir naik, atau persetujuan permintaan yang menaikkan total, juga untuk Super Admin. Tagihan yang naik membuat pesanan Belum bayar, padahal sesudah serah terima tidak ada langkah Pembayaran lagi. Potongan, Poin member, dan perubahan yang tidak menaikkan total tetap bisa.
+  - Pesanan yang sudah menerima uang lalu tagihannya jadi 0 (semua barang rusak: Potongan penuh lalu **Sudah dikembalikan**) tetap Lunas, jadi bisa Selesai sesudah kendala ditutup. Pesanan yang belum pernah dibayar tetap Belum bayar walau totalnya 0.
   - Bila customer jadi **lebih bayar**, hal itu ditampilkan. Sejak ORD-27 staf mencatat pengembaliannya langsung ("Sudah dikembalikan"), tanpa keputusan refund terpisah.
 - **Permintaan perubahan customer:**
   - Customer mengubah data langsung hanya selama belum Lunas dan packing belum dimulai. Setelah itu perubahan menjadi permintaan yang ditinjau admin.
