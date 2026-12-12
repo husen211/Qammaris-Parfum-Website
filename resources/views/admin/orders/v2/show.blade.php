@@ -25,6 +25,8 @@
     $next = OnlineOrderLabels::nextStep($order, $queue, $openIssues);
     $hidden = fn (string $section) => '<input type="hidden" name="revision" value="'.$order->revision.'"><input type="hidden" name="_section" value="'.$section.'">';
     $linkFirst = $order->lifecycle === 'awaiting_customer';
+    // ORD-35: products changed on a keep whose stock was set aside; it is set aside again (the App returns the stock until then).
+    $keepAgain = in_array($keep, ['active', 'expired'], true) && ! $order->keep_stock_confirmed_at && $order->events->whereIn('kind', ['keep_started', 'keep_stock_set_aside'])->last()?->kind === 'keep_stock_set_aside';
 @endphp
 
 @section('content')
@@ -115,7 +117,9 @@
         $currentPosition = collect($steps)->search(fn ($step) => $step['state'] === 'current');
     @endphp
 
-    <nav aria-label="Tahap pesanan" class="rounded-xl border border-gray-200 bg-white px-3 py-3 sm:px-5" data-stepper>
+    {{-- UI-FIT-01: labels follow the stepper's own width (@container), not the screen: from 24rem (about 75px a step, iPads included)
+         they show on up to two lines; narrower, the line below names the current step. --}}
+    <nav aria-label="Tahap pesanan" class="@container rounded-xl border border-gray-200 bg-white px-3 py-3 sm:px-5" data-stepper>
         <ol class="grid grid-cols-5 gap-1">
             @foreach ($steps as $i => $step)
                 <li class="flex min-w-0 flex-col items-center gap-1 text-center" data-step="{{ $step['key'] }}" data-state="{{ $step['state'] }}" @if ($step['state'] === 'current') aria-current="step" @endif>
@@ -123,15 +127,15 @@
                         'bg-gray-900 text-white' => $step['state'] === 'done',
                         'border-2 border-gray-900 bg-white text-gray-900' => $step['state'] === 'current',
                         'border border-gray-300 text-gray-400' => $step['state'] === 'todo'])>{{ $step['state'] === 'done' ? '✓' : $i + 1 }}</span>
-                    <span @class(['hidden w-full truncate text-xs sm:block',
+                    <span @class(['hidden w-full text-xs leading-4 text-balance break-words @sm:block',
                         'font-semibold text-gray-900' => $step['state'] === 'current',
                         'text-gray-700' => $step['state'] === 'done',
-                        'text-gray-400' => $step['state'] === 'todo'])>{{ $step['label'] }}</span>
+                        'text-gray-400' => $step['state'] === 'todo'])><span class="line-clamp-2">{{ $step['label'] }}</span></span>
                     <span class="sr-only">{{ $step['label'] }}: {{ ['done' => 'selesai', 'current' => 'sekarang', 'todo' => 'belum'][$step['state']] }}</span>
                 </li>
             @endforeach
         </ol>
-        <p class="mt-2 text-center text-sm text-gray-700 sm:hidden" aria-hidden="true">
+        <p class="mt-2 text-center text-sm text-gray-700 @sm:hidden" aria-hidden="true">
             @if ($order->lifecycle === 'cancelled') Dibatalkan
             @elseif ($currentPosition !== false) Langkah {{ $currentPosition + 1 }} dari 5 · <strong>{{ $steps[$currentPosition]['label'] }}</strong>
             @else Pesanan selesai
@@ -158,6 +162,15 @@
                         @if (session('order_change.chat_url'))<a href="{{ session('order_change.chat_url') }}" target="_blank" rel="noopener noreferrer" class="{{ $primary }}">Kirim WhatsApp</a>@endif
                         <button type="button" class="{{ $secondary }}" data-copy="#change-message">Salin pesan</button>
                     </div>
+                </div>
+            @endif
+            @if ($keepAgain)
+                <div class="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" role="status" data-keep-again>
+                    <p class="font-semibold">Produk berubah: stok keep perlu dipisahkan ulang.</p>
+                    <form method="POST" action="{{ route('admin.orders.v2.keep', [$order, 'stock']) }}" class="mt-2">
+                        @csrf {!! $hidden('ringkasan') !!}
+                        <button class="{{ $primary }} w-full" data-busy-label="Menyimpan…">Stok sudah saya pisahkan</button>
+                    </form>
                 </div>
             @endif
             @if (\App\Actions\Orders\ChangeOnlineOrder::changeable($order))
@@ -261,6 +274,9 @@
             @if ($order->changeRequests->where('status', 'pending')->isNotEmpty() || $isOpen('perubahan'))
                 <section id="perubahan" class="{{ $card }}" aria-labelledby="perubahan-title">
                     <h2 id="perubahan-title" class="text-base font-semibold text-gray-900">Permintaan perubahan dari customer</h2>
+                    {{-- #250: a paperbag added once charges are locked would raise the bill; its Terapkan is gone, said once here. --}}
+                    @php($raisesBill = fn ($change) => $order->chargesLocked() && ($change->changes['packaging'] ?? null) === 'paperbag' && $order->packaging !== 'paperbag')
+                    @if ($order->changeRequests->where('status', 'pending')->contains($raisesBill))<p class="mt-1 text-xs text-gray-600" data-change-locked>{{ OnlineOrder::CHARGES_LOCKED }}</p>@endif
                     @include('admin.orders.v2._notice', ['section' => 'perubahan'])
                     @foreach ($order->changeRequests->sortByDesc('id') as $change)
                         <div class="mt-3 rounded-lg border p-3 text-sm {{ $change->status === 'pending' ? 'border-amber-300 bg-amber-50' : 'border-gray-200' }}">
@@ -273,9 +289,11 @@
                             </dl>
                             @if ($change->status === 'pending')
                                 <div class="mt-2 grid gap-2 sm:grid-cols-2">
-                                    <form method="POST" action="{{ route('admin.orders.v2.change-requests.decide', [$order, $change->id, 'approve']) }}" data-confirm="Terapkan perubahan ini ke pesanan?">
-                                        @csrf {!! $hidden('perubahan') !!}<button class="{{ $secondary }} w-full" data-busy-label="…">Terapkan</button>
-                                    </form>
+                                    @unless ($raisesBill($change))
+                                        <form method="POST" action="{{ route('admin.orders.v2.change-requests.decide', [$order, $change->id, 'approve']) }}" data-confirm="Terapkan perubahan ini ke pesanan?">
+                                            @csrf {!! $hidden('perubahan') !!}<button class="{{ $secondary }} w-full" data-busy-label="…">Terapkan</button>
+                                        </form>
+                                    @endunless
                                     <form method="POST" action="{{ route('admin.orders.v2.change-requests.decide', [$order, $change->id, 'reject']) }}" class="flex gap-2">
                                         @csrf {!! $hidden('perubahan') !!}<input name="note" required minlength="5" maxlength="300" placeholder="Alasan untuk customer" aria-label="Alasan menolak" class="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-3 text-base"><button class="{{ $secondary }}" data-busy-label="…">Tolak</button>
                                     </form>

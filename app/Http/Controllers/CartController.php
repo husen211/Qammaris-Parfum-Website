@@ -17,6 +17,7 @@ use App\Models\ProductVariant;
 use App\Models\StoreInfo;
 use App\Models\StorePaymentAccount;
 use App\Services\PinKecamatan;
+use App\Support\CartBackup;
 use App\Support\CatalogAvailability;
 use App\Support\CustomerOrderHistory;
 use App\Support\DeliveryPin;
@@ -80,17 +81,7 @@ class CartController extends Controller
             ], 422);
         }
 
-        $cart[$variant->id] = [
-            'variant_id' => $variant->id,
-            'product_id' => $variant->product_id,
-            'product_name' => $variant->product->name,
-            'slug' => $variant->product->slug,
-            'brand_name' => $variant->product->brand?->name ?? 'Brand belum diisi',
-            'volume' => $variant->volume,
-            'price' => $variant->price,
-            'quantity' => $nextQuantity,
-            'image' => $variant->product->primaryImage?->image_url ?? asset('images/product-placeholder.svg'),
-        ];
+        $cart[$variant->id] = CartBackup::entry($variant, $nextQuantity);
 
         session(['cart' => $cart]);
 
@@ -231,7 +222,11 @@ class CartController extends Controller
                 ->with('error', 'Sesi checkout sudah berakhir. Periksa ringkasan pesanan, lalu kirim lagi.'));
         }
         if ($order = OnlineOrder::where('checkout_key', $key)->first()) {
-            CustomerOrderHistory::remember($order);
+            // ORD-34: once staff made a new customer link, a replayed checkout no longer hands it out.
+            if ($order->events()->where('kind', 'link_regenerated')->exists()) {
+                return $this->privateResponse(redirect()->route('cart.index')->with('error', 'Pesanan sudah dibuat. Buka lewat link dari toko.'));
+            }
+            CustomerOrderHistory::remember($order, $order->customer_token_encrypted);
 
             return $this->placed($order->customer_token_encrypted);
         }
@@ -282,7 +277,7 @@ class CartController extends Controller
 
         try {
             [$order, $token] = $create->fromWebsiteCheckout($lines, $details, $key);
-            CustomerOrderHistory::remember($order);
+            CustomerOrderHistory::remember($order, $token);
         } catch (CheckoutChanged $changed) {
             return $this->privateResponse(redirect()->route('cart.checkout.show')->withInput($form())->with('error', $changed->getMessage()));
         } catch (OnlineOrderRejected $rejected) {
@@ -306,8 +301,11 @@ class CartController extends Controller
         if (! $items || ! $this->canOrder($items)) {
             return response()->json(['options' => [], 'reason' => 'cart'], 409);
         }
+        // WEB-05: at most 3 different numbers per checkout are asked; later ones are priced like any number.
+        $members = app(MemberBenefits::class);
         $benefit = $data['mode'] === 'instant' && MemberBenefits::enabled() && filled($data['phone'] ?? null)
-            ? app(MemberBenefits::class)->freeLocalShipping(CheckoutRequest::phone($data['phone']),
+            && $members->checkoutMayAsk(CheckoutRequest::phone($data['phone']), session('checkout_key'))
+            ? $members->freeLocalShipping(CheckoutRequest::phone($data['phone']),
                 intdiv(Rupiah::minorUnits(Rupiah::sum(array_column($items, 'line_total'))), 100), $data['area_kode'] ?? null,
                 (float) $data['latitude'], (float) $data['longitude'])
             : null;

@@ -6,6 +6,7 @@ use App\Models\IntegrationOutbox;
 use App\Models\OnlineOrder;
 use App\Models\OnlineOrderIssue;
 use App\Support\OrderApi\OrderSerializer;
+use App\Support\QammarisAppUrl;
 use Illuminate\Console\Command;
 use Illuminate\Database\Migrations\Migrator;
 use Throwable;
@@ -95,7 +96,7 @@ class OrderApiPreflight extends Command
     {
         $hook = (string) config('orders_api.webhook_url');
         $hookHost = (string) parse_url($hook, PHP_URL_HOST);
-        $hookStatus = in_array($hookHost, self::APP_PRODUCTION_HOSTS, true) ? 'FAIL' : (str_starts_with($hook, 'https://') || in_array($hookHost, ['127.0.0.1', 'localhost'], true) ? 'PASS' : 'FAIL');
+        $hookStatus = in_array($hookHost, self::APP_PRODUCTION_HOSTS, true) || ! QammarisAppUrl::allowed($hook) ? 'FAIL' : 'PASS';
         $this->add($hookStatus, 'webhook_target', $hookHost === '' ? 'kosong' : $hookHost.($hookStatus === 'FAIL' ? ' (production App atau bukan https)' : ''));
 
         $catalogHost = (string) parse_url((string) config('qammaris_app.base_url'), PHP_URL_HOST);

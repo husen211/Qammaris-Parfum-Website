@@ -7,6 +7,7 @@ use App\Exceptions\InvalidOrderTransition;
 use App\Exceptions\OrderActionNotAllowed;
 use App\Models\OnlineOrder;
 use App\Models\User;
+use App\Support\CustomerOrderHistory;
 use App\Support\OnlineOrderMoney;
 use App\Support\PhoneNumber;
 use App\Support\Rupiah;
@@ -248,6 +249,8 @@ class OnlineOrderDetails
             $order->customer_token_hash = OnlineOrder::tokenHash($token);
             $order->customer_token_encrypted = $token;
             $order->customer_link_expires_at = now()->addDays(OnlineOrder::CUSTOMER_LINK_DAYS);
+            // ORD-34: no browser's Pesanan Saya keeps this order under the old link.
+            CustomerOrderHistory::forgetOrder($order);
             $this->orderEvent($order, $actor, 'link_regenerated', 'Link customer');
 
             return true;

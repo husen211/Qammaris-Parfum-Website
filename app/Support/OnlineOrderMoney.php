@@ -69,7 +69,11 @@ final class OnlineOrderMoney
         // ORD-27: without a refund decision a refund only returns an overpayment after a change, so what the customer
         // still holds paid is the net amount; a later price increase then shows what is left to pay.
         $received = $order->refund_due_amount === null ? $totals['received'] - $totals['refunded'] : $totals['received'];
+        $owed = Rupiah::minorUnits($order->customerTotal());
+        // #250: an order that took money and now owes nothing (all goods damaged: Potongan to 0, money returned) is
+        // settled, not unpaid. An order that never took money still needs a payment first.
+        $settled = $received > 0 || ($owed === 0 && $totals['received'] > 0);
 
-        return $received > 0 && $received >= Rupiah::minorUnits($order->customerTotal()) ? 'paid' : 'unpaid';
+        return $settled && $received >= $owed ? 'paid' : 'unpaid';
     }
 }

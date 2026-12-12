@@ -9,7 +9,7 @@ class GuestOrderHistoryEntry extends Model
 {
     public $timestamps = false;
 
-    protected $fillable = ['online_order_id', 'opened_at'];
+    protected $fillable = ['online_order_id', 'token_hash', 'opened_at'];
 
     protected $casts = ['opened_at' => 'datetime'];
 

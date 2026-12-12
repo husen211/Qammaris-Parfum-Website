@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Support\QammarisAppUrl;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Http;
@@ -33,7 +34,7 @@ class ForwardBiteshipWebhook implements ShouldQueue
 
     public static function enabled(): bool
     {
-        return str_starts_with((string) config('services.biteship.forward_url'), 'https://')
+        return QammarisAppUrl::allowed((string) config('services.biteship.forward_url'))
             && strlen((string) config('services.biteship.forward_secret')) >= 32;
     }
 

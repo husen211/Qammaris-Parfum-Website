@@ -6,10 +6,12 @@ use App\Http\Middleware\AdminMiddleware;
 use App\Http\Middleware\BlogAutomationAccess;
 use App\Http\Middleware\BlogAutomationEnabled;
 use App\Http\Middleware\FragranceBrowser;
+use App\Http\Middleware\KeepCartBackup;
 use App\Http\Middleware\NoIndexOutsideProduction;
 use App\Http\Middleware\RedirectWwwToCanonicalHost;
 use App\Support\AdminHome;
 use App\Support\BlogAutomationErrors;
+use App\Support\CartBackup;
 use App\Support\OrderApi\OrderApiResponse;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Foundation\Application;
@@ -19,6 +21,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -43,6 +46,8 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
         $middleware->prepend(RedirectWwwToCanonicalHost::class);
         $middleware->append(NoIndexOutsideProduction::class);
+        // UI-FIT-01: the cart comes back from its backup cookie when the session expired.
+        $middleware->web(append: [KeepCartBackup::class]);
         // Keep the installed admin app inside its scope: admin pages send guests to /admin/login (ORD-02b).
         $middleware->redirectGuestsTo(fn (Request $request) => $request->is('admin', 'admin/*') ? route('admin.login') : route('login'));
         $middleware->redirectUsersTo(fn (Request $request) => $request->is('admin', 'admin/*') ? AdminHome::url($request->user()) : route('home'));
@@ -51,6 +56,26 @@ return Application::configure(basePath: dirname(__DIR__))
         // Expected order rejections are answered to the caller, not written to the error log.
         $exceptions->dontReport([OnlineOrderRejected::class, OrderApiException::class]);
         $exceptions->shouldRenderJsonWhen(fn ($request) => $request->is('api/automation/v1*') || $request->expectsJson());
+        // UI-FIT-01: "Pesan" on a checkout left open past the session (419) goes back to the checkout with what was
+        // typed, instead of the 419 page; the cart is there again from its backup cookie (KeepCartBackup).
+        $exceptions->render(function (HttpException $error, Request $request) {
+            if ($error->getStatusCode() !== 419 || ! $request->isMethod('POST') || ! $request->routeIs('cart.checkout') || $request->expectsJson()) {
+                return null;
+            }
+            $hasCart = ($request->hasSession() && $request->session()->get('cart', []) !== []) || CartBackup::stored($request) !== [];
+            // Typed data is kept only for a post from this site's own page, so another site cannot fill the checkout.
+            $origin = $request->headers->get('Origin');
+            $ownPage = $request->headers->get('Sec-Fetch-Site') === 'same-origin'
+                || ($origin !== null && parse_url($origin, PHP_URL_HOST) === $request->getHost());
+            $redirect = redirect()->route($hasCart ? 'cart.checkout.show' : 'cart.index');
+            if ($ownPage) {
+                $redirect->withInput($request->except(['_token', 'checkout_quote', 'checkout_key']));
+            }
+
+            return $redirect
+                ->with('error', $hasCart ? 'Sesi habis. Periksa pesanan, lalu tekan lagi.' : 'Sesi habis dan keranjang kosong. Pilih produk lagi.')
+                ->header('Cache-Control', 'no-store, private');
+        });
         // Order API v1 (ORD-02e) and the Journal automation API each answer with their own error envelope.
         $exceptions->render(function (Throwable $error, Request $request) {
             if ($request->is(OrderApiResponse::PATH, OrderApiResponse::PATH.'/*')) {

@@ -30,7 +30,10 @@
         <div role="alert" class="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{{ $errors->first() }}</div>
     @endif
 
-    <div class="grid gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-start">
+    {{-- UI-FIT-01: one column that never grows past the screen (minmax(0,1fr)); two columns from the content's own 56rem,
+         not the screen's lg, so the cards are not squeezed beside the sidebar. --}}
+    <div class="@container">
+    <div class="grid grid-cols-[minmax(0,1fr)] gap-6 @4xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] @4xl:items-start" data-customer-columns>
         <section class="{{ $card }}" aria-labelledby="orders-title">
             <h2 id="orders-title" class="text-lg font-semibold text-gray-900">Riwayat pesanan</h2>
             <ul class="mt-3 divide-y divide-gray-100">
@@ -39,7 +42,7 @@
                         <a href="{{ route('admin.orders.show', $order) }}" class="flex min-h-11 items-start justify-between gap-4 py-3 hover:bg-gray-50" data-customer-order>
                             <span class="min-w-0 flex-1">
                                 <span class="block font-mono text-sm font-semibold text-gray-900">{{ $order->code }}</span>
-                                <span class="block truncate text-sm text-gray-600">{{ $order->itemSummary() }}</span>
+                                <span class="line-clamp-2 text-sm text-gray-600">{{ $order->itemSummary() }}</span>
                             </span>
                             <span class="shrink-0 text-right text-sm">
                                 <span class="block font-semibold tabular-nums text-gray-900">{{ format_rupiah($order->customerTotal()) }}</span>
@@ -162,6 +165,7 @@
                 </details>
             @endcan
         </div>
+    </div>
     </div>
 </div>
 @endsection
