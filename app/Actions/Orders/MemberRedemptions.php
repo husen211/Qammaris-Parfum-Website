@@ -1,0 +1,291 @@
+<?php
+
+namespace App\Actions\Orders;
+
+use App\Actions\Orders\Concerns\MutatesV2Order;
+use App\Exceptions\InvalidOrderTransition;
+use App\Exceptions\OnlineOrderRejected;
+use App\Exceptions\OrderValidationFailed;
+use App\Exceptions\QammarisAppRefused;
+use App\Models\OnlineOrder;
+use App\Models\OnlineOrderAdjustment;
+use App\Models\User;
+use App\Services\QammarisAppClient;
+use App\Support\OnlineOrderMoney;
+use App\Support\PhoneNumber;
+use App\Support\Rupiah;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use RuntimeException;
+
+/**
+ * MEMBER-02 step 4 (Owner 2026-12-13, App plan 0040): on an order staff made from a WhatsApp chat, staff use the member's
+ * points and App vouchers (stamp and tier gift) directly, without a code (the chat is the proof). Qammaris App keeps the
+ * only ledger: the Website asks it to hold exactly N points and these vouchers for the order, and keeps the App's answer
+ * as one locked discount ("Poin & voucher member"). The Website never works out a balance itself.
+ *
+ * A request is written on the order first (`member_redemption_pending`), then sent. A clear answer replaces the discount;
+ * a refusal leaves everything as it was. With no answer (timeout, 5xx) the request stays on the order as unsure: the App
+ * may or may not have applied it, so payment waits until staff press Pakai or Lepas again and the App answers (both are
+ * idempotent there). Cancelling the order needs nothing here: the App gives everything back when it reads the order.
+ */
+class MemberRedemptions
+{
+    use MutatesV2Order;
+
+    public const UNSURE = 'Qammaris App belum menjawab. Tekan Pakai atau Lepas lagi.';
+
+    /** Shown when payment or packing waits for an unsure request. */
+    public const PENDING = 'Poin & voucher member belum pasti. Tekan Pakai atau Lepas lagi dulu.';
+
+    /** Ubah pesanan while points or vouchers are on the order (plan 0040, agent's choice 7). */
+    public const LOCKS_CHANGES = 'Lepas poin & voucher member dulu, lalu ubah pesanan.';
+
+    private const REFUSALS = [
+        'NOT_MEMBER' => 'Nomor ini belum member Qammaris App.',
+        'POINTS_INSUFFICIENT' => 'Poin member tidak cukup.',
+        'POINTS_OVER_LIMIT' => 'Poin melebihi sisa belanja.',
+        'VOUCHER_UNAVAILABLE' => 'Voucher sudah tidak bisa dipakai. Muat ulang.',
+        'VOUCHER_LIMIT' => 'Maksimal 1 voucher stamp dan 3 voucher tier.',
+        'MIN_SPEND' => 'Belanja belum mencapai minimal voucher.',
+        'ORDER_CLOSED' => 'Pesanan sudah batal di Qammaris App.',
+        'ORDER_LOCKED' => 'Barang sudah tercatat terjual di Qammaris App.',
+        'MEMBER_CHANGED' => 'Poin member lain masih terpasang. Lepas dulu.',
+    ];
+
+    public function __construct(private readonly QammarisAppClient $app) {}
+
+    public static function enabled(): bool
+    {
+        return (bool) config('orders.member_redeem.enabled') && app(QammarisAppClient::class)->configured();
+    }
+
+    /** Why points and vouchers cannot be put on (or changed on) this order now; null when they can. */
+    public static function applyRefusal(OnlineOrder $order): ?string
+    {
+        return match (true) {
+            ! self::enabled() => 'Fitur poin member belum aktif.',
+            $order->created_by === null || ! $order->isV2() => 'Hanya untuk pesanan buatan staf.',
+            ! in_array($order->lifecycle, ['awaiting_customer', 'active'], true) => 'Pesanan sudah selesai atau dibatalkan.',
+            PhoneNumber::normalize($order->customer_phone) === null => 'Isi nomor WhatsApp customer dulu.',
+            // The number decides whose points are used; one the customer typed on the link is not proof enough.
+            $order->events()->where('kind', MemberBenefits::NUMBER_BY_CUSTOMER)->exists() => 'Nomor diisi customer lewat link. Ubah nomor dari halaman ini dulu.',
+            OnlineOrderMoney::totals($order)['received'] > 0 => 'Pesanan sudah ada pembayaran.',
+            $order->chargesLocked() || $order->preparation_status === 'packed' => 'Barang sudah dipacking atau diserahkan.',
+            default => null,
+        };
+    }
+
+    /** Why what the order holds cannot be given back now; null when it can (also after a payment, until packing). */
+    public static function releaseRefusal(OnlineOrder $order): ?string
+    {
+        return match (true) {
+            ! in_array($order->lifecycle, ['awaiting_customer', 'active'], true) => 'Pesanan sudah selesai atau dibatalkan.',
+            $order->chargesLocked() => OnlineOrder::CHARGES_LOCKED,
+            $order->preparation_status === 'packed' => 'Barang sudah dipacking.',
+            default => null,
+        };
+    }
+
+    /**
+     * What points and vouchers are counted against (plan 0040, rule 3): the goods after the other discounts staff gave,
+     * without ongkir and paperbag, in whole rupiah. The member discount itself is not part of it.
+     */
+    public static function goodsTotal(OnlineOrder $order): int
+    {
+        $others = (int) $order->adjustments()->where('status', 'approved')
+            ->where(fn ($query) => $query->whereNull('kind')->orWhere('kind', '!=', OnlineOrderAdjustment::KIND_MEMBER_REDEMPTION))
+            ->get(['amount'])->sum(fn (OnlineOrderAdjustment $adjustment) => Rupiah::minorUnits($adjustment->amount));
+
+        return intdiv(max(0, Rupiah::minorUnits($order->subtotal()) + min(0, $others)), 100);
+    }
+
+    /**
+     * The member's balance and vouchers for the staff page, or why there is none: `['state' => 'member', ...]`,
+     * `['state' => 'not_member']` or `['state' => 'unavailable']`. Asked fresh on every page view (balances move).
+     *
+     * @return array<string, mixed>
+     */
+    public function wallet(OnlineOrder $order): array
+    {
+        $phone = PhoneNumber::normalize($order->customer_phone);
+        if ($phone === null || ! self::enabled()) {
+            return ['state' => 'unavailable'];
+        }
+        try {
+            $wallet = $this->app->memberWallet($phone, $order->public_id);
+        } catch (RuntimeException $failure) {
+            Log::warning('Member wallet lookup failed.', ['reason' => $failure->getMessage()]);
+
+            return ['state' => 'unavailable'];
+        }
+
+        return $wallet['member'] ? ['state' => 'member'] + $wallet : ['state' => 'not_member'];
+    }
+
+    /**
+     * Holds exactly these points and vouchers for the order (both empty = give everything back).
+     *
+     * @param  list<string>  $voucherIds
+     */
+    public function apply(OnlineOrder $order, int $revision, User $actor, int $points, array $voucherIds): OnlineOrder
+    {
+        abort_unless($actor->exists && Gate::forUser($actor)->allows('orders.manage'), 403);
+        $voucherIds = array_values(array_unique(array_map('strtolower', $voucherIds)));
+        if ($points < 0 || $points > 1_000_000 || count($voucherIds) > 8 || array_filter($voucherIds, fn ($id) => ! Str::isUuid($id))) {
+            throw new OrderValidationFailed('Periksa poin dan voucher.', ['points' => 'Poin tidak valid']);
+        }
+        if ($points === 0 && $voucherIds === []) {
+            return $this->release($order, $revision, $actor);
+        }
+
+        return $this->locked($order, function () use ($order, $revision, $actor, $points, $voucherIds): OnlineOrder {
+            $order = $this->intend($order, $revision, $actor, ['action' => 'apply', 'points' => $points, 'voucher_ids' => $voucherIds], self::applyRefusal(...));
+
+            return $this->send($order, $actor);
+        });
+    }
+
+    /** Gives everything the order holds back to the member. */
+    public function release(OnlineOrder $order, int $revision, User $actor): OnlineOrder
+    {
+        abort_unless($actor->exists && Gate::forUser($actor)->allows('orders.manage'), 403);
+
+        return $this->locked($order, function () use ($order, $revision, $actor): OnlineOrder {
+            $order = $this->intend($order, $revision, $actor, ['action' => 'release'], function (OnlineOrder $order): ?string {
+                if (! $order->holdsMemberRedemption()) {
+                    return 'Tidak ada poin atau voucher di pesanan ini.';
+                }
+
+                return self::enabled() ? self::releaseRefusal($order) : 'Fitur poin member belum aktif.';
+            });
+
+            return $this->send($order, $actor);
+        });
+    }
+
+    /** Text for a refusal code of the App. */
+    public static function refusalMessage(string $code): string
+    {
+        return self::REFUSALS[$code] ?? 'Qammaris App menolak ('.$code.').';
+    }
+
+    /** One request per order at a time, so two taps or two tabs never race each other at the App. */
+    private function locked(OnlineOrder $order, \Closure $work): OnlineOrder
+    {
+        try {
+            return Cache::lock('member-redemption:'.$order->getKey(), 30)->block(5, $work);
+        } catch (LockTimeoutException) {
+            throw new OnlineOrderRejected('Poin member pesanan ini sedang diproses. Coba lagi sebentar.');
+        }
+    }
+
+    /**
+     * Writes the request on the order (with the revision staff saw) before anything goes to the App. A request after an
+     * unanswered one keeps the "unsure" mark: only a clear answer of the App removes it.
+     *
+     * @param  \Closure(OnlineOrder): ?string  $refusal
+     */
+    private function intend(OnlineOrder $order, int $revision, User $actor, array $intent, \Closure $refusal): OnlineOrder
+    {
+        return $this->mutateV2($order, $revision, $actor, function (OnlineOrder $order) use ($intent, $refusal, $actor): bool {
+            if (($reason = $refusal($order)) !== null) {
+                throw new InvalidOrderTransition($reason);
+            }
+            $order->member_redemption_pending = $intent + [
+                'token' => Str::random(24), 'unsure' => (bool) ($order->member_redemption_pending['unsure'] ?? false),
+                'by' => Str::limit((string) $actor->name, 60, ''), 'at' => now()->toIso8601String(),
+            ];
+
+            return true;
+        });
+    }
+
+    private function send(OnlineOrder $order, User $actor): OnlineOrder
+    {
+        $intent = $order->member_redemption_pending;
+        $actorName = Str::limit((string) $actor->name ?: 'Staf', 60, '');
+        try {
+            $answer = $intent['action'] === 'apply'
+                ? $this->app->putMemberRedemption($order->public_id, [
+                    'order_number' => $order->code, 'phone' => (string) PhoneNumber::normalize($order->customer_phone),
+                    'goods_total' => self::goodsTotal($order), 'points' => $intent['points'], 'voucher_ids' => $intent['voucher_ids'], 'actor_name' => $actorName,
+                ])
+                : $this->app->deleteMemberRedemption($order->public_id, $actorName) + ['release' => true];
+        } catch (QammarisAppRefused $refused) {
+            // Nothing changed at the App. After an unanswered request its state is still unknown, so the mark stays.
+            $this->finish($order, $intent['token'], $actor, fn (OnlineOrder $order): bool => ! $intent['unsure'] && $this->clear($order));
+            throw new OnlineOrderRejected(self::refusalMessage($refused->appCode));
+        } catch (RuntimeException $failure) {
+            // Status only: never the number or the App's body.
+            Log::warning('Member redemption got no answer.', ['reason' => $failure->getMessage()]);
+            $this->finish($order, $intent['token'], $actor, function (OnlineOrder $order): bool {
+                $order->member_redemption_pending = ['unsure' => true] + $order->member_redemption_pending;
+
+                return true;
+            });
+            throw new OnlineOrderRejected(self::UNSURE);
+        }
+
+        return $this->finish($order, $intent['token'], $actor, fn (OnlineOrder $order): bool => $this->settle($order, $actor, $answer));
+    }
+
+    /** Runs `$change` only while the order still carries this request (a later one replaced it otherwise). */
+    private function finish(OnlineOrder $order, string $token, User $actor, \Closure $change): OnlineOrder
+    {
+        return $this->mutateV2($order, null, $actor, fn (OnlineOrder $order): bool => ($order->member_redemption_pending['token'] ?? null) === $token && $change($order));
+    }
+
+    private function clear(OnlineOrder $order): bool
+    {
+        $order->member_redemption_pending = null;
+
+        return true;
+    }
+
+    /** Stores the App's clear answer: the discount follows it exactly, and the request mark goes. */
+    private function settle(OnlineOrder $order, User $actor, array $answer): bool
+    {
+        $this->clear($order);
+        $row = $order->memberRedemption();
+        // Points or a voucher held (even worth Rp0 on this order) stay visible as the row, so Lepas can give them back.
+        if (isset($answer['release']) || ($answer['points'] === 0 && $answer['vouchers'] === [])) {
+            if ($row !== null) {
+                $row->delete();
+                $order->unsetRelation('adjustments');
+                $this->orderEvent($order, $actor, 'member_redemption_released', 'Poin & voucher dikembalikan ke member');
+            }
+
+            return true;
+        }
+        $details = [
+            'points' => $answer['points'], 'points_discount' => $answer['points_discount'], 'vouchers' => $answer['vouchers'],
+            'voucher_discount' => $answer['voucher_discount'], 'discount' => $answer['discount'], 'balance_after' => $answer['balance_after'],
+            'phone_hash' => MemberBenefits::phoneHash((string) PhoneNumber::normalize($order->customer_phone)),
+        ];
+        $amount = '-'.Rupiah::decimal($answer['discount'] * 100);
+        if ($row === null) {
+            $order->adjustments()->create([
+                'amount' => $amount, 'kind' => OnlineOrderAdjustment::KIND_MEMBER_REDEMPTION, 'details' => $details,
+                'reason' => OnlineOrderAdjustment::MEMBER_REDEMPTION_LABEL, 'requested_by' => $actor->id,
+                'status' => 'approved', 'decided_by' => $actor->id, 'decided_at' => now(),
+            ]);
+        } else {
+            $row->update(['amount' => $amount, 'details' => $details, 'decided_by' => $actor->id, 'decided_at' => now()]);
+        }
+        $order->unsetRelation('adjustments');
+        $this->orderEvent($order, $actor, 'member_redemption_applied', self::summary($details));
+
+        return true;
+    }
+
+    /** "Rp -80.000 · 120 poin · Voucher Platinum" for the order history (amounts written like other adjustments). */
+    public static function summary(array $details): string
+    {
+        return collect([Rupiah::format(Rupiah::decimal(-$details['discount'] * 100)), $details['points'] > 0 ? $details['points'].' poin' : null])
+            ->merge(collect($details['vouchers'] ?? [])->pluck('label'))->filter()->join(' · ');
+    }
+}

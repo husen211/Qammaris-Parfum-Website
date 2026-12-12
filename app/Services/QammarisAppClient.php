@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Exceptions\QammarisAppRefused;
 use App\Support\QammarisAppUrl;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Validator;
@@ -148,5 +150,151 @@ class QammarisAppClient
         }
 
         return ['member' => $data['member'], 'tier' => $tier, 'free_local_shipping' => ['eligible' => $shipping['eligible'], 'min_spend' => $minimum]];
+    }
+
+    /**
+     * MEMBER-02 step 4 (App plan 0040): a member's points and the App vouchers usable today, for the staff order page
+     * only (never the public checkout). With `$orderId`, what that order already holds comes back with `applied`. The
+     * number goes in the body. `member: false` for a number the App does not know.
+     *
+     * @return array{member: bool, name: ?string, tier: ?string, points: array{balance: int, applied: int, rupiah_per_point: int}|null,
+     *     vouchers: list<array{id: string, kind: string, label: string, value: int, min_spend: int, expires_on: string, applied: bool}>}
+     *
+     * @throws RuntimeException when the App is not configured, cannot answer, or answers something else
+     */
+    public function memberWallet(string $phone, ?string $orderId = null): array
+    {
+        $data = $this->memberCall('post', '/members/wallet', array_filter(['phone' => $phone, 'order_id' => $orderId], fn ($value) => $value !== null), 16384, false);
+        if (! is_bool($data['member'] ?? null)) {
+            throw new RuntimeException('qammaris_app_invalid_wallet');
+        }
+        if (! $data['member']) {
+            return ['member' => false, 'name' => null, 'tier' => null, 'points' => null, 'vouchers' => []];
+        }
+        $points = $data['points'] ?? null;
+        $tier = $data['tier'] ?? null;
+        if (! is_string($data['name'] ?? null) || ! is_array($points) || ! is_int($points['balance'] ?? null) || ! is_int($points['applied'] ?? null)
+            || $points['applied'] < 0 || ($points['rupiah_per_point'] ?? null) !== self::RUPIAH_PER_POINT
+            || ($tier !== null && ! array_key_exists((string) (is_string($tier) ? $tier : ''), (array) config('orders.member_benefits.tiers')))
+            || ! is_array($data['vouchers'] ?? null) || ! array_is_list($data['vouchers']) || count($data['vouchers']) > 50) {
+            throw new RuntimeException('qammaris_app_invalid_wallet');
+        }
+        $vouchers = [];
+        foreach ($data['vouchers'] as $voucher) {
+            if (! is_array($voucher) || Validator::make($voucher, [
+                'id' => ['required', 'uuid'], 'kind' => ['required', Rule::in(['stamp', 'tier'])], 'label' => ['required', 'string', 'max:60'],
+                'value' => ['required', 'integer', 'min:0', 'max:1000000000'], 'min_spend' => ['required', 'integer', 'min:0', 'max:1000000000'],
+                'expires_on' => ['required', 'date_format:Y-m-d'], 'applied' => ['required', 'boolean'],
+            ])->fails() || ! is_int($voucher['value']) || ! is_int($voucher['min_spend']) || ! is_bool($voucher['applied'])) {
+                throw new RuntimeException('qammaris_app_invalid_wallet');
+            }
+            $vouchers[] = Arr::only($voucher, ['id', 'kind', 'label', 'value', 'min_spend', 'expires_on', 'applied']);
+        }
+
+        return ['member' => true, 'name' => mb_substr($data['name'], 0, 120), 'tier' => $tier,
+            'points' => ['balance' => $points['balance'], 'applied' => $points['applied'], 'rupiah_per_point' => self::RUPIAH_PER_POINT], 'vouchers' => $vouchers];
+    }
+
+    /**
+     * MEMBER-02 step 4: asks the App to hold exactly these points and vouchers for the order (declarative: what is not
+     * asked any more goes back). The App checks the balance and the vouchers and keeps the ledger.
+     *
+     * @param  array{order_number: string, phone: string, goods_total: int, points: int, voucher_ids: list<string>, actor_name: string}  $request
+     * @return array{points: int, points_discount: int, vouchers: list<array{id: string, kind: string, label: string, discount: int}>, voucher_discount: int, discount: int, balance_after: int}
+     *
+     * @throws QammarisAppRefused when the App answered with a 4xx and changed nothing
+     * @throws RuntimeException when there is no usable answer: the App may or may not have applied it
+     */
+    public function putMemberRedemption(string $orderId, array $request): array
+    {
+        $data = $this->memberCall('put', '/orders/'.rawurlencode($orderId).'/member-redemption', $request, 8192, true);
+        $vouchers = $data['vouchers'] ?? null;
+        foreach (['points', 'points_discount', 'voucher_discount', 'discount', 'balance_after'] as $field) {
+            if (! is_int($data[$field] ?? null) || ($field !== 'balance_after' && $data[$field] < 0)) {
+                throw new RuntimeException('qammaris_app_invalid_redemption');
+            }
+        }
+        if (! is_array($vouchers) || ! array_is_list($vouchers) || count($vouchers) > 8
+            || $data['points_discount'] !== $data['points'] * self::RUPIAH_PER_POINT
+            || $data['discount'] !== $data['points_discount'] + $data['voucher_discount']) {
+            throw new RuntimeException('qammaris_app_invalid_redemption');
+        }
+        $sum = 0;
+        $clean = [];
+        foreach ($vouchers as $voucher) {
+            if (! is_array($voucher) || Validator::make($voucher, [
+                'id' => ['required', 'uuid'], 'kind' => ['required', Rule::in(['stamp', 'tier'])], 'label' => ['required', 'string', 'max:60'],
+                'discount' => ['required', 'integer', 'min:0'],
+            ])->fails() || ! is_int($voucher['discount'])) {
+                throw new RuntimeException('qammaris_app_invalid_redemption');
+            }
+            $sum += $voucher['discount'];
+            $clean[] = Arr::only($voucher, ['id', 'kind', 'label', 'discount']);
+        }
+        if ($sum !== $data['voucher_discount']) {
+            throw new RuntimeException('qammaris_app_invalid_redemption');
+        }
+
+        return ['points' => $data['points'], 'points_discount' => $data['points_discount'], 'vouchers' => $clean,
+            'voucher_discount' => $data['voucher_discount'], 'discount' => $data['discount'], 'balance_after' => $data['balance_after']];
+    }
+
+    /**
+     * MEMBER-02 step 4: everything the order holds goes back to the member (idempotent).
+     *
+     * @return array{released: bool, balance_after: ?int}
+     *
+     * @throws QammarisAppRefused when the App answered with a 4xx and changed nothing
+     * @throws RuntimeException when there is no usable answer
+     */
+    public function deleteMemberRedemption(string $orderId, string $actorName): array
+    {
+        $data = $this->memberCall('delete', '/orders/'.rawurlencode($orderId).'/member-redemption', ['actor_name' => $actorName], 1024, true);
+        if (! is_bool($data['released'] ?? null) || (($data['balance_after'] ?? null) !== null && ! is_int($data['balance_after']))) {
+            throw new RuntimeException('qammaris_app_invalid_redemption');
+        }
+
+        return ['released' => $data['released'], 'balance_after' => $data['balance_after'] ?? null];
+    }
+
+    /** One rupiah value per App point (POS rule §54); an App answering another value is not trusted. */
+    public const RUPIAH_PER_POINT = 250;
+
+    /**
+     * @return array<string, mixed> the `data` of the App's answer
+     *
+     * @throws QammarisAppRefused for a 4xx with an error code, when `$refusals` is on
+     */
+    private function memberCall(string $method, string $path, array $body, int $maxBytes, bool $refusals): array
+    {
+        if (! $this->configured()) {
+            throw new RuntimeException('qammaris_app_not_configured');
+        }
+        try {
+            /** @var Response $response */
+            $response = Http::acceptJson()->asJson()
+                ->withHeaders(['X-Api-Key' => config('qammaris_app.api_key')])
+                ->connectTimeout(3)->timeout(8)
+                ->withOptions(['allow_redirects' => false])
+                ->send(strtoupper($method), rtrim(config('qammaris_app.base_url'), '/').$path, ['json' => $body]);
+        } catch (Throwable) {
+            // Do not retain HTTP exceptions: they can contain the key or the number.
+            throw new RuntimeException('qammaris_app_members_unavailable');
+        }
+        $status = $response->status();
+        if ($refusals && $status >= 400 && $status < 500) {
+            $code = $response->json('error.code');
+            // The App rejected the request before changing anything (its error codes are SCREAMING_SNAKE_CASE).
+            throw new QammarisAppRefused(is_string($code) && preg_match('/^[A-Z][A-Z0-9_]{1,40}$/', $code) ? $code : 'HTTP_'.$status, $status);
+        }
+        if (! $response->successful() || strlen($response->body()) > $maxBytes) {
+            throw new RuntimeException('qammaris_app_members_unavailable');
+        }
+        $data = $response->json('data');
+        if (! is_array($data)) {
+            throw new RuntimeException('qammaris_app_members_unavailable');
+        }
+
+        return $data;
     }
 }

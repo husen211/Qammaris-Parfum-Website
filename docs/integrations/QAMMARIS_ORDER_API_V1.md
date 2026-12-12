@@ -29,6 +29,7 @@ Riwayat versi:
 - **r4.4 DRAFT** (paperbag, [R4_4](R4_4_DRAFT_PACKAGING_FEE.md)) dan **r4.5 DRAFT** (biaya dari Website, [R4_5](R4_5_DRAFT_WEBSITE_COSTS.md)).
 - **r4.6 DRAFT (2026-12-02, keputusan Owner untuk pindah kasir ke Qammaris POS):** `items[].app_product_id` = UUID produk Qammaris App yang dipegang produk Website baris itu **saat order dibaca** (bukan snapshot; ikut merge App), `null` bila produk tidak punya identitas App. Aditif; OpenAPI `1.0.0-rc.4.6`. Rincian: [R4_6_DRAFT_APP_PRODUCT_ID.md](R4_6_DRAFT_APP_PRODUCT_ID.md).
 - **r4.7 DRAFT (2026-12-09, keputusan Owner untuk tier member):** `member.phone` = nomor yang dihitung sebagai member untuk order ini (angka, 62…; `null` bila tidak ada nomor atau data pelanggan sudah dihapus; pada order `completed` tetap ada sesudah `recipient` disembunyikan), dan `totals.shipping_benefit` = ongkir yang digratiskan tier member (`null` bila tidak ada). Aditif; OpenAPI `1.0.0-rc.4.7`. Rincian: [R4_7_DRAFT_MEMBER_PHONE.md](R4_7_DRAFT_MEMBER_PHONE.md).
+- **r4.8 DRAFT (2026-12-13, keputusan Owner MEMBER-02):** `totals.member_redemption` = poin dan voucher App yang dipakai staf di order buatan staf, sesuai jawaban Qammaris App (`null` bila tidak ada). Potongannya sudah termasuk `totals.adjustments`. Aditif; OpenAPI `1.0.0-rc.4.8`. Rincian: [R4_8_DRAFT_MEMBER_REDEMPTION.md](R4_8_DRAFT_MEMBER_REDEMPTION.md).
 
 Skema mesin: [`qammaris-order-api-v1.openapi.yaml`](qammaris-order-api-v1.openapi.yaml). Markdown dan OpenAPI harus sama. Test `tests/Unit/OrderApiContractTest.php` memvalidasi:
 - setiap `$ref` OpenAPI;
@@ -162,7 +163,7 @@ App tidak menyimpan `recipient` di database; data penerima diambil langsung saat
       "volume_ml": 100, "unit_price": 650000, "quantity": 2, "line_total": 1300000 }
   ],
   "packaging": "no_paperbag",
-  "totals": { "subtotal": 1300000, "adjustments": 0, "shipping_charge": 15000, "packaging_fee": 0, "shipping_benefit": null, "total": 1315000 },
+  "totals": { "subtotal": 1300000, "adjustments": 0, "shipping_charge": 15000, "packaging_fee": 0, "shipping_benefit": null, "member_redemption": null, "total": 1315000 },
   "member": { "phone": "6281234567890" },
   "payment": { "status": "paid", "method": "qris", "confirmation_source": "majoo", "confirmed_at": "2026-10-08T02:00:00Z", "recorded_in_majoo": true },
   "fulfillment": {

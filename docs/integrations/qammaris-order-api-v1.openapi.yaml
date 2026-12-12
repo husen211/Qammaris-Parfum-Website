@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Qammaris Order API (Website ↔ Qammaris App)
-  version: 1.0.0-rc.4.7
+  version: 1.0.0-rc.4.8
   description: |
     r4.2 baseline matching docs/integrations/QAMMARIS_ORDER_API_V1.md r4.2, signed off by the App agent (draft ff3532c).
     r4.2 (Owner decisions 2026-10-09): Issue.opened_by nullable + opened_by_source; waiver
@@ -19,6 +19,9 @@ info:
     (the order's number as digits; null without a number; kept on a completed order after the recipient is hidden,
     Owner 2026-12-10, so past spend can be counted), and Order.totals.shipping_benefit, the ongkir a member tier
     waived (null when none).
+    r4.8 DRAFT (Owner 2026-12-13, MEMBER-02 step 4): Order.totals.member_redemption, the member's Qammaris App points
+    and vouchers staff used on the order, as the App applied them (null when none). The discount is already part of
+    totals.adjustments; the App's own redemption record stays the ledger.
     The Website is the source of truth for orders; Qammaris App for employees, expenses and reimbursements.
     The App backend verifies the employee is active and is `owner` or holds `orders.handle` before signing; that
     permission is not sent. The Website webhook (retried up to 24 h) is the primary path; the App reconciles
@@ -596,6 +599,17 @@ components:
         kind: { type: string, enum: [member_free_local_shipping, member_free_shipping], description: 'member_free_local_shipping = website checkout, instant courier in Kota Palu; member_free_shipping = an order staff made, any courier' }
         tier: { type: string, enum: [silver, gold, platinum, diamond] }
         waived: { $ref: '#/components/schemas/Money', description: 'What the customer would have paid' }
+    MemberRedemption:
+      type: object
+      additionalProperties: false
+      description: r4.8 the member's App points and vouchers used on an order staff made, as Qammaris App applied them; discount is already in totals.adjustments
+      required: [points, points_discount, voucher_ids, voucher_discount, discount]
+      properties:
+        points: { type: integer, minimum: 0 }
+        points_discount: { $ref: '#/components/schemas/Money' }
+        voucher_ids: { type: array, maxItems: 8, items: { type: string, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', description: 'Qammaris App voucher id (stamp or tier gift)' } }
+        voucher_discount: { $ref: '#/components/schemas/Money' }
+        discount: { $ref: '#/components/schemas/Money', description: 'points_discount + voucher_discount' }
     Order:
       type: object
       additionalProperties: false
@@ -632,13 +646,14 @@ components:
         totals:
           type: object
           additionalProperties: false
-          required: [subtotal, adjustments, shipping_charge, packaging_fee, shipping_benefit, total]
+          required: [subtotal, adjustments, shipping_charge, packaging_fee, shipping_benefit, member_redemption, total]
           properties:
             subtotal: { $ref: '#/components/schemas/Money' }
             adjustments: { type: integer }
             shipping_charge: { $ref: '#/components/schemas/Money' }
             packaging_fee: { $ref: '#/components/schemas/Money', description: 'Paperbag charge to the customer (r4.4); never an expense or reimbursement' }
             shipping_benefit: { oneOf: [{ $ref: '#/components/schemas/ShippingBenefit' }, { type: 'null' }] }
+            member_redemption: { oneOf: [{ $ref: '#/components/schemas/MemberRedemption' }, { type: 'null' }] }
             total: { $ref: '#/components/schemas/Money' }
         member:
           type: object

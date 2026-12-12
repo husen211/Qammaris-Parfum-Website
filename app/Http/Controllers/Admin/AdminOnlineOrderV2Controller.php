@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Actions\Orders\BiteshipCourier;
 use App\Actions\Orders\ChangeOnlineOrder;
 use App\Actions\Orders\MemberBenefits;
+use App\Actions\Orders\MemberRedemptions;
 use App\Actions\Orders\OnlineOrderAdjustments;
 use App\Actions\Orders\OnlineOrderChangeRequests;
 use App\Actions\Orders\OnlineOrderCustomers;
@@ -113,6 +114,7 @@ class AdminOnlineOrderV2Controller extends Controller
             'biteshipEnabled' => app(BiteshipCourier::class)->enabled(),
             // MEMBER-01: the recipient number's tier in Qammaris App, so staff know who gets member ongkir.
             'memberTier' => app(MemberBenefits::class)->tierLabel($order->customer_phone),
+            'memberBox' => $this->memberBox($order),
         ])->header('Cache-Control', 'no-store, private')->header('Referrer-Policy', 'no-referrer');
     }
 
@@ -580,6 +582,52 @@ class AdminOnlineOrderV2Controller extends Controller
         $data = $request->validate(['revision' => ['required', 'integer'], 'customer_address_id' => ['required', 'integer']]);
 
         return $this->attempt($order, 'pelanggan', fn () => $this->customers->useAddress($order, (int) $data['revision'], $request->user(), (int) $data['customer_address_id']), 'Alamat tersimpan dipakai untuk pesanan ini.');
+    }
+
+    /** MEMBER-02 step 4: hold these points and App vouchers for the order (none = give everything back). */
+    public function applyMemberRedemption(Request $request, OnlineOrder $order, MemberRedemptions $redemptions): RedirectResponse
+    {
+        $data = $request->validate(['revision' => ['required', 'integer'], 'points' => ['nullable', 'integer', 'min:0', 'max:1000000'],
+            'voucher_ids' => ['array', 'max:8'], 'voucher_ids.*' => ['uuid', 'distinct:ignore_case']],
+            ['points.*' => 'Isi poin dengan angka.', 'voucher_ids.*' => 'Pilih voucher dari daftar.']);
+
+        return $this->attempt($order, 'poin-member', fn () => $redemptions->apply($order, (int) $data['revision'], $request->user(),
+            (int) ($data['points'] ?? 0), array_values($data['voucher_ids'] ?? [])), 'Poin & voucher member tersimpan.');
+    }
+
+    /** MEMBER-02 step 4: give everything the order holds back to the member. */
+    public function releaseMemberRedemption(Request $request, OnlineOrder $order, MemberRedemptions $redemptions): RedirectResponse
+    {
+        return $this->attempt($order, 'poin-member', fn () => $redemptions->release($order, $this->revision($request), $request->user()), 'Poin & voucher dikembalikan ke member.');
+    }
+
+    /**
+     * MEMBER-02 step 4: what the "Poin & voucher member" box needs, or null when it is not shown (switch off, not a staff
+     * order, nothing held and nothing can be used now). The App is asked only when the member's balance is shown.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function memberBox(OnlineOrder $order): ?array
+    {
+        if (! MemberRedemptions::enabled() || $order->created_by === null || ! $order->isV2()) {
+            return null;
+        }
+        $row = $order->memberRedemption();
+        $pending = $order->member_redemption_pending;
+        $applyRefusal = MemberRedemptions::applyRefusal($order);
+        if ($row === null && $pending === null && $applyRefusal !== null) {
+            return null;
+        }
+        // Points held for one number while the order now has another: only Lepas (the App refuses another member).
+        $numberChanged = $row !== null && ! MemberBenefits::sameNumber($row->details ?? [], $order->customer_phone);
+        $editable = $applyRefusal === null && ! $numberChanged;
+
+        return [
+            'row' => $row, 'pending' => $pending, 'editable' => $editable, 'numberChanged' => $numberChanged,
+            'releasable' => ($row !== null || $pending !== null) && MemberRedemptions::releaseRefusal($order) === null,
+            'wallet' => $editable ? app(MemberRedemptions::class)->wallet($order) : null,
+            'goods' => MemberRedemptions::goodsTotal($order),
+        ];
     }
 
     public function requestAdjustment(Request $request, OnlineOrder $order): RedirectResponse

@@ -70,7 +70,7 @@ class OnlineOrder extends Model
         'driver_funding', 'payment_method', 'recorded_in_majoo', 'staff_note',
     ];
 
-    protected $hidden = ['customer_token_hash', 'customer_token_encrypted', 'staff_token_hash', 'staff_token_encrypted', 'shipping_quote', 'courier_booking'];
+    protected $hidden = ['customer_token_hash', 'customer_token_encrypted', 'staff_token_hash', 'staff_token_encrypted', 'shipping_quote', 'courier_booking', 'member_redemption_pending'];
 
     protected $casts = [
         'customer_token_encrypted' => 'encrypted',
@@ -98,6 +98,7 @@ class OnlineOrder extends Model
         'courier_requested_at' => 'datetime',
         'keep_until' => 'datetime',
         'keep_stock_confirmed_at' => 'datetime',
+        'member_redemption_pending' => 'array',
     ];
 
     public const STATE_LEGACY = 'legacy';
@@ -633,6 +634,18 @@ class OnlineOrder extends Model
         $cents += $this->approvedAdjustmentCents();
 
         return Rupiah::decimal($cents);
+    }
+
+    /** MEMBER-02 step 4: the locked discount for a member's points and App vouchers, when the order holds one. */
+    public function memberRedemption(): ?OnlineOrderAdjustment
+    {
+        return $this->exists ? $this->adjustments->first(fn (OnlineOrderAdjustment $adjustment) => $adjustment->isMemberRedemption() && $adjustment->status === 'approved') : null;
+    }
+
+    /** MEMBER-02 step 4: points or vouchers are on the order, or a request to the App is still unanswered. */
+    public function holdsMemberRedemption(): bool
+    {
+        return $this->member_redemption_pending !== null || $this->memberRedemption() !== null;
     }
 
     /** Sum of Super Admin approved price adjustments (signed, whole cents). */

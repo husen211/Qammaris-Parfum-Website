@@ -115,6 +115,10 @@ class ChangeOnlineOrder
         if (! $order->isV2() || ! in_array($order->lifecycle, ['draft', 'awaiting_customer', 'active'], true)) {
             throw new InvalidOrderTransition('Pesanan yang sudah selesai atau dibatalkan tidak dapat diubah.');
         }
+        // MEMBER-02 step 4: the member discount was counted on these goods; it goes back first, then is applied again.
+        if ($order->holdsMemberRedemption()) {
+            throw new InvalidOrderTransition(MemberRedemptions::LOCKS_CHANGES);
+        }
         // #250: the same moment the bill may no longer go up (OnlineOrder::chargesLocked()).
         if ($order->chargesLocked()) {
             throw new InvalidOrderTransition($order->handover_status === 'handed_over'

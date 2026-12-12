@@ -93,6 +93,10 @@ class OnlineOrderFulfillment
         return $this->run($order, $revision, $actor, function (OnlineOrder $order) use ($actor, $packedItems): void {
             $this->assertActive($order);
             $this->assertPaid($order);
+            // MEMBER-02 step 4: packing makes the App count the goods as sold, after which nothing can be given back.
+            if ($order->member_redemption_pending !== null) {
+                throw new InvalidOrderTransition(MemberRedemptions::PENDING);
+            }
             $this->assertClaim($order, $actor, 'preparation');
             $packed = $this->validatePackedItems($order, $packedItems);
             if ($order->preparation_status === 'packed') {

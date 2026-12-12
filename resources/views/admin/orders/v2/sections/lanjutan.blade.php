@@ -10,7 +10,8 @@
     <section id="harga" class="mt-3 scroll-mt-20" aria-labelledby="harga-title">
         <h3 id="harga-title" class="text-sm font-semibold text-gray-900">Penyesuaian harga</h3>
         @include('admin.orders.v2._notice', ['section' => 'harga'])
-        @foreach ($order->adjustments as $adjustment)
+        {{-- MEMBER-02 step 4: the member's points and vouchers are shown and changed in their own box, not here. --}}
+        @foreach ($order->adjustments->reject(fn ($adjustment) => $adjustment->isMemberRedemption()) as $adjustment)
             <div class="mt-2 rounded-lg border border-gray-200 p-3 text-sm">
                 <p class="flex justify-between gap-2"><span class="font-medium">{{ $adjustment->reason }}</span><span class="shrink-0 font-semibold tabular-nums">{{ format_rupiah($adjustment->amount) }}</span></p>
                 <p class="mt-1 text-xs text-gray-500">{{ ['pending' => 'Menunggu persetujuan Super Admin', 'approved' => 'Diterapkan', 'rejected' => 'Ditolak'][$adjustment->status] }}{{ $adjustment->decision_note ? ' · '.$adjustment->decision_note : '' }}</p>
