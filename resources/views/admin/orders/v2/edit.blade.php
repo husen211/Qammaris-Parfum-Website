@@ -192,13 +192,12 @@
         if (keep) keep.hidden = !changedLines;
     };
     const dropQuote = () => { option.value = ''; form.querySelectorAll('[data-quote-options] input').forEach((input) => { input.checked = false; }); };
-    // Other products, other courier price (J&T weighs the parcel): the old prices go and staff are told to price again.
+    // Other products, other courier price (J&T weighs the parcel): the old prices go; ui/order-change-quote.js says to price again.
     const linesChanged = () => {
-        changedLines = true; dropQuote();
-        const quoteStatus = form.querySelector('[data-quote-status]');
-        if (!quoteStatus) return;
-        form.querySelector('[data-quote-options]').replaceChildren();
-        quoteStatus.textContent = fulfillment() !== 'pickup' && digits(fee.value) > 0 ? 'Produk berubah. Hitung ongkir lagi.' : '';
+        const box = form.querySelector('[data-quote-options]');
+        const hadQuote = option.value !== '' || (box?.children.length ?? 0) > 0;
+        changedLines = true; dropQuote(); box?.replaceChildren();
+        form.dispatchEvent(new CustomEvent('order:lines-changed', { detail: { hadQuote, pickup: fulfillment() === 'pickup', fee: digits(fee.value) } }));
     };
 
     const add = (item) => {

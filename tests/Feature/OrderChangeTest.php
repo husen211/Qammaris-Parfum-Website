@@ -145,11 +145,13 @@ class OrderChangeTest extends TestCase
 
     public function test_other_products_on_a_keep_are_set_aside_again_and_the_app_reads_it(): void
     {
-        // Owner 2026-12-12: products change on an order whose keep stock was set aside. The App takes kept stock off
-        // the shelf while `stock_set_aside` is confirmed, so it must follow the new products only once staff set them aside.
+        // ORD-35: products change on an order whose keep stock was set aside. The App takes kept stock off the shelf
+        // while `stock_set_aside` is confirmed, so it must follow the new products only once staff set them aside.
         $order = $this->v2Order('pickup');
         $fulfillment = app(OnlineOrderFulfillment::class);
         $order = $fulfillment->startKeep($order, $order->revision, OrderActor::user($this->orderOwner));
+        // A keep not yet set aside is not asked again.
+        $this->actingAs($this->staff)->get(route('admin.orders.show', $order))->assertDontSee('data-keep-again', false);
         $order = $fulfillment->confirmKeepStock($order, $order->revision, OrderActor::user($this->orderOwner))->fresh(['items']);
         $this->assertTrue(OrderSerializer::order($order)['keep']['stock_set_aside']['confirmed']);
         $lines = $order->items->map(fn ($item) => ['line_id' => $item->line_id, 'variant_id' => $item->variant_id, 'quantity' => $item->quantity])->all();
@@ -167,7 +169,12 @@ class OrderChangeTest extends TestCase
         $order->refresh();
         $this->assertSame(['active', null, null], [$order->keep_status, $order->keep_stock_confirmed_at, $order->keep_stock_confirmed_by]);
         $this->assertFalse(OrderSerializer::order($order)['keep']['stock_set_aside']['confirmed']);
-        $this->get(route('admin.orders.show', $order))->assertSee('Stok sudah saya pisahkan');
+        // The order page says so at the top until staff set the new products aside.
+        $this->get(route('admin.orders.show', $order))->assertSee('data-keep-again', false)->assertSee('Produk berubah: stok keep perlu dipisahkan ulang.');
+        $this->post(route('admin.orders.v2.keep', [$order, 'stock']), ['revision' => $order->revision, '_section' => 'ringkasan'])->assertRedirect();
+        $this->assertNotNull($order->refresh()->keep_stock_confirmed_at);
+        $this->assertTrue(OrderSerializer::order($order)['keep']['stock_set_aside']['confirmed']);
+        $this->get(route('admin.orders.show', $order))->assertDontSee('data-keep-again', false);
     }
 
     public function test_changes_are_refused_after_handover_for_other_orders_lines_and_without_products(): void

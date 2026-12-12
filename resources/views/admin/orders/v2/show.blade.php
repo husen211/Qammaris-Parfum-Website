@@ -25,6 +25,8 @@
     $next = OnlineOrderLabels::nextStep($order, $queue, $openIssues);
     $hidden = fn (string $section) => '<input type="hidden" name="revision" value="'.$order->revision.'"><input type="hidden" name="_section" value="'.$section.'">';
     $linkFirst = $order->lifecycle === 'awaiting_customer';
+    // ORD-35: products changed on a keep whose stock was set aside; it is set aside again (the App returns the stock until then).
+    $keepAgain = in_array($keep, ['active', 'expired'], true) && ! $order->keep_stock_confirmed_at && $order->events->whereIn('kind', ['keep_started', 'keep_stock_set_aside'])->last()?->kind === 'keep_stock_set_aside';
 @endphp
 
 @section('content')
@@ -158,6 +160,15 @@
                         @if (session('order_change.chat_url'))<a href="{{ session('order_change.chat_url') }}" target="_blank" rel="noopener noreferrer" class="{{ $primary }}">Kirim WhatsApp</a>@endif
                         <button type="button" class="{{ $secondary }}" data-copy="#change-message">Salin pesan</button>
                     </div>
+                </div>
+            @endif
+            @if ($keepAgain)
+                <div class="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" role="status" data-keep-again>
+                    <p class="font-semibold">Produk berubah: stok keep perlu dipisahkan ulang.</p>
+                    <form method="POST" action="{{ route('admin.orders.v2.keep', [$order, 'stock']) }}" class="mt-2">
+                        @csrf {!! $hidden('ringkasan') !!}
+                        <button class="{{ $primary }} w-full" data-busy-label="Menyimpan…">Stok sudah saya pisahkan</button>
+                    </form>
                 </div>
             @endif
             @if (\App\Actions\Orders\ChangeOnlineOrder::changeable($order))

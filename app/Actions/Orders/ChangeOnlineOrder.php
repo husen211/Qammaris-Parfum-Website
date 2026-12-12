@@ -44,12 +44,6 @@ class ChangeOnlineOrder
             $linesChanged = $this->replaceLines($order, $lines);
             $benefit = null;
             $shippingChanged = $this->applyShipping($order, $shipping, $benefit);
-            // Owner 2026-12-12: products changed while a typed ongkir stays. A member's order that now reaches the
-            // tier's minimum is free as when the ongkir is set (never charged again the other way round).
-            if ($linesChanged && $benefit === null && $order->fulfillment !== 'pickup' && empty($order->shipping_quote)) {
-                $benefit = $this->members->waiveTypedFee($order, ShippingQuotes::orderItems($order->unsetRelation('items')));
-                $shippingChanged = $shippingChanged || $benefit !== null;
-            }
             if (! $linesChanged && ! $shippingChanged) {
                 return false;
             }

@@ -21,5 +21,5 @@ An order's lines could not change after creation ("batalkan lalu buat ulang"), a
 - A sold-out product or a wrong delivery choice is fixed on the same order and code.
 - Staff can move money decisions without the Owner; every one stays in the ledger and history.
 - If the App's operational mode (`VITE_ONLINE_ORDERS_WORK_IN_APP`) is turned back on, its packing state should reset when the revision changes.
-- ORD-34 (2026-12-12): changed lines on a keep whose stock was set aside clear the confirmation, because the App takes kept stock off the shelf while `keep.stock_set_aside.confirmed` is true; it follows the new lines only once staff set them aside again.
+- ORD-35 (2026-12-12): changed lines on a keep whose stock was set aside clear the confirmation, because the App takes kept stock off the shelf while `keep.stock_set_aside.confirmed` is true; it follows the new lines only once staff set them aside again.
 - Rejected: a separate "replacement order" linked to the old one would split payments across two orders and confuse the customer link.
