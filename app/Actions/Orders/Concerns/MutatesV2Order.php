@@ -8,6 +8,7 @@ use App\Models\OnlineOrder;
 use App\Models\User;
 use App\Support\OnlineOrderMoney;
 use App\Support\OnlineOrderV2State;
+use App\Support\Rupiah;
 use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -26,8 +27,18 @@ trait MutatesV2Order
             if ($revision !== null && $locked->revision !== $revision) {
                 throw new OrderRevisionConflict($locked->revision);
             }
+            // #250: once charges are locked no change may raise the bill, whichever path it takes.
+            $chargesLocked = $locked->chargesLocked();
+            if ($chargesLocked) {
+                $before = Rupiah::minorUnits($locked->customerTotal());
+                $locked->setRelations([]);
+            }
             if (! $change($locked) && ! $locked->isDirty()) {
                 return $locked;
+            }
+            OnlineOrderV2State::snapshotPackagingFee($locked);
+            if ($chargesLocked && Rupiah::minorUnits($locked->customerTotal()) > $before) {
+                throw new InvalidOrderTransition(OnlineOrder::CHARGES_LOCKED);
             }
             OnlineOrderMoney::apply($locked, OnlineOrderMoney::basePaymentFromLedger($locked));
             if ($locked->lifecycle === 'active' && OnlineOrderV2State::settle($locked)) {

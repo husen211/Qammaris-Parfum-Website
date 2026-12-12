@@ -40,6 +40,9 @@ class OnlineOrderAdjustments
             if ($fields) {
                 throw new OrderValidationFailed('Periksa penyesuaian harga.', $fields);
             }
+            if (Rupiah::minorUnits($amount) > 0 && $order->chargesLocked()) {
+                throw new InvalidOrderTransition(OnlineOrder::CHARGES_LOCKED);
+            }
             if (Rupiah::minorUnits($order->customerTotal()) + Rupiah::minorUnits($amount) < 0) {
                 throw new OrderValidationFailed('Total pesanan tidak boleh di bawah 0.', ['amount' => 'Terlalu besar']);
             }
@@ -87,6 +90,9 @@ class OnlineOrderAdjustments
             $adjustment = $order->adjustments()->whereKey($adjustmentId)->first();
             if (! $adjustment || $adjustment->status !== 'pending') {
                 throw new InvalidOrderTransition('Penyesuaian ini tidak sedang menunggu persetujuan.');
+            }
+            if ($status === 'approved' && Rupiah::minorUnits($adjustment->amount) > 0 && $order->chargesLocked()) {
+                throw new InvalidOrderTransition(OnlineOrder::CHARGES_LOCKED);
             }
             if ($status === 'approved' && Rupiah::minorUnits($order->customerTotal()) + Rupiah::minorUnits($adjustment->amount) < 0) {
                 throw new OrderValidationFailed('Total pesanan tidak boleh di bawah 0.', ['amount' => 'Terlalu besar']);

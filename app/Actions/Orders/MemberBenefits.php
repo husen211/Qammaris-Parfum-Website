@@ -9,6 +9,7 @@ use App\Support\OnlineOrderMoney;
 use App\Support\PhoneNumber;
 use App\Support\Rupiah;
 use App\Support\Wilayah;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -68,6 +69,38 @@ class MemberBenefits
         Cache::put($key, ['answer' => $answer], now()->addMinutes((int) config('orders.member_benefits.cache_minutes', 10)));
 
         return $answer;
+    }
+
+    /**
+     * WEB-05 (Owner 2026-12-12): one checkout asks the member benefit for at most a few different numbers (config
+     * `checkout_numbers`, 3), so typing number after number cannot find members or read their tier. Later numbers are
+     * priced like any other number, without saying why; a number already asked stays allowed, and 0812…, 62812… and
+     * +62 812… are one number. The count belongs to the checkout key (a new one after an order is placed) and is
+     * kept under a lock, so parallel price requests cannot pass it. No checkout key: no member lookup at all.
+     */
+    public function checkoutMayAsk(?string $phone, mixed $checkout): bool
+    {
+        $phone = PhoneNumber::normalize($phone);
+        if ($phone === null || ! is_string($checkout) || $checkout === '') {
+            return false;
+        }
+        $hash = self::phoneHash($phone);
+        $key = 'member-benefit-numbers:'.hash('sha256', $checkout);
+        $limit = max(0, (int) config('orders.member_benefits.checkout_numbers', 3));
+        try {
+            return Cache::lock($key.':lock', 5)->block(3, function () use ($key, $hash, $limit): bool {
+                $asked = array_values(array_filter((array) Cache::get($key, []), 'is_string'));
+                $allowed = in_array($hash, $asked, true) || count($asked) < $limit;
+                if ($allowed && ! in_array($hash, $asked, true)) {
+                    $asked[] = $hash;
+                }
+                Cache::put($key, $asked, now()->addMinutes(max(1, (int) config('session.lifetime', 120))));
+
+                return $allowed;
+            });
+        } catch (LockTimeoutException) {
+            return false;
+        }
     }
 
     /**
