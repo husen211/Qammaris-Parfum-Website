@@ -306,8 +306,11 @@ class CartController extends Controller
         if (! $items || ! $this->canOrder($items)) {
             return response()->json(['options' => [], 'reason' => 'cart'], 409);
         }
+        // WEB-05: at most 3 different numbers per checkout are asked; later ones are priced like any number.
+        $members = app(MemberBenefits::class);
         $benefit = $data['mode'] === 'instant' && MemberBenefits::enabled() && filled($data['phone'] ?? null)
-            ? app(MemberBenefits::class)->freeLocalShipping(CheckoutRequest::phone($data['phone']),
+            && $members->checkoutMayAsk(CheckoutRequest::phone($data['phone']), session('checkout_key'))
+            ? $members->freeLocalShipping(CheckoutRequest::phone($data['phone']),
                 intdiv(Rupiah::minorUnits(Rupiah::sum(array_column($items, 'line_total'))), 100), $data['area_kode'] ?? null,
                 (float) $data['latitude'], (float) $data['longitude'])
             : null;

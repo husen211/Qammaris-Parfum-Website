@@ -34,6 +34,8 @@ return [
         // An answer of the App is reused this long for the same number; a failed lookup is not asked again for a minute.
         'cache_minutes' => 10,
         'retry_seconds' => 60,
+        // WEB-05 (Owner 2026-12-12): different numbers one website checkout may ask the benefit for; later ones pay the usual ongkir.
+        'checkout_numbers' => 3,
         // Matched exactly on the kelurahan table's `kota` and `provinsi`, like `pin_required_areas`. The pin must be in the
         // city as well: MemberBenefits checks it against Palu's kecamatan in `shipping_quotes.kecamatan`, so another
         // city added here needs its kecamatan there too.

@@ -176,6 +176,8 @@ class CheckoutMemberBenefitTest extends TestCase
 
     public function test_the_checkout_keeps_working_when_the_app_cannot_answer_or_answers_nonsense(): void
     {
+        // Five numbers in one checkout here; the limit of three per checkout (WEB-05) has its own tests.
+        config(['orders.member_benefits.checkout_numbers' => 5]);
         $this->review([$this->variant('Oud Sintetis', 425000)->id => 1]);
         $broken = [
             Http::response(['message' => 'down'], 503),
@@ -219,6 +221,63 @@ class CheckoutMemberBenefitTest extends TestCase
         $this->assertSame(0, OnlineOrder::count());
     }
 
+    public function test_one_checkout_asks_for_three_numbers_and_the_fourth_pays_the_usual_ongkir(): void
+    {
+        $this->fakeTiers();
+        $this->review([$this->variant('Oud Sintetis', 425000)->id => 1]);
+        $area = $this->getJson(route('cart.checkout.areas', ['kode' => self::LERE]))->json('area');
+        $gosend = fn (string $phone) => collect($this->postJson(route('cart.checkout.shipping'), $this->pin() + ['phone' => $phone, 'area_kode' => self::LERE])
+            ->assertOk()->assertJsonPath('reason', null)->json('options'))->keyBy('provider')['gosend'];
+
+        foreach (['080000000501' => 'Benefit Gold', '080000000502' => 'Benefit Platinum', '080000000503' => 'Benefit Diamond'] as $phone => $label) {
+            $this->assertSame([0, $label], [$gosend($phone)['charged'], $gosend($phone)['benefit']], $phone);
+        }
+        // The fourth number is a Gold member too, but is priced like any number: no tier, no reason, the App is not asked.
+        $fourth = $gosend('080000000504');
+        $this->assertSame([17000, 3500, null], [$fourth['charged'], $fourth['discount'], $fourth['benefit']]);
+        $this->assertSame(3, $this->memberLookups());
+        // Going back to a number already asked keeps its benefit.
+        $this->assertSame([0, 'Benefit Gold'], [$gosend('080000000501')['charged'], $gosend('080000000501')['benefit']]);
+
+        // The order of the fourth number carries the usual ongkir.
+        $this->post(route('cart.checkout'), $this->form(['shipping_option' => $fourth['id'], 'customer_phone' => '080000000504',
+            'delivery_area_id' => $area['id'], 'delivery_area_label' => $area['label'], 'delivery_area_kode' => self::LERE]))->assertRedirect();
+        $order = OnlineOrder::sole();
+        $this->assertSame(['17000.00', 'added_to_transfer'], [$order->shipping_fee, $order->shipping_payer]);
+        $this->assertArrayNotHasKey('benefit', $order->shipping_quote);
+        $this->assertNull($order->shippingBenefitLabel());
+    }
+
+    public function test_a_number_typed_again_or_in_another_format_counts_once(): void
+    {
+        $this->fakeTiers();
+        $this->review([$this->variant('Oud Sintetis', 425000)->id => 1]);
+        $benefit = fn (string $phone) => $this->postJson(route('cart.checkout.shipping'), $this->pin() + ['phone' => $phone, 'area_kode' => self::LERE])
+            ->assertOk()->json('options.0.benefit');
+
+        foreach (['080000000501', '+62 800-0000-0501', '6280000000501', '8000 0000 501', '0800 0000 0501', '080000000501'] as $typed) {
+            $this->assertSame('Benefit Gold', $benefit($typed), $typed);
+        }
+        // One number so far: two more different numbers still have their benefit, the next one does not.
+        $this->assertSame('Benefit Platinum', $benefit('080000000502'));
+        $this->assertSame('Benefit Diamond', $benefit('080000000503'));
+        $this->assertNull($benefit('080000000504'));
+        $this->assertSame('Benefit Gold', $benefit('+62 800 0000 0501'));
+        $this->assertSame(3, $this->memberLookups());
+    }
+
+    public function test_without_a_checkout_page_no_number_is_asked(): void
+    {
+        $this->fakeTiers();
+        $variant = $this->variant('Oud Sintetis', 425000);
+
+        // A price request in a session that never opened the checkout page.
+        $option = $this->withSession(['cart' => [$variant->id => ['variant_id' => $variant->id, 'quantity' => 1]]])
+            ->postJson(route('cart.checkout.shipping'), $this->pin() + ['phone' => '080000000501', 'area_kode' => self::LERE])->assertOk()->json('options.0');
+        $this->assertSame([15000, null], [$option['charged'], $option['benefit']]);
+        $this->assertSame(0, $this->memberLookups());
+    }
+
     public function test_with_the_switch_off_the_app_is_never_asked(): void
     {
         config(['orders.member_benefits.enabled' => false]);
@@ -249,6 +308,18 @@ class CheckoutMemberBenefitTest extends TestCase
                 ['courier_code' => 'gojek', 'courier_service_code' => 'instant', 'price' => 20500, 'shipment_duration_range' => '1 - 2', 'shipment_duration_unit' => 'hours'],
             ]]),
         ]);
+    }
+
+    /** Four synthetic members: Gold, Platinum, Diamond and another Gold, each answered by its own number. */
+    private function fakeTiers(): void
+    {
+        $tiers = ['6280000000501' => ['gold', 300000], '6280000000502' => ['platinum', 200000], '6280000000503' => ['diamond', 0], '6280000000504' => ['gold', 300000]];
+        $this->fakeServices(function (HttpRequest $request) use ($tiers) {
+            [$tier, $minimum] = $tiers[$request->data()['phone']] ?? [null, null];
+
+            return Http::response(['data' => ['member' => $tier !== null, 'tier' => $tier,
+                'free_local_shipping' => ['eligible' => $tier !== null, 'min_spend' => $minimum]]]);
+        });
     }
 
     private function memberLookups(): int
