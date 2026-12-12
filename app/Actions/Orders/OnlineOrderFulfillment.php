@@ -927,11 +927,15 @@ class OnlineOrderFulfillment
             if (mb_strlen($reason) < 5) {
                 throw new OrderValidationFailed('Tuliskan alasan pembatalan.', ['reason' => 'Minimal 5 karakter']);
             }
-            $received = OnlineOrderMoney::totals($order)['received'];
+            ['received' => $received, 'refunded' => $refunded] = OnlineOrderMoney::totals($order);
             $note = Str::limit($reason, 150);
             if ($received > 0) {
                 if ($refundDue === null || ! preg_match('/^\d{1,9}(\.\d{1,2})?$/', $refundDue) || Rupiah::minorUnits($refundDue) > $received) {
                     throw new OrderValidationFailed('Tentukan nominal yang harus dikembalikan (0 sampai '.Rupiah::format(Rupiah::decimal($received)).').', ['refund_due' => 'Wajib']);
+                }
+                // Same rule as a refund decision: what was already returned (e.g. "Sudah dikembalikan") counts in it.
+                if (Rupiah::minorUnits($refundDue) < $refunded) {
+                    throw new OrderValidationFailed('Nominal tidak boleh lebih kecil dari yang sudah dikembalikan ('.Rupiah::format(Rupiah::decimal($refunded)).').', ['refund_due' => 'Terlalu kecil']);
                 }
                 $order->refund_due_amount = Rupiah::decimal(Rupiah::minorUnits($refundDue));
                 $order->refund_reason = Str::limit($reason, 297);

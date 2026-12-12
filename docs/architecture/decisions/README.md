@@ -73,5 +73,6 @@ Important supersession: ADR-025 updates connected recurring drafts/prices from A
 | ADR-065 | [The website order is made at the payment step](ADR-065-order-made-at-the-payment-step.md) |
 | ADR-066 | [Staff name a luar kota destination by kelurahan](ADR-066-staff-luar-kota-destination-by-kelurahan.md) |
 | ADR-067 | [One member identity with Qammaris App, known by the WhatsApp number](ADR-067-member-identity-by-whatsapp-number.md) |
+| ADR-068 | [Cart backup cookie, 419 at checkout, branded error pages](ADR-068-cart-backup-and-branded-error-pages.md) |
 
 Checkout formerly shared ADR-026 with Shopee. The [old checkout filename](ADR-026-whatsapp-order-checkout.md) remains a compatibility alias to ADR-028; ADR-026 uniquely means recurring Shopee enrichment. Retained [original checkout](../../history/2026-10-07-context/ADR-026-whatsapp-order-checkout.md) preserves provenance. ADR-032–040 belong to the Journal and fragrance preference on main. The order line first used 034/035, then 037–040; for the release candidate (2026-10-11) those order decisions became ADR-048–051, and every old order filename stays as an alias. Use canonical ID + descriptive filename in new references; do not delete aliases or silently renumber historical evidence.

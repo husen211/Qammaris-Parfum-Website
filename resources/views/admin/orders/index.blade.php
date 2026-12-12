@@ -2,16 +2,19 @@
 
 @section('content')
 <div class="space-y-6">
-    <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-            <p class="text-sm font-medium text-gray-400">Penjualan</p>
-            <h1 class="mt-1 text-3xl font-bold tracking-tight text-gray-900">Pesanan Online</h1>
-            <p class="mt-1 text-sm text-gray-500">Pesanan dari WhatsApp: link data customer, pembayaran, pengiriman, dan tugas staf.</p>
-        </div>
-        <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-            @include('admin.orders.partials.refresh')
-            @can('orders.payment-accounts')<a href="{{ route('admin.orders.payment-accounts.index') }}" class="inline-flex min-h-11 items-center justify-center rounded-lg px-3 text-sm font-semibold text-gray-700 hover:bg-gray-100">Rekening pembayaran</a>@endcan
-            <a href="{{ route('admin.orders.create') }}" class="inline-flex min-h-12 w-full items-center justify-center rounded-lg bg-black px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-gray-800 sm:w-auto">+ Buat pesanan</a>
+    {{-- UI-FIT-01: the header follows its own width (@container), not the screen: the buttons sit beside the title only
+         when both fit (48rem), and wrap below it otherwise, so "+ Buat pesanan" is never cut off beside the sidebar. --}}
+    <div class="@container">
+        <div class="flex flex-col gap-4 @3xl:flex-row @3xl:items-end @3xl:justify-between" data-orders-header>
+            <div class="min-w-0">
+                <p class="text-sm font-medium text-gray-400">Penjualan</p>
+                <h1 class="mt-1 text-3xl font-bold tracking-tight text-gray-900">Pesanan Online</h1>
+            </div>
+            <div class="flex flex-col gap-2 @md:flex-row @md:flex-wrap @md:items-center">
+                @include('admin.orders.partials.refresh')
+                @can('orders.payment-accounts')<a href="{{ route('admin.orders.payment-accounts.index') }}" class="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-lg px-3 text-sm font-semibold text-gray-700 hover:bg-gray-100">Rekening pembayaran</a>@endcan
+                <a href="{{ route('admin.orders.create') }}" class="inline-flex min-h-12 w-full items-center justify-center whitespace-nowrap rounded-lg bg-black px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-gray-800 @md:w-auto">+ Buat pesanan</a>
+            </div>
         </div>
     </div>
 
@@ -73,7 +76,7 @@
                     <a href="{{ route('admin.orders.show', $order) }}" class="grid gap-2 p-5 hover:bg-gray-50 focus-visible:bg-gray-50 focus-visible:outline-none lg:grid-cols-[7rem_minmax(0,1.2fr)_minmax(0,1.5fr)_10rem_9rem] lg:items-center lg:gap-4">
                         <span class="font-mono text-sm font-semibold text-gray-900">{{ $order->code }}</span>
                         <span class="min-w-0">
-                            <span class="block truncate font-semibold text-gray-900">{{ $order->customer_name ?? 'Menunggu customer' }}</span>
+                            <span class="line-clamp-2 break-words font-semibold text-gray-900">{{ $order->customer_name ?? 'Menunggu customer' }}</span>
                             <span class="block text-xs text-gray-500">{{ \App\Models\OnlineOrder::FULFILLMENTS[$order->fulfillment] ?? '—' }}</span>
                         </span>
                         <span class="min-w-0 text-sm text-gray-700"><span class="line-clamp-2">{{ $order->itemSummary() }}</span></span>

@@ -51,6 +51,11 @@ class ChangeOnlineOrder
             if ($linesChanged && $order->preparation_status !== 'not_started') {
                 $order->preparation_status = 'not_started';
             }
+            // Other products on hold: the stock set aside for the keep is set aside again (the App follows it).
+            if ($linesChanged && $order->keep_status === 'active' && $order->keep_stock_confirmed_at !== null) {
+                $order->keep_stock_confirmed_at = null;
+                $order->keep_stock_confirmed_by = null;
+            }
             $order->unsetRelation('items');
             $after = Rupiah::minorUnits($order->customerTotal());
             $money = OnlineOrderMoney::totals($order);
@@ -110,11 +115,11 @@ class ChangeOnlineOrder
         if (! $order->isV2() || ! in_array($order->lifecycle, ['draft', 'awaiting_customer', 'active'], true)) {
             throw new InvalidOrderTransition('Pesanan yang sudah selesai atau dibatalkan tidak dapat diubah.');
         }
-        if ($order->handover_status !== 'pending') {
-            throw new InvalidOrderTransition('Barang sudah diserahkan, jadi pesanan tidak dapat diubah lagi.');
-        }
-        if ($order->biteshipBusy()) {
-            throw new InvalidOrderTransition('Kurir Biteship masih dipesan. Batalkan kurir dulu di bagian Pengiriman, lalu ubah pesanan.');
+        // #250: the same moment the bill may no longer go up (OnlineOrder::chargesLocked()).
+        if ($order->chargesLocked()) {
+            throw new InvalidOrderTransition($order->handover_status === 'handed_over'
+                ? 'Barang sudah diserahkan, jadi pesanan tidak dapat diubah lagi.'
+                : 'Kurir Biteship masih dipesan. Batalkan kurir dulu di bagian Pengiriman, lalu ubah pesanan.');
         }
     }
 
