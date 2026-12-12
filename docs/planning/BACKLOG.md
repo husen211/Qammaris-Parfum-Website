@@ -40,6 +40,10 @@ Open limits after this reconciliation (none blocks current use):
 | TEST-MYSQL-02 | `ProductSeeder` fails on duplicate SKU `AFNAN-9PM-50ML` (local seeding only) |
 | P9-01 | Limits listed in its own section |
 
+## DEV-APP-LOCAL-01 — The Website on the laptop can use a local Qammaris App — IN_REVIEW
+
+Owner 2026-12-12 (card #251, relayed by the project coordinator): test the Website order flow end to end on the laptop against a local Qammaris App at `http://127.0.0.1:8040` (App PR #361 writes the `QAMMARIS_*` values). The Website refused every non-https App address, so the member tier lookup and the catalog sync treated the App as not configured. Now one rule, `App\Support\QammarisAppUrl`, covers the public API base URL, the App order page link, the Biteship forward and the preflight's webhook check: https with a host and no user:password, or plain http to 127.0.0.1, localhost or ::1 only with `APP_ENV=local`. Production and staging are unchanged except that an https App address carrying user:password is now refused everywhere, and the preflight no longer passes an http loopback webhook outside `APP_ENV=local`. Branch `claude/app-lokal-http`; `QammarisAppUrlTest`. No migration, no screen.
+
 ## MEMBER-01 — One member identity with Qammaris App; free local ongkir by tier — IN_PROGRESS
 
 Owner 2026-12-09 (card #230, relayed by the project coordinator; part of the new member tier system, App plan 0038 Fase 5): Website and App members become one, known by the WhatsApp number, so the Website can detect a buyer's tier and give free ongkir inside Kota Palu: Gold and Platinum from Rp300.000 of goods (after discounts, without ongkir), Diamond without a minimum. No automatic WhatsApp. Owner decisions the same day: Website orders count for the tier spend only (no points, no stamps); reseller is out of scope; on-screen wording stays minimal. Rules in [BUSINESS_RULES](../product/BUSINESS_RULES.md); decision in [ADR-067](../architecture/decisions/ADR-067-member-identity-by-whatsapp-number.md); contract with the App in [MEMBER_BENEFITS_V1_DRAFT](../integrations/MEMBER_BENEFITS_V1_DRAFT.md).
