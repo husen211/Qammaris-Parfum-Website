@@ -588,11 +588,10 @@ class AdminOnlineOrderV2Controller extends Controller
         // member's balance in Qammaris App, so the same points could be spent again at the store.
         $data = $request->validate(['revision' => ['required', 'integer'], 'direction' => ['required', Rule::in(['discount', 'surcharge'])], 'amount' => ['required', 'string', 'max:15'],
             'reason' => ['required', 'string', 'max:300']],
-            ['reason.required' => 'Tulis alasan penyesuaian.'], ['amount' => 'nominal']);
-        $reason = $data['reason'];
+            ['reason.required' => 'Tulis alasan penyesuaian.', 'direction.in' => 'Pilih Potongan atau Tambahan.'], ['amount' => 'nominal']);
 
         return $this->attempt($order, 'harga', fn () => $this->adjustments->request($order, (int) $data['revision'], $request->user(),
-            ($data['direction'] === 'surcharge' ? '' : '-').$this->rupiah($data['amount']), $reason), 'Penyesuaian harga diterapkan. Total pesanan sudah diperbarui.');
+            ($data['direction'] === 'surcharge' ? '' : '-').$this->rupiah($data['amount']), $data['reason']), 'Penyesuaian harga diterapkan. Total pesanan sudah diperbarui.');
     }
 
     public function decideAdjustment(Request $request, OnlineOrder $order, int $adjustment, string $decision): RedirectResponse

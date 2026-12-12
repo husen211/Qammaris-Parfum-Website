@@ -55,11 +55,13 @@ class AdminOrderPageFlowTest extends TestCase
         $html = $this->actingAs($this->staff)->get(route('admin.orders.show', $order))->assertOk()->getContent();
         $this->assertStringNotContainsString('member_points', $html);
         $this->assertStringNotContainsString('Poin member', $html);
-        $this->assertStringContainsString('<option value="discount"', $html);
-        $this->assertMatchesRegularExpression('/<input name="reason" required/', $html);
+        $this->assertStringNotContainsString('data-adjustment', $html);
+        $adjustmentForm = substr($html, strpos($html, 'id="harga"'), strpos($html, 'id="batal"') - strpos($html, 'id="harga"'));
+        $this->assertStringContainsString('<option value="discount"', $adjustmentForm);
+        $this->assertStringContainsString('<input name="reason" required minlength="5" maxlength="300"', $adjustmentForm);
 
         $this->post(route('admin.orders.v2.adjustments', $order), ['revision' => $order->revision, 'direction' => 'member_points', 'amount' => '15.000'])
-            ->assertSessionHasErrors('direction');
+            ->assertSessionHasErrors(['direction' => 'Pilih Potongan atau Tambahan.']);
         $this->post(route('admin.orders.v2.adjustments', $order), ['revision' => $order->revision, 'direction' => 'member_points', 'amount' => '15.000', 'reason' => 'Poin member'])
             ->assertSessionHasErrors('direction');
         $this->post(route('admin.orders.v2.adjustments', $order), ['revision' => $order->revision, 'direction' => 'discount', 'amount' => '10.000'])
@@ -76,8 +78,10 @@ class AdminOrderPageFlowTest extends TestCase
     public function test_a_member_points_adjustment_recorded_before_stays_on_the_order(): void
     {
         $order = $this->v2Order();
+        $total = Rupiah::minorUnits($order->customerTotal());
         $order->adjustments()->create(['amount' => '-15000.00', 'reason' => 'Poin member', 'status' => 'approved', 'requested_by' => $this->staff->id, 'decided_by' => $this->staff->id, 'decided_at' => now()]);
 
         $this->actingAs($this->staff)->get(route('admin.orders.show', $order))->assertOk()->assertSee('Poin member')->assertSee('Diterapkan');
+        $this->assertSame($total - 1500000, Rupiah::minorUnits($order->fresh()->customerTotal()));
     }
 }
