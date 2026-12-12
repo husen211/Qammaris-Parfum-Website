@@ -25,7 +25,10 @@ class GenerateProductThumbnails extends Command
             return self::FAILURE;
         }
         $limit = max(1, (int) $this->option('limit'));
-        $deadline = microtime(true) + max(1, (int) $this->option('seconds'));
+        $seconds = max(1, (int) $this->option('seconds'));
+        $deadline = microtime(true) + $seconds;
+        // A photo that hangs the decoder ends this run instead of holding the scheduler lock.
+        set_time_limit($seconds + 40);
         $counts = [ProductThumbnails::CREATED => 0, ProductThumbnails::EXISTS => 0, ProductThumbnails::SKIPPED => 0, ProductThumbnails::FAILED => 0];
 
         $images = ProductImage::query()

@@ -51,6 +51,32 @@ class ProductThumbnailsTest extends TestCase
         $this->assertSame($thumbnails->url('products/abc.png'), $thumbnails->url('/storage/products/abc.png'));
 
         $this->assertSame(ProductThumbnails::EXISTS, $thumbnails->generate('products/abc.png'));
+        // Written aside and renamed: nothing but the finished thumbnail is left behind.
+        $this->assertSame(['product-thumbs/abc.png.webp'], Storage::disk(self::DISK)->allFiles('product-thumbs'));
+    }
+
+    public function test_product_directory_configured_with_slashes_or_spaces_names_thumbnails_the_same(): void
+    {
+        config(['media.product_directory' => ' /products/ ']);
+        Storage::disk(self::DISK)->put('products/abc.png', $this->png(400, 300));
+        $thumbnails = app(ProductThumbnails::class);
+
+        $this->assertSame('product-thumbs/abc.png.webp', $thumbnails->pathFor('products/abc.png'));
+        $this->assertSame(ProductThumbnails::CREATED, $thumbnails->generate('products/abc.png'));
+        $this->assertStringEndsWith('/product-thumbs/abc.png.webp', $thumbnails->url('products/abc.png'));
+    }
+
+    public function test_phone_jpeg_rotation_flag_is_applied(): void
+    {
+        if (! function_exists('exif_read_data')) {
+            $this->markTestSkipped('EXIF is required.');
+        }
+        Storage::disk(self::DISK)->put('products/phone.jpg', $this->jpegWithOrientation(400, 200, 6));
+
+        $this->assertSame(ProductThumbnails::CREATED, app(ProductThumbnails::class)->generate('products/phone.jpg'));
+
+        // Stored landscape with "rotate 90° clockwise": the thumbnail is portrait, as browsers show the original.
+        $this->assertSame([160, 320], array_slice(getimagesizefromstring(Storage::disk(self::DISK)->get('product-thumbs/phone.jpg.webp')), 0, 2));
     }
 
     public function test_tall_and_small_photos_keep_their_shape_and_are_never_enlarged(): void
@@ -63,7 +89,11 @@ class ProductThumbnailsTest extends TestCase
         $thumbnails->generate('products/nested/small.png');
 
         $this->assertSame([160, 320], array_slice(getimagesizefromstring(Storage::disk(self::DISK)->get('product-thumbs/tall.jpg.webp')), 0, 2));
-        $this->assertSame([200, 100], array_slice(getimagesizefromstring(Storage::disk(self::DISK)->get('product-thumbs/nested__small.png.webp')), 0, 2));
+        $nested = 'product-thumbs/nested__small.png-'.substr(sha1('nested/small.png'), 0, 8).'.webp';
+        $this->assertSame($nested, $thumbnails->pathFor('products/nested/small.png'));
+        $this->assertSame([200, 100], array_slice(getimagesizefromstring(Storage::disk(self::DISK)->get($nested)), 0, 2));
+        // A flat file whose name happens to contain "__" cannot take the nested photo's thumbnail.
+        $this->assertSame('product-thumbs/nested__small.png.webp', $thumbnails->pathFor('products/nested__small.png'));
     }
 
     public function test_broken_missing_and_foreign_photos_are_skipped_without_retrying_every_run(): void
@@ -145,6 +175,22 @@ class ProductThumbnailsTest extends TestCase
         $this->assertNotNull($event);
         $this->assertSame('* * * * *', $event->expression);
         $this->assertTrue($event->withoutOverlapping);
+        $this->assertSame(10, $event->expiresAt);
+    }
+
+    /** A GD JPEG with a minimal EXIF block (big-endian TIFF, one Orientation tag) inserted after the SOI marker. */
+    private function jpegWithOrientation(int $width, int $height, int $orientation): string
+    {
+        $image = imagecreatetruecolor($width, $height);
+        imagefill($image, 0, 0, imagecolorallocate($image, 200, 60, 30));
+        ob_start();
+        imagejpeg($image, null, 90);
+        $jpeg = (string) ob_get_clean();
+        imagedestroy($image);
+        $tiff = "MM\x00\x2A".pack('N', 8).pack('n', 1).pack('nnNn', 0x0112, 3, 1, $orientation)."\x00\x00".pack('N', 0);
+        $exif = "Exif\x00\x00".$tiff;
+
+        return substr($jpeg, 0, 2)."\xFF\xE1".pack('n', strlen($exif) + 2).$exif.substr($jpeg, 2);
     }
 
     private function png(int $width, int $height): string

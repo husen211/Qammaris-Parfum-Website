@@ -5,6 +5,7 @@ namespace App\Services;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
 
@@ -12,7 +13,9 @@ use Throwable;
  * POS-PHOTO-01 (issue #208): small compressed copies of product photos for the Qammaris POS product grid.
  *
  * One WebP per stored photo, at most 320 px on the longest side, in its own flat directory on the product disk and
- * named after the original path, so a replaced photo gets a new file and a thumbnail URL never changes content.
+ * named after the original path (a nested path also gets a short hash so it cannot meet a flat name), so a replaced
+ * photo gets a new file and a thumbnail URL never changes content. A thumbnail only appears under its final name once
+ * it is complete and verified.
  * Originals are only read. Generation runs from the scheduler (`qammaris:product-thumbnails`), never in a request.
  */
 class ProductThumbnails
@@ -68,8 +71,13 @@ class ProductThumbnails
         if ($source === null) {
             return null;
         }
-        $prefix = rtrim((string) config('media.product_directory', 'products'), '/').'/';
-        $name = str_replace('/', '__', substr($source, strlen($prefix)));
+        // Trimmed exactly like ProductMediaStorage, which produced $source.
+        $prefix = trim((string) config('media.product_directory', 'products'), " /\\\t\n\r\0\x0B").'/';
+        if (! str_starts_with($source, $prefix)) {
+            return null;
+        }
+        $relative = substr($source, strlen($prefix));
+        $name = str_contains($relative, '/') ? str_replace('/', '__', $relative).'-'.substr(sha1($relative), 0, 8) : $relative;
 
         return $this->directory().'/'.$name.'.webp';
     }
@@ -95,6 +103,7 @@ class ProductThumbnails
         }
         // Set before decoding: a photo that kills the process stays marked and is skipped by the next runs.
         Cache::put($attempt, true, self::RETRY_AFTER_SECONDS);
+        $temporary = $target.'.tmp-'.Str::random(8);
 
         try {
             if (! $disk->exists($source) || $disk->size($source) > self::MAX_SOURCE_BYTES) {
@@ -104,9 +113,8 @@ class ProductThumbnails
             if ($encoded === null) {
                 return self::FAILED;
             }
-            if (! $disk->put($target, $encoded, ['visibility' => 'public']) || $disk->get($target) !== $encoded) {
-                $disk->delete($target);
-
+            // Written aside, verified, then renamed: an interrupted write never leaves a broken file under the real name.
+            if (! $disk->put($temporary, $encoded, ['visibility' => 'public']) || $disk->get($temporary) !== $encoded || ! $disk->move($temporary, $target)) {
                 return self::FAILED;
             }
             $this->ensurePublicDirectory($disk);
@@ -117,6 +125,14 @@ class ProductThumbnails
             report($error);
 
             return self::FAILED;
+        } finally {
+            try {
+                if ($disk->exists($temporary)) {
+                    $disk->delete($temporary);
+                }
+            } catch (Throwable $error) {
+                report($error);
+            }
         }
     }
 
@@ -169,7 +185,18 @@ class ProductThumbnails
         if ($type !== IMAGETYPE_JPEG || ! function_exists('exif_read_data')) {
             return $image;
         }
-        $exif = @exif_read_data('data://image/jpeg;base64,'.base64_encode($bytes));
+        // A memory stream, not a data: URL, which needs allow_url_fopen.
+        $stream = fopen('php://memory', 'r+b');
+        if ($stream === false) {
+            return $image;
+        }
+        try {
+            fwrite($stream, $bytes);
+            rewind($stream);
+            $exif = @exif_read_data($stream);
+        } finally {
+            fclose($stream);
+        }
         $angle = match ((int) ($exif['Orientation'] ?? 1)) {
             3 => 180, 6 => -90, 8 => 90, default => 0,
         };
