@@ -101,7 +101,7 @@ Baris jadi `ORDERS_MEMBER_REDEEM=false`, lalu `php artisan config:cache`. Pemaka
 
 ## 8. Salin pelanggan Website lama ke App (MEMBER-02 langkah 5)
 
-Keputusan Owner 2026-12-13: pelanggan Website lama disalin sekali ke App (cadangan dan pratinjau dulu, tulis atas OK Owner). App membaca `GET /customers` lewat Order API (nama, nomor, jumlah pesanan; tanpa alamat dan catatan). Endpoint itu menyerahkan semua nama dan nomor, jadi saklarnya `QAMMARIS_ORDER_API_CUSTOMERS` hanya menyala selama impor. Website tidak menulis apa pun.
+Keputusan Owner 2026-12-13: pelanggan Website lama disalin sekali ke App (cadangan dan pratinjau dulu, tulis atas OK Owner). App membaca `GET /customers` lewat Order API (pelanggan dengan pesanan selesai atau berjalan: nama, nomor, jumlah pesanan; tanpa alamat dan catatan). Endpoint itu menyerahkan nama dan nomor yang biasanya disembunyikan sesudah 30 hari, jadi saklarnya `QAMMARIS_ORDER_API_CUSTOMERS` hanya menyala selama impor. Website tidak menulis apa pun.
 
 1. Pastikan dari pengerjaan App: #377 (QRM-873) sudah tayang dan Owner memberi OK; backup MySQL App sudah dibuat.
 2. Nyalakan: sama seperti bagian 6, dengan baris `QAMMARIS_ORDER_API_CUSTOMERS=true`, lalu `php artisan config:cache` dan `php artisan config:show orders_api.customers_export` (harus `true`).

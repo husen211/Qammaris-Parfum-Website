@@ -120,8 +120,9 @@ Old Website customers for the one-off App import (MEMBER-02 step 5, read-only, o
 
 ```text
 App script website-customer-import -> GET /integrations/qammaris-app/orders/v1/customers?cursor=&limit= (1-200)
-  -> AuthenticateOrderApi -> CustomerExportApiController: non-anonymized customers by id, name + normalized number,
-     V2 order counts (completed/open/cancelled/draft) and last order time; no addresses or notes
+  -> AuthenticateOrderApi -> CustomerExportApiController: non-anonymized customers with a completed or running V2
+     order, by id: name + normalized number, completed/open counts and last order time; no addresses or notes;
+     one log line per page (row count only)
 ```
 
 Member tier lookup (MEMBER-01, flag `ORDERS_MEMBER_BENEFITS`, [ADR-067](decisions/ADR-067-member-identity-by-whatsapp-number.md), [contract draft](../integrations/MEMBER_BENEFITS_V1_DRAFT.md)):

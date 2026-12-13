@@ -40,23 +40,32 @@ class CustomerExportApiTest extends TestCase
         $one->forceFill(['note' => 'Catatan staf rahasia'])->save();
         $this->assertSame([$one->id, $one->id], [$completed->fresh()->customer_id, $open->fresh()->customer_id]);
         Customer::create(['name' => 'Pelanggan dianonimkan', 'phone' => '6280000000303', 'created_by' => $staff->id])->forceFill(['anonymized_at' => now()])->save();
-        $three = Customer::create(['name' => 'UJI Pelanggan Tiga', 'phone' => '6280000000304', 'created_by' => $staff->id]);
+        // Remembered without any order.
+        Customer::create(['name' => 'UJI Pelanggan Tiga', 'phone' => '6280000000304', 'created_by' => $staff->id]);
 
-        $first = $this->orderApi('GET', '/customers?limit=2')->assertOk()->assertHeader('X-Qammaris-Request-Id');
-        $first->assertJsonPath('has_more', true)->assertJsonCount(2, 'data');
+        $four = $this->v2Order('pickup', ['customer_name' => 'UJI Pelanggan Empat', 'customer_phone' => '0800 0000 0305']);
+        $four->forceFill(['lifecycle' => 'completed'])->saveQuietly();
+        $anonymized = $this->v2Order('pickup', ['customer_name' => 'Pelanggan dianonimkan', 'customer_phone' => '0800 0000 0306']);
+        $anonymized->forceFill(['lifecycle' => 'completed'])->saveQuietly();
+        Customer::where('phone', '6280000000306')->sole()->forceFill(['anonymized_at' => now()])->save();
+
+        $first = $this->orderApi('GET', '/customers?limit=1')->assertOk()->assertHeader('X-Qammaris-Request-Id');
+        $first->assertJsonPath('has_more', true)->assertJsonCount(1, 'data');
         $this->assertSame([
             'id' => (string) $one->id, 'name' => 'UJI Pelanggan Satu', 'phone' => '6280000000301',
-            'created_at' => $one->created_at->utc()->format('Y-m-d\TH:i:s\Z'),
             'last_order_at' => $open->fresh()->created_at->utc()->format('Y-m-d\TH:i:s\Z'),
-            'orders' => ['completed' => 1, 'open' => 1, 'cancelled' => 0, 'draft' => 0],
+            'orders' => ['completed' => 1, 'open' => 1],
         ], $first->json('data.0'));
-        $this->assertSame(['completed' => 0, 'open' => 0, 'cancelled' => 1, 'draft' => 0], $first->json('data.1.orders'));
         // Never notes or addresses.
         $this->assertStringNotContainsString('rahasia', $first->getContent());
 
         $second = $this->orderApi('GET', '/customers?limit=2&cursor='.$first->json('next_cursor'))->assertOk();
-        $this->assertSame([(string) $three->id], array_column($second->json('data'), 'id'), 'the anonymized customer is left out');
-        $second->assertJsonPath('has_more', false)->assertJsonPath('next_cursor', null)->assertJsonPath('data.0.last_order_at', null);
+        $this->assertSame(
+            [(string) $four->customer_id],
+            array_column($second->json('data'), 'id'),
+            'only cancelled, no orders, and anonymized customers are left out',
+        );
+        $second->assertJsonPath('has_more', false)->assertJsonPath('next_cursor', null)->assertJsonPath('data.0.orders', ['completed' => 1, 'open' => 0]);
     }
 
     public function test_bad_parameters_and_unsigned_requests_are_refused(): void
@@ -64,6 +73,7 @@ class CustomerExportApiTest extends TestCase
         config(['orders_api.customers_export' => true]);
         $this->orderApi('GET', '/customers?limit=500')->assertStatus(422)->assertJsonPath('error.details.fields.limit', '1–200');
         $this->orderApi('GET', '/customers?cursor=bm9wZQ')->assertStatus(422)->assertJsonPath('error.code', 'validation_failed');
+        $this->orderApi('GET', '/customers?cursor[]=x')->assertStatus(422)->assertJsonPath('error.details.fields.cursor', fn ($value) => is_string($value));
         $this->getJson('/integrations/qammaris-app/orders/v1/customers')->assertStatus(401);
     }
 }
