@@ -84,7 +84,7 @@ Keputusan Owner 2026-12-13: pesanan yang dibuat staf dari chat WhatsApp bisa mem
 
 ### Sebelum dinyalakan
 
-1. Dari pengerjaan App: QRM-873 (#377) dan QRM-874 (tukar poin pesanan Website, migrasi `0054_website_tukar_poin`) sudah tayang, dan `POST /members/wallet` menjawab di production.
+1. Dari pengerjaan App: QRM-873 (#377) dan QRM-877 (tukar poin pesanan Website, migrasi `0054_website_tukar_poin`) sudah tayang, dan `POST /members/wallet` menjawab di production.
 2. Langkah 3 bagian 6 (sambungan ke App `configured()` = `bool(true)`).
 
 ### Menyalakan
@@ -103,7 +103,7 @@ Baris jadi `ORDERS_MEMBER_REDEEM=false`, lalu `php artisan config:cache`. Pemaka
 
 Keputusan Owner 2026-12-13: pelanggan Website lama disalin sekali ke App (cadangan dan pratinjau dulu, tulis atas OK Owner). App membaca `GET /customers` lewat Order API (pelanggan dengan pesanan selesai atau berjalan: nama, nomor, jumlah pesanan, dan waktu pesanan terakhir; tanpa alamat dan catatan). Endpoint itu menyerahkan nama dan nomor yang biasanya disembunyikan sesudah 30 hari, jadi saklarnya `QAMMARIS_ORDER_API_CUSTOMERS` hanya menyala selama impor. Website tidak menulis apa pun.
 
-1. Pastikan dari pengerjaan App: #377 (QRM-873) dan PR QRM-874/875 sudah tayang, App sudah memakai pelanggan MySQL (sesudah malam pindah), Owner memberi OK, dan backup MySQL App sudah dibuat.
+1. Pastikan dari pengerjaan App: #377 (QRM-873) dan PR QRM-877 + QRM-875 sudah tayang, App sudah memakai pelanggan MySQL (sesudah malam pindah), Owner memberi OK, dan backup MySQL App sudah dibuat.
 2. Nyalakan: sama seperti bagian 6, dengan baris `QAMMARIS_ORDER_API_CUSTOMERS=true`, lalu `php artisan config:cache` dan `php artisan config:show orders_api.customers_export` (harus `true`).
 3. Jalankan skrip App `website-customer-import` (pratinjau, lalu `--apply` atas OK Owner): panduan malam pindah App, bagian "Salin pelanggan Website lama".
 4. **Matikan lagi**: baris jadi `QAMMARIS_ORDER_API_CUSTOMERS=false`, `php artisan config:cache`, dan `config:show` harus `false`. Lupa mematikan tidak merusak data, tetapi daftar pelanggan tetap bisa dibaca pemegang rahasia Order API.

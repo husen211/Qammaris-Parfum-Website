@@ -1,6 +1,6 @@
 # Order API r4.8 draft: points and App vouchers used on an order (MEMBER-02 step 4)
 
-Owner 2026-12-13 (relayed by the project coordinator). Additive; OpenAPI `1.0.0-rc.4.8`. App side: plan 0040 in the App repository (task QRM-874).
+Owner 2026-12-13 (relayed by the project coordinator). Additive; OpenAPI `1.0.0-rc.4.8`. App side: plan 0040 in the App repository (task QRM-877).
 
 ## What staff do
 
