@@ -40,9 +40,9 @@ Open limits after this reconciliation (none blocks current use):
 | TEST-MYSQL-02 | `ProductSeeder` fails on duplicate SKU `AFNAN-9PM-50ML` (local seeding only) |
 | P9-01 | Limits listed in its own section |
 
-## QAASI-DESC-01 — Product descriptions for the App assistant — IN_REVIEW
+## QAASI-DESC-01 — Product descriptions for the App assistant — DONE
 
-Owner 2026-12-13 in the App session ("Aroma dan notes parfum boleh diambil dari deskripsi produk di website. Boleh."): QAASi, the assistant in Qammaris App, answers aroma and notes questions from the Website product page instead of guessing. The WAIT-02 `product-links` endpoint accepts `include=description` and then adds `description` (plain text, cut at 3,000 characters) and `notes` (filled top/middle/base groups) per row; without it the rows are unchanged. Same rule as before: only products a customer can open. Branch `claude/project-thread-1fdacd`; `ProductLinkApiTest`. No migration, no screen, no data change. App side: husen211/qammaris-reimbursement-management-system QRM-908 (route `GET /api/commerce/product-descriptions` + tool for every role). Becomes DONE when the App side is live.
+Owner 2026-12-13 in the App session ("Aroma dan notes parfum boleh diambil dari deskripsi produk di website. Boleh."): QAASi, the assistant in Qammaris App, answers aroma and notes questions from the Website product page instead of guessing. The WAIT-02 `product-links` endpoint accepts `include=description` and then adds `description` (plain text, cut at 3,000 characters) and `notes` (filled top/middle/base groups) per row; without it the rows are unchanged. Same rule as before: only products a customer can open. Branch `claude/project-thread-1fdacd`; `ProductLinkApiTest`. No migration, no screen, no data change. App side: husen211/qammaris-reimbursement-management-system QRM-908 (route `GET /api/commerce/product-descriptions` + tool for every role). Website PR #263 released 2026-12-13; App PR #423 live the same day (build `80fc615`).
 
 ## POS-PHOTO-01 — Product photos for the Qammaris POS — IN_PROGRESS
 
