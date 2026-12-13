@@ -29,6 +29,7 @@ Riwayat versi:
 - **r4.4 DRAFT** (paperbag, [R4_4](R4_4_DRAFT_PACKAGING_FEE.md)) dan **r4.5 DRAFT** (biaya dari Website, [R4_5](R4_5_DRAFT_WEBSITE_COSTS.md)).
 - **r4.6 DRAFT (2026-12-02, keputusan Owner untuk pindah kasir ke Qammaris POS):** `items[].app_product_id` = UUID produk Qammaris App yang dipegang produk Website baris itu **saat order dibaca** (bukan snapshot; ikut merge App), `null` bila produk tidak punya identitas App. Aditif; OpenAPI `1.0.0-rc.4.6`. Rincian: [R4_6_DRAFT_APP_PRODUCT_ID.md](R4_6_DRAFT_APP_PRODUCT_ID.md).
 - **r4.7 DRAFT (2026-12-09, keputusan Owner untuk tier member):** `member.phone` = nomor yang dihitung sebagai member untuk order ini (angka, 62…; `null` bila tidak ada nomor atau data pelanggan sudah dihapus; pada order `completed` tetap ada sesudah `recipient` disembunyikan), dan `totals.shipping_benefit` = ongkir yang digratiskan tier member (`null` bila tidak ada). Aditif; OpenAPI `1.0.0-rc.4.7`. Rincian: [R4_7_DRAFT_MEMBER_PHONE.md](R4_7_DRAFT_MEMBER_PHONE.md).
+- **r4.8 DRAFT (2026-12-13, keputusan Owner MEMBER-02):** `totals.member_redemption` = poin dan voucher App yang dipakai staf di order buatan staf, sesuai jawaban Qammaris App (`null` bila tidak ada). Potongannya sudah termasuk `totals.adjustments`. Aditif; OpenAPI `1.0.0-rc.4.8`. Rincian: [R4_8_DRAFT_MEMBER_REDEMPTION.md](R4_8_DRAFT_MEMBER_REDEMPTION.md).
 
 Skema mesin: [`qammaris-order-api-v1.openapi.yaml`](qammaris-order-api-v1.openapi.yaml). Markdown dan OpenAPI harus sama. Test `tests/Unit/OrderApiContractTest.php` memvalidasi:
 - setiap `$ref` OpenAPI;
@@ -139,6 +140,7 @@ App (oportunistik) ──▶ GET /orders?updated_since=…  /  GET /orders/{id} 
 | `GET /orders/{id}`, order `active` | `pickup`: nama + HP. `local_delivery`: nama, HP, patokan, link lokasi. `intercity`: nama, HP, alamat, kode pos |
 | `GET /orders/{id}`, `completed`/`cancelled` | `recipient` = `null` setelah **30 hari** ditutup |
 | `GET /orders/{id}`, `member.phone` (r4.7) | Nomor HP order dalam bentuk angka. Pada order `completed` tetap ada sesudah 30 hari (untuk menghitung belanja member, Owner 2026-12-10); pada `cancelled` ikut `null`; hilang bila data pelanggan dihapus. App hanya memakainya untuk mencocokkan member dan tidak menyimpannya |
+| `GET /customers` (MEMBER-02 langkah 5, di luar baseline) | Pengecualian sekali pakai yang disetujui Owner 2026-12-13: nama, nomor, jumlah order selesai/berjalan, dan waktu order selesai/berjalan terakhir pelanggan dengan order V2 `completed`/aktif, juga sesudah 30 hari, untuk menyalin pelanggan Website lama ke App sebagai member. Mati kecuali `QAMMARIS_ORDER_API_CUSTOMERS` (hanya selama salin); tanpa alamat dan catatan |
 | Webhook | Tidak pernah berisi data order/customer |
 
 App tidak menyimpan `recipient` di database; data penerima diambil langsung saat detail dibuka oleh pengguna berizin dan tidak di-cache/log. Proyeksi lokal App hanya field non-pribadi (KOORDINASI-4 App).
@@ -162,7 +164,7 @@ App tidak menyimpan `recipient` di database; data penerima diambil langsung saat
       "volume_ml": 100, "unit_price": 650000, "quantity": 2, "line_total": 1300000 }
   ],
   "packaging": "no_paperbag",
-  "totals": { "subtotal": 1300000, "adjustments": 0, "shipping_charge": 15000, "packaging_fee": 0, "shipping_benefit": null, "total": 1315000 },
+  "totals": { "subtotal": 1300000, "adjustments": 0, "shipping_charge": 15000, "packaging_fee": 0, "shipping_benefit": null, "member_redemption": null, "total": 1315000 },
   "member": { "phone": "6281234567890" },
   "payment": { "status": "paid", "method": "qris", "confirmation_source": "majoo", "confirmed_at": "2026-10-08T02:00:00Z", "recorded_in_majoo": true },
   "fulfillment": {

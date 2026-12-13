@@ -193,12 +193,19 @@
             <dl class="mt-3 space-y-1 text-sm">
                 @if (Rupiah::minorUnits($order->packagingFee()) > 0)<div class="flex justify-between"><dt class="text-gray-600">Paperbag</dt><dd class="tabular-nums">{{ format_rupiah($order->packagingFee()) }}</dd></div>@endif
                 @if ($order->shipping_payer === 'added_to_transfer' && $order->shipping_fee !== null)<div class="flex justify-between"><dt class="text-gray-600">Ongkir</dt><dd class="tabular-nums">{{ ($benefit = $order->shippingBenefitLabel()) ? 'Gratis ('.$benefit.')' : format_rupiah($order->shipping_fee) }}</dd></div>@endif
-                @if ($order->approvedAdjustmentCents() !== 0)<div class="flex justify-between"><dt class="text-gray-600">Penyesuaian</dt><dd class="tabular-nums">{{ $rp($order->approvedAdjustmentCents()) }}</dd></div>@endif
+                {{-- MEMBER-02 step 4: the App's points and vouchers are their own line; Penyesuaian is what staff typed. --}}
+                @php($memberDiscount = $order->memberRedemption())
+                @php($otherAdjustments = $order->approvedAdjustmentCents() - ($memberDiscount ? Rupiah::minorUnits($memberDiscount->amount) : 0))
+                @if ($memberDiscount)<div class="flex justify-between gap-3"><dt class="text-gray-600">{{ \App\Models\OnlineOrderAdjustment::MEMBER_REDEMPTION_LABEL }}</dt><dd class="tabular-nums" data-member-discount>{{ $rp(Rupiah::minorUnits($memberDiscount->amount)) }}</dd></div>@endif
+                @if ($otherAdjustments !== 0)<div class="flex justify-between"><dt class="text-gray-600">Penyesuaian</dt><dd class="tabular-nums">{{ $rp($otherAdjustments) }}</dd></div>@endif
                 <div class="flex justify-between text-base font-semibold"><dt>Total</dt><dd class="tabular-nums">{{ $rp($totalCents) }}</dd></div>
                 @if ($received > 0)<div class="flex justify-between"><dt class="text-gray-600">Sudah diterima</dt><dd class="tabular-nums">{{ $rp($received) }}</dd></div>@endif
                 @if ($refunded > 0)<div class="flex justify-between"><dt class="text-gray-600">Sudah dikembalikan</dt><dd class="tabular-nums">{{ $rp($refunded) }}</dd></div>@endif
                 @if ($received > 0 && $remainingCents > 0 && $order->lifecycle !== 'cancelled')<div class="flex justify-between font-semibold text-red-800"><dt>Kurang bayar</dt><dd class="tabular-nums">{{ $rp($remainingCents) }}</dd></div>@endif
             </dl>
+            @if ($memberBox)
+                @include('admin.orders.v2._member-redemption')
+            @endif
             {{-- ORD-27: an order made cheaper after payment: the store returns the difference, recorded here by staff. --}}
             @if ($overpaidCents > 0 && $order->refund_due_amount === null && $order->lifecycle !== 'cancelled')
                 <div id="kelebihan" class="mt-3 scroll-mt-20 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-overpaid>

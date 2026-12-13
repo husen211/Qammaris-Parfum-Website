@@ -45,6 +45,16 @@ return [
         'tiers' => ['silver' => 'Silver', 'gold' => 'Gold', 'platinum' => 'Platinum', 'diamond' => 'Diamond'],
     ],
 
+    /*
+     * MEMBER-02 step 4 (Owner 2026-12-13; flag, needs the Qammaris App key): on an order staff made, staff see the member's
+     * points and App vouchers (stamp and tier gift) and use them. Qammaris App keeps the only point ledger and checks
+     * every use; the Website keeps the App's answer as one locked discount. Off: the box is not shown and nothing is
+     * asked; a discount already applied stays on its order.
+     */
+    'member_redeem' => [
+        'enabled' => (bool) env('ORDERS_MEMBER_REDEEM', false),
+    ],
+
     // Delivery choices offered at checkout, mapped to order fulfillment types. The instant courier is chosen by staff.
     'checkout_deliveries' => [
         'pickup' => ['label' => 'Ambil di toko', 'help' => 'Ambil sendiri di toko Qammaris setelah pesanan dikonfirmasi.'],

@@ -214,7 +214,7 @@ class MemberBenefits
     }
 
     /** A keyed hash of a normalized number: the number itself is never a cache key or kept with a priced option. */
-    private static function phoneHash(string $phone): string
+    public static function phoneHash(string $phone): string
     {
         return hash_hmac('sha256', $phone, (string) config('app.key'));
     }

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Integrations\BiteshipWebhookController;
+use App\Http\Controllers\Integrations\CustomerExportApiController;
 use App\Http\Controllers\Integrations\OrderApiReadController;
 use App\Http\Controllers\Integrations\OrderApiWriteController;
 use App\Http\Controllers\Integrations\ProductLinkApiController;
@@ -22,6 +23,8 @@ Route::prefix('integrations/qammaris-app/orders/v1')->name('integrations.orders.
     Route::get('orders/{id}/jnt/qr', [OrderApiReadController::class, 'qr'])->name('jnt.qr.show');
     // WAIT-02: product page links for the App Daftar Tunggu (outside the frozen OpenAPI baseline).
     Route::get('product-links', ProductLinkApiController::class)->name('product-links');
+    // MEMBER-02 step 5: one-off copy of old Website customers into the App; off unless QAMMARIS_ORDER_API_CUSTOMERS.
+    Route::get('customers', CustomerExportApiController::class)->name('customers');
 
     Route::controller(OrderApiWriteController::class)->group(function () {
         Route::post('orders/{id}/claims', 'claim')->name('claims.store');

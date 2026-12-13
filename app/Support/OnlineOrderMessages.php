@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Actions\Orders\ChangeOnlineOrder;
 use App\Models\OnlineOrder;
+use App\Models\OnlineOrderAdjustment;
 use App\Models\OnlineOrderItem;
 use App\Models\StoreInfo;
 use App\Models\StorePaymentAccount;
@@ -155,7 +156,13 @@ final class OnlineOrderMessages
             $order->shipping_payer === 'store_free' => 'Ongkir: gratis',
             default => 'Ongkir: menunggu konfirmasi',
         };
-        if (($adjustment = $order->approvedAdjustmentCents()) !== 0) {
+        // MEMBER-02 step 4: points and App vouchers on their own line, the rest of the adjustments as before.
+        $member = $order->memberRedemption();
+        $memberCents = $member ? Rupiah::minorUnits($member->amount) : 0;
+        if ($member) {
+            $lines[] = OnlineOrderAdjustment::MEMBER_REDEMPTION_LABEL.': '.($memberCents < 0 ? '-' : '').Rupiah::format(Rupiah::decimal(abs($memberCents)));
+        }
+        if (($adjustment = $order->approvedAdjustmentCents() - $memberCents) !== 0) {
             $lines[] = 'Penyesuaian: '.($adjustment < 0 ? '-' : '').Rupiah::format(Rupiah::decimal(abs($adjustment)));
         }
         $lines[] = '*Total pembayaran: '.Rupiah::format(Rupiah::decimal($total)).'*';

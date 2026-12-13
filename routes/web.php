@@ -267,6 +267,9 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin', 'cache.head
             Route::post('customer', 'linkCustomer')->name('customer');
             Route::post('customer/address', 'saveAddress')->name('customer.address');
             Route::post('customer/address/use', 'useAddress')->name('customer.address.use');
+            // MEMBER-02 step 4: a member's App points and vouchers on an order staff made (the App keeps the ledger).
+            Route::post('member-redemption', 'applyMemberRedemption')->middleware('throttle:20,1')->name('member-redemption');
+            Route::post('member-redemption/release', 'releaseMemberRedemption')->middleware('throttle:20,1')->name('member-redemption.release');
             Route::post('adjustments', 'requestAdjustment')->name('adjustments');
             Route::post('adjustments/{adjustment}/{decision}', 'decideAdjustment')->whereIn('decision', ['approve', 'reject'])
                 ->middleware('can:orders.approve-adjustment')->name('adjustments.decide');

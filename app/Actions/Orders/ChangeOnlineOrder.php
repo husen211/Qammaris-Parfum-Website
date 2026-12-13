@@ -42,6 +42,11 @@ class ChangeOnlineOrder
             $before = ['total' => Rupiah::minorUnits($order->customerTotal()), 'lines' => $order->items->map(fn ($item) => $item->quantity.'× '.$item->label())->all(), 'shipping' => self::shippingLabel($order)];
 
             $linesChanged = $this->replaceLines($order, $lines);
+            // MEMBER-02 step 4: the member discount was counted on these goods (the transaction undoes the lines written).
+            // Ongkir and delivery are outside that base and can still change.
+            if ($linesChanged && $order->holdsMemberRedemption()) {
+                throw new InvalidOrderTransition(MemberRedemptions::releaseRefusal($order) === null ? MemberRedemptions::LOCKS_CHANGES : MemberRedemptions::LOCKED_AFTER_PACKING);
+            }
             $benefit = null;
             $shippingChanged = $this->applyShipping($order, $shipping, $benefit);
             if (! $linesChanged && ! $shippingChanged) {

@@ -67,6 +67,8 @@ final class OrderSerializer
                 'packaging_fee' => self::cents($packagingCents),
                 // r4.7: the ongkir a member tier waived, while the order's ongkir is still that free one.
                 'shipping_benefit' => self::shippingBenefit($order),
+                // r4.8: the member's App points and vouchers used on the order; already part of `adjustments`.
+                'member_redemption' => self::memberRedemption($order),
                 'total' => self::cents(max(0, $itemsCents + $shippingCents + $packagingCents + $adjustmentCents)),
             ],
             'member' => ['phone' => self::memberPhone($order)],
@@ -198,6 +200,23 @@ final class OrderSerializer
 
         return isset($benefit['kind'], $benefit['tier'], $benefit['waived'])
             ? ['kind' => (string) $benefit['kind'], 'tier' => (string) $benefit['tier'], 'waived' => (int) $benefit['waived']] : null;
+    }
+
+    /** r4.8 (MEMBER-02 step 4): what Qammaris App applied for the order, as the Website stored the App's answer. */
+    private static function memberRedemption(OnlineOrder $order): ?array
+    {
+        $details = $order->adjustments->first(fn ($adjustment) => $adjustment->isMemberRedemption() && $adjustment->status === 'approved')?->details;
+        if (! is_array($details)) {
+            return null;
+        }
+
+        return [
+            'points' => (int) ($details['points'] ?? 0),
+            'points_discount' => (int) ($details['points_discount'] ?? 0),
+            'voucher_ids' => array_values(array_map(fn ($voucher) => (string) $voucher['id'], $details['vouchers'] ?? [])),
+            'voucher_discount' => (int) ($details['voucher_discount'] ?? 0),
+            'discount' => (int) ($details['discount'] ?? 0),
+        ];
     }
 
     /**

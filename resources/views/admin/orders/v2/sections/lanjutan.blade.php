@@ -10,13 +10,15 @@
     <section id="harga" class="mt-3 scroll-mt-20" aria-labelledby="harga-title">
         <h3 id="harga-title" class="text-sm font-semibold text-gray-900">Penyesuaian harga</h3>
         @include('admin.orders.v2._notice', ['section' => 'harga'])
-        @foreach ($order->adjustments as $adjustment)
+        {{-- MEMBER-02 step 4: the member's points and vouchers are shown and changed in their own box, not here. --}}
+        @foreach ($order->adjustments->reject(fn ($adjustment) => $adjustment->isMemberRedemption()) as $adjustment)
             <div class="mt-2 rounded-lg border border-gray-200 p-3 text-sm">
                 <p class="flex justify-between gap-2"><span class="font-medium">{{ $adjustment->reason }}</span><span class="shrink-0 font-semibold tabular-nums">{{ format_rupiah($adjustment->amount) }}</span></p>
                 <p class="mt-1 text-xs text-gray-500">{{ ['pending' => 'Menunggu persetujuan Super Admin', 'approved' => 'Diterapkan', 'rejected' => 'Ditolak'][$adjustment->status] }}{{ $adjustment->decision_note ? ' · '.$adjustment->decision_note : '' }}</p>
                 @if ($adjustment->status === 'pending')
                     @can('orders.approve-adjustment')
-                        @php($approvable = ! ($surchargeLocked && \App\Support\Rupiah::minorUnits($adjustment->amount) > 0))
+                        {{-- Not while member points can still change: approving would move the base the App checked. --}}
+                        @php($approvable = ! ($surchargeLocked && \App\Support\Rupiah::minorUnits($adjustment->amount) > 0) && ! \App\Actions\Orders\MemberRedemptions::locksGoods($order))
                         <div class="mt-2 grid gap-2 sm:grid-cols-2">
                             {{-- A locked Tambahan keeps only Tolak; the reason is the one line under the form below. --}}
                             @if ($approvable)
@@ -32,7 +34,9 @@
                 @endif
             </div>
         @endforeach
-        @if ($open)
+        @if ($open && \App\Actions\Orders\MemberRedemptions::locksGoods($order))
+            <p class="mt-2 text-sm text-gray-600" data-adjustment-member>{{ \App\Actions\Orders\MemberRedemptions::LOCKS_ADJUSTMENTS }}</p>
+        @elseif ($open)
             {{-- MEMBER-02 (Owner 2026-12-13): no "Poin member" type any more; points are only used through Qammaris App. --}}
             <form method="POST" action="{{ route('admin.orders.v2.adjustments', $order) }}" class="mt-2 grid gap-3 sm:grid-cols-3" data-confirm="Terapkan penyesuaian harga ini? Total pesanan langsung berubah.">
                 @csrf {!! $hidden('harga') !!}

@@ -126,6 +126,8 @@ final class OnlineOrderLabels
         'change_rejected' => 'menolak perubahan data',
         'order_changed' => 'mengubah pesanan',
         'overpayment_returned' => 'mengembalikan kelebihan bayar',
+        'member_redemption_applied' => 'memakai poin & voucher member',
+        'member_redemption_released' => 'melepas poin & voucher member',
     ];
 
     public static function event(OnlineOrderEvent $event): string

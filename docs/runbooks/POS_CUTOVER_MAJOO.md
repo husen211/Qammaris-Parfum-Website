@@ -77,3 +77,33 @@ Pakai satu nomor yang di App sudah Gold atau lebih, dan satu nomor yang bukan me
 ### Batal / kembali
 
 Ubah baris menjadi `ORDERS_MEMBER_BENEFITS=false` (atau hapus barisnya), lalu `php artisan config:cache`. Ongkir kembali seperti biasa untuk pesanan baru. Pesanan yang ongkirnya sudah tersimpan gratis tetap gratis; ongkir yang dihitung ulang sesudah saklar mati dihitung seperti biasa. Tidak ada data yang perlu dipulihkan.
+
+## 7. Poin & voucher member di pesanan buatan staf (MEMBER-02 langkah 4)
+
+Keputusan Owner 2026-12-13: pesanan yang dibuat staf dari chat WhatsApp bisa memakai poin dan voucher member App. Kodenya rilis dengan saklar `ORDERS_MEMBER_REDEEM` mati (PR #259); Owner yang menyalakan. Tidak ada rilis, migrasi, atau perubahan data saat menyalakan.
+
+### Sebelum dinyalakan
+
+1. Dari pengerjaan App: QRM-873 (#377) dan QRM-877 (tukar poin pesanan Website, migrasi `0054_website_tukar_poin`) sudah tayang, dan `POST /members/wallet` menjawab di production.
+2. Langkah 3 bagian 6 (sambungan ke App `configured()` = `bool(true)`).
+
+### Menyalakan
+
+Sama seperti bagian 6, dengan baris `ORDERS_MEMBER_REDEEM=true`, lalu `php artisan config:cache` dan `php artisan config:show orders.member_redeem.enabled` (harus `true`).
+
+### Cek (tanpa menekan Pakai)
+
+Buka pesanan buatan staf yang masih berjalan dengan nomor member App: kotak **Poin & voucher member** di bawah total menampilkan nama, tier, saldo, dan voucher. Jangan menekan **Pakai** di pesanan sungguhan hanya untuk mencoba: poinnya langsung terpegang di App. Pesanan checkout customer tidak menampilkan kotak itu.
+
+### Batal / kembali
+
+Baris jadi `ORDERS_MEMBER_REDEEM=false`, lalu `php artisan config:cache`. Pemakaian baru hilang; poin dan voucher yang sudah terpasang tetap tampil dan tetap bisa **Lepas**, jadi tidak ada data yang perlu dipulihkan.
+
+## 8. Salin pelanggan Website lama ke App (MEMBER-02 langkah 5)
+
+Keputusan Owner 2026-12-13: pelanggan Website lama disalin sekali ke App (cadangan dan pratinjau dulu, tulis atas OK Owner). App membaca `GET /customers` lewat Order API (pelanggan dengan pesanan selesai atau berjalan: nama, nomor, jumlah pesanan, dan waktu pesanan terakhir; tanpa alamat dan catatan). Endpoint itu menyerahkan nama dan nomor yang biasanya disembunyikan sesudah 30 hari, jadi saklarnya `QAMMARIS_ORDER_API_CUSTOMERS` hanya menyala selama impor. Website tidak menulis apa pun.
+
+1. Pastikan dari pengerjaan App: #377 (QRM-873) dan PR QRM-877 + QRM-875 sudah tayang, App sudah memakai pelanggan MySQL (sesudah malam pindah), Owner memberi OK, dan backup MySQL App sudah dibuat.
+2. Nyalakan: sama seperti bagian 6, dengan baris `QAMMARIS_ORDER_API_CUSTOMERS=true`, lalu `php artisan config:cache` dan `php artisan config:show orders_api.customers_export` (harus `true`).
+3. Jalankan skrip App `website-customer-import` (pratinjau, lalu `--apply` atas OK Owner): panduan malam pindah App, bagian "Salin pelanggan Website lama".
+4. **Matikan lagi**: baris jadi `QAMMARIS_ORDER_API_CUSTOMERS=false`, `php artisan config:cache`, dan `config:show` harus `false`. Lupa mematikan tidak merusak data, tetapi daftar pelanggan tetap bisa dibaca pemegang rahasia Order API.
