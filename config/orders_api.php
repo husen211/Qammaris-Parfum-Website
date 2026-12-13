@@ -35,7 +35,8 @@ return [
     'waitlist_enabled' => (bool) env('QAMMARIS_WAITLIST_ENABLED', false),
     'waitlist_url' => env('QAMMARIS_WAITLIST_URL', 'https://api.qammarisapp.com/api/integrations/website/waitlist/events'),
 
-    // MEMBER-02 step 5: GET /customers hands every remembered name and number to the App for the one-off import.
+    // MEMBER-02 step 5: GET /customers hands the App name and number of every customer with a completed or running order,
+    // for the one-off import.
     // On only while the import runs (Owner's go), then off again.
     'customers_export' => (bool) env('QAMMARIS_ORDER_API_CUSTOMERS', false),
 

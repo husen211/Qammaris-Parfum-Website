@@ -34,11 +34,15 @@ class CustomerExportApiTest extends TestCase
         $completed = $this->v2Order('pickup', ['customer_name' => 'UJI Pelanggan Satu', 'customer_phone' => '0800 0000 0301']);
         $completed->forceFill(['lifecycle' => 'completed'])->saveQuietly();
         $open = $this->v2Order('pickup', ['customer_name' => 'UJI Pelanggan Satu', 'customer_phone' => '0800 0000 0301']);
+        $open->forceFill(['created_at' => now()->subDay()])->saveQuietly();
+        // A newer cancelled order is not "the last order".
+        $this->v2Order('pickup', ['customer_name' => 'UJI Pelanggan Satu', 'customer_phone' => '0800 0000 0301'])->forceFill(['lifecycle' => 'cancelled'])->saveQuietly();
         $cancelled = $this->v2Order('pickup', ['customer_name' => 'UJI Pelanggan Dua', 'customer_phone' => '0800 0000 0302']);
         $cancelled->forceFill(['lifecycle' => 'cancelled'])->saveQuietly();
         $one = Customer::where('phone', '6280000000301')->sole();
         $one->forceFill(['note' => 'Catatan staf rahasia'])->save();
         $this->assertSame([$one->id, $one->id], [$completed->fresh()->customer_id, $open->fresh()->customer_id]);
+        $completed->forceFill(['created_at' => now()->subDays(3)])->saveQuietly();
         Customer::create(['name' => 'Pelanggan dianonimkan', 'phone' => '6280000000303', 'created_by' => $staff->id])->forceFill(['anonymized_at' => now()])->save();
         // Remembered without any order.
         Customer::create(['name' => 'UJI Pelanggan Tiga', 'phone' => '6280000000304', 'created_by' => $staff->id]);

@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Log;
  * MEMBER-02 step 5 (Owner 2026-12-13): the one-off copy of old Website customers into Qammaris App, read by an App script
  * (preview first, written only on the Owner's go). An Owner-approved exception to the 30-day recipient rule (Order API
  * contract 6.1), so it is off unless `QAMMARIS_ORDER_API_CUSTOMERS` is on for the import. Only what the copy needs: customers
- * with a completed or running V2 order (the ones the Order API knows), name, number, those two counts and the last order;
+ * with a completed or running V2 order (the ones the Order API knows), name, number, those two counts and the latest of those orders;
  * no addresses, no notes, anonymized customers left out. Read-only, outside the frozen OpenAPI baseline.
  */
 class CustomerExportApiController extends Controller
@@ -42,13 +42,13 @@ class CustomerExportApiController extends Controller
                 'orders as completed_count' => $v2('completed'),
                 'orders as open_count' => $v2(...self::OPEN),
             ])
-            ->withMax(['orders as last_order_at' => fn (Builder $query) => $query->where('state_model', OnlineOrder::STATE_V2)], 'created_at')
+            ->withMax(['orders as last_order_at' => $v2('completed', ...self::OPEN)], 'created_at')
             ->orderBy('id')->limit($limit + 1)->get();
 
         $more = $rows->count() > $limit;
         $rows = $rows->take($limit);
         // When the bulk copy ran, without any customer data.
-        Log::info('order_api.customers_export', ['rows' => $rows->count(), 'has_more' => $more]);
+        Log::notice('order_api.customers_export', ['request_id' => OrderApiResponse::requestId($request), 'rows' => $rows->count(), 'has_more' => $more]);
 
         return OrderApiResponse::json($request, [
             'data' => $rows->map(fn (Customer $customer) => [

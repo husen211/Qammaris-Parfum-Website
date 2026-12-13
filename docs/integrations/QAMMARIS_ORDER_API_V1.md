@@ -140,7 +140,7 @@ App (oportunistik) ──▶ GET /orders?updated_since=…  /  GET /orders/{id} 
 | `GET /orders/{id}`, order `active` | `pickup`: nama + HP. `local_delivery`: nama, HP, patokan, link lokasi. `intercity`: nama, HP, alamat, kode pos |
 | `GET /orders/{id}`, `completed`/`cancelled` | `recipient` = `null` setelah **30 hari** ditutup |
 | `GET /orders/{id}`, `member.phone` (r4.7) | Nomor HP order dalam bentuk angka. Pada order `completed` tetap ada sesudah 30 hari (untuk menghitung belanja member, Owner 2026-12-10); pada `cancelled` ikut `null`; hilang bila data pelanggan dihapus. App hanya memakainya untuk mencocokkan member dan tidak menyimpannya |
-| `GET /customers` (MEMBER-02 langkah 5, di luar baseline) | Pengecualian sekali pakai yang disetujui Owner 2026-12-13: nama + nomor pelanggan dengan order V2 `completed`/aktif, juga sesudah 30 hari, untuk menyalin pelanggan Website lama ke App sebagai member. Mati kecuali `QAMMARIS_ORDER_API_CUSTOMERS` (hanya selama salin); tanpa alamat dan catatan |
+| `GET /customers` (MEMBER-02 langkah 5, di luar baseline) | Pengecualian sekali pakai yang disetujui Owner 2026-12-13: nama, nomor, jumlah order selesai/berjalan, dan waktu order selesai/berjalan terakhir pelanggan dengan order V2 `completed`/aktif, juga sesudah 30 hari, untuk menyalin pelanggan Website lama ke App sebagai member. Mati kecuali `QAMMARIS_ORDER_API_CUSTOMERS` (hanya selama salin); tanpa alamat dan catatan |
 | Webhook | Tidak pernah berisi data order/customer |
 
 App tidak menyimpan `recipient` di database; data penerima diambil langsung saat detail dibuka oleh pengguna berizin dan tidak di-cache/log. Proyeksi lokal App hanya field non-pribadi (KOORDINASI-4 App).
