@@ -626,10 +626,14 @@ class AdminOnlineOrderV2Controller extends Controller
         // Points held for one number while the order now has another: only Lepas (the App refuses another member).
         $numberChanged = $row !== null && ! MemberBenefits::sameNumber($row->details ?? [], $order->customer_phone);
         $editable = $applyRefusal === null && ! $numberChanged;
+        $openForRelease = ($row !== null || $pending !== null) && MemberRedemptions::releaseRefusal($order) === null;
+        $configured = app(QammarisAppClient::class)->configured();
 
         return [
             'row' => $row, 'pending' => $pending, 'editable' => $editable, 'numberChanged' => $numberChanged,
-            'releasable' => ($row !== null || $pending !== null) && MemberRedemptions::releaseRefusal($order) === null && app(QammarisAppClient::class)->configured(),
+            'releasable' => $openForRelease && $configured,
+            // Held points with no App key: nothing can go back until the key is set (QC round 2).
+            'appMissing' => $openForRelease && ! $configured,
             'wallet' => $editable ? app(MemberRedemptions::class)->wallet($order) : null,
             'goods' => MemberRedemptions::goodsTotal($order),
         ];

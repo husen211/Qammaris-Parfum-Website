@@ -43,6 +43,11 @@
         </div>
     @endif
 
+    @if ($changeable && $order->holdsMemberRedemption())
+        {{-- MEMBER-02 step 4: ongkir and delivery can change; other goods wait for Lepas (or a cancel once packed). --}}
+        <p class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" data-change-member>{{ \App\Actions\Orders\MemberRedemptions::releaseRefusal($order) === null ? \App\Actions\Orders\MemberRedemptions::LOCKS_CHANGES : \App\Actions\Orders\MemberRedemptions::LOCKED_AFTER_PACKING }}</p>
+    @endif
+
     @unless ($changeable)
         <div class="{{ $card }} text-sm text-gray-700">
             <p class="font-semibold text-gray-900">Pesanan ini tidak dapat diubah lagi.</p>

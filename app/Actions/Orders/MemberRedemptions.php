@@ -14,6 +14,7 @@ use App\Services\QammarisAppClient;
 use App\Support\PhoneNumber;
 use App\Support\Rupiah;
 use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
@@ -40,11 +41,19 @@ class MemberRedemptions
     /** Shown when payment or packing waits for an unsure request. */
     public const PENDING = 'Poin & voucher member belum pasti. Tekan Pakai atau Lepas lagi dulu.';
 
-    /** Ubah pesanan while points or vouchers are on the order (plan 0040, agent's choice 7). */
-    public const LOCKS_CHANGES = 'Lepas poin & voucher member dulu, lalu ubah pesanan.';
+    /** Other goods while points or vouchers are on the order (plan 0040, agent's choice 7); ongkir can still change. */
+    public const LOCKS_CHANGES = 'Lepas poin & voucher member dulu, lalu ganti barang.';
 
-    /** A price adjustment while points or vouchers are on the order: it would move the base the App checked. */
+    /** Other goods once packed: the App counts the redemption as sold and only a cancel gives it back. */
+    public const LOCKED_AFTER_PACKING = 'Poin member sudah terkunci. Batalkan pesanan untuk ganti barang.';
+
+    /** A price adjustment while points or vouchers can still change: it would move the base the App checked. */
     public const LOCKS_ADJUSTMENTS = 'Lepas poin & voucher member dulu, lalu ubah harga.';
+
+    /** The standing line while a request has no clear answer and only Lepas is offered. */
+    public const PENDING_RELEASE = 'Poin & voucher member belum pasti. Tekan Lepas lagi.';
+
+    public const APP_MISSING = 'Qammaris App belum tersambung.';
 
     private const REFUSALS = [
         'NOT_MEMBER' => 'Nomor ini belum member Qammaris App.',
@@ -93,6 +102,15 @@ class MemberRedemptions
             $order->preparation_status === 'packed' => 'Barang sudah dipacking.',
             default => null,
         };
+    }
+
+    /**
+     * Points or vouchers are on the order (or a request is unanswered) and can still change: goods and price adjustments
+     * wait for Lepas. Once packed the App has counted them as sold (ORDER_LOCKED), so Potongan and ongkir work as before.
+     */
+    public static function locksGoods(OnlineOrder $order): bool
+    {
+        return $order->holdsMemberRedemption() && self::releaseRefusal($order) === null;
     }
 
     /**
@@ -166,7 +184,7 @@ class MemberRedemptions
                 }
 
                 // Also with the switch off: points already on an order can always go back (only new use is switched off).
-                return app(QammarisAppClient::class)->configured() ? self::releaseRefusal($order) : 'Qammaris App belum tersambung.';
+                return app(QammarisAppClient::class)->configured() ? self::releaseRefusal($order) : self::APP_MISSING;
             });
 
             return $this->send($order, $actor);
@@ -195,8 +213,9 @@ class MemberRedemptions
     }
 
     /**
-     * Writes the request on the order (with the revision staff saw) before anything goes to the App. A request after an
-     * unanswered one keeps the "unsure" mark: only a clear answer of the App removes it.
+     * Writes the request on the order (with the revision staff saw) before anything goes to the App. Under the lock, a
+     * request still on the order never finished (no answer, a failed save, a lost process), so the new one is "unsure":
+     * only a clear answer of the App removes the mark (QC round 2).
      *
      * @param  \Closure(OnlineOrder): ?string  $refusal
      */
@@ -207,7 +226,7 @@ class MemberRedemptions
                 throw new InvalidOrderTransition($reason);
             }
             $order->member_redemption_pending = $intent + [
-                'token' => Str::random(24), 'unsure' => (bool) ($order->member_redemption_pending['unsure'] ?? false),
+                'token' => Str::random(24), 'unsure' => $order->member_redemption_pending !== null,
                 'by' => self::actorName($actor), 'at' => now()->toIso8601String(),
             ];
 
@@ -230,12 +249,12 @@ class MemberRedemptions
                 : $this->app->deleteMemberRedemption($order->public_id, $actorName) + ['release' => true];
         } catch (QammarisAppRefused $refused) {
             // Nothing changed at the App. After an unanswered request its state is still unknown, so the mark stays.
-            $this->finish($order, $intent['token'], $actor, fn (OnlineOrder $order): bool => ! $intent['unsure'] && $this->clear($order));
+            $this->finishOrUnsure($order, $intent['token'], $actor, fn (OnlineOrder $order): bool => ! $intent['unsure'] && $this->clear($order));
             throw new OnlineOrderRejected(self::refusalMessage($refused->appCode));
         } catch (RuntimeException $failure) {
             // Status only: never the number or the App's body.
             Log::warning('Member redemption got no answer.', ['reason' => $failure->getMessage()]);
-            $this->finish($order, $intent['token'], $actor, function (OnlineOrder $order): bool {
+            $this->finishOrUnsure($order, $intent['token'], $actor, function (OnlineOrder $order): bool {
                 $order->member_redemption_pending = ['unsure' => true] + $order->member_redemption_pending;
 
                 return true;
@@ -243,7 +262,19 @@ class MemberRedemptions
             throw new OnlineOrderRejected(self::UNSURE);
         }
 
-        return $this->finish($order, $intent['token'], $actor, fn (OnlineOrder $order): bool => $this->settle($order, $actor, $answer, $phone));
+        return $this->finishOrUnsure($order, $intent['token'], $actor, fn (OnlineOrder $order): bool => $this->settle($order, $actor, $answer, $phone));
+    }
+
+    /** A failed save after the App answered leaves the request on the order; the next Pakai or Lepas treats it as unsure. */
+    private function finishOrUnsure(OnlineOrder $order, string $token, User $actor, \Closure $change): OnlineOrder
+    {
+        try {
+            return $this->finish($order, $token, $actor, $change);
+        } catch (QueryException) {
+            Log::warning('Member redemption answer not stored.', ['reason' => 'database']);
+
+            throw new OnlineOrderRejected(self::UNSURE);
+        }
     }
 
     /** Runs `$change` only while the order still carries this request (a later one replaced it otherwise). */
@@ -267,9 +298,10 @@ class MemberRedemptions
         // Points or a voucher held (even worth Rp0 on this order) stay visible as the row, so Lepas can give them back.
         if (isset($answer['release']) || ($answer['points'] === 0 && $answer['vouchers'] === [])) {
             if ($row !== null) {
+                $returned = $row->details ? ' · '.self::summary($row->details) : '';
                 $row->delete();
                 $order->unsetRelation('adjustments');
-                $this->orderEvent($order, $actor, 'member_redemption_released', 'Poin & voucher dikembalikan ke member');
+                $this->orderEvent($order, $actor, 'member_redemption_released', 'Poin & voucher dikembalikan ke member'.$returned);
             }
 
             return true;
@@ -280,14 +312,14 @@ class MemberRedemptions
             'phone_hash' => MemberBenefits::phoneHash($phone),
         ];
         $amount = '-'.Rupiah::decimal($answer['discount'] * 100);
+        // `kind` and `details` are not mass assignable: only this answer of the App makes a locked member row.
         if ($row === null) {
-            $order->adjustments()->create([
-                'amount' => $amount, 'kind' => OnlineOrderAdjustment::KIND_MEMBER_REDEMPTION, 'details' => $details,
-                'reason' => OnlineOrderAdjustment::MEMBER_REDEMPTION_LABEL, 'requested_by' => $actor->id,
+            $order->adjustments()->make([
+                'amount' => $amount, 'reason' => OnlineOrderAdjustment::MEMBER_REDEMPTION_LABEL, 'requested_by' => $actor->id,
                 'status' => 'approved', 'decided_by' => $actor->id, 'decided_at' => now(),
-            ]);
+            ])->forceFill(['kind' => OnlineOrderAdjustment::KIND_MEMBER_REDEMPTION, 'details' => $details])->save();
         } else {
-            $row->update(['amount' => $amount, 'details' => $details, 'decided_by' => $actor->id, 'decided_at' => now()]);
+            $row->forceFill(['amount' => $amount, 'details' => $details, 'decided_by' => $actor->id, 'decided_at' => now()])->save();
         }
         $order->unsetRelation('adjustments');
         // After a payment the discount can leave money to return, shown like a Potongan's.

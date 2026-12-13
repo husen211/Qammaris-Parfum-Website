@@ -11,14 +11,17 @@ use App\Actions\Orders\RecordOnlineOrderMoney;
 use App\Exceptions\InvalidOrderTransition;
 use App\Exceptions\OnlineOrderRejected;
 use App\Models\OnlineOrder;
+use App\Models\OnlineOrderAdjustment;
 use App\Models\User;
 use App\Support\OnlineOrderMessages;
 use App\Support\OrderActor;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use RuntimeException;
 use Tests\Concerns\BuildsV2Orders;
 use Tests\Concerns\SignsOrderApiRequests;
 use Tests\TestCase;
@@ -98,11 +101,11 @@ class StaffOrderMemberRedemptionTest extends TestCase
         $this->assertNull($order->member_redemption_pending);
         $this->assertSame('Rp -80.000 · 120 poin · Voucher Platinum', $order->events()->where('kind', 'member_redemption_applied')->value('note'));
 
-        // The page shows it on its own line and keeps the form filled with what is used; Ubah pesanan waits for Lepas.
+        // The page shows it on its own line and keeps the form filled with what is used; other goods wait for Lepas.
         $this->get(route('admin.orders.show', $order))->assertOk()
             ->assertSeeInOrder(['Poin &amp; voucher member', 'Rp -80.000', 'Total', 'Rp 320.000'], false)
-            ->assertSee(MemberRedemptions::LOCKS_CHANGES)->assertDontSee('data-change-order>', false)
-            ->assertSee('value="120"', false);
+            ->assertSee('data-change-order>', false)->assertSee('value="120"', false);
+        $this->get(route('admin.orders.v2.edit', $order))->assertOk()->assertSee(MemberRedemptions::LOCKS_CHANGES);
         $this->assertStringContainsString("Poin & voucher member: -Rp 80.000\n*Total pembayaran: Rp 320.000*", app(OnlineOrderMessages::class)->paymentInstructions($order->fresh()));
 
         // The App's order feed: the discount is in `adjustments`, and what was used is named (r4.8).
@@ -122,7 +125,7 @@ class StaffOrderMemberRedemptionTest extends TestCase
         $this->assertNull($order->memberRedemption());
         $this->assertSame('400000.00', $order->customerTotal());
         $this->assertSame(0, $order->adjustments()->count());
-        $this->assertTrue($order->events()->where('kind', 'member_redemption_released')->exists());
+        $this->assertSame('Poin & voucher dikembalikan ke member · Rp -110.000 · 40 poin · Hadiah stamp', $order->events()->where('kind', 'member_redemption_released')->value('note'));
         $this->assertNull($this->served($order)->totals->member_redemption);
     }
 
@@ -161,7 +164,7 @@ class StaffOrderMemberRedemptionTest extends TestCase
         $this->assertNull($order->memberRedemption());
         // Right after: the result says it once; on the next visit a standing line keeps saying it.
         $this->get(route('admin.orders.show', $order))->assertSee(MemberRedemptions::UNSURE)->assertDontSee('data-member-unsure', false)->assertSee('data-member-release', false);
-        $this->get(route('admin.orders.show', $order))->assertSee('Belum pasti tercatat di Qammaris App.')->assertSee('data-member-release', false);
+        $this->get(route('admin.orders.show', $order))->assertSee(MemberRedemptions::PENDING)->assertSee('data-member-release', false);
 
         // No payment and no packing until the App's state is known.
         try {
@@ -322,6 +325,84 @@ class StaffOrderMemberRedemptionTest extends TestCase
         $this->post(route('admin.orders.v2.member-redemption.release', $order), ['revision' => $order->refresh()->revision]);
         $this->post(route('admin.orders.v2.adjustments', $order), ['revision' => $order->refresh()->revision, '_section' => 'harga', 'direction' => 'discount', 'amount' => '10000', 'reason' => 'Potongan uji sintetis'])
             ->assertSessionHas('order_notice.type', 'success');
+    }
+
+    public function test_ongkir_still_changes_other_goods_wait_and_a_packed_order_takes_a_potongan(): void
+    {
+        $this->actingAs($this->staff);
+        $order = $this->memberOrder();
+        $this->post(route('admin.orders.v2.member-redemption', $order), ['revision' => $order->revision, 'points' => 80]);
+        $order->refresh()->load('items');
+        $lines = $order->items->map(fn ($item) => ['line_id' => $item->line_id, 'variant_id' => $item->variant_id, 'quantity' => $item->quantity])->all();
+        $more = $lines;
+        $more[0]['quantity']++;
+
+        // Other goods: Lepas first (the App checked the points on these goods).
+        $this->post(route('admin.orders.v2.change', $order), ['revision' => $order->revision, 'fulfillment' => 'pickup', 'items' => $more])
+            ->assertSessionHas('change_error', MemberRedemptions::LOCKS_CHANGES);
+        $this->assertSame(array_column($lines, 'quantity'), $order->refresh()->items->pluck('quantity')->all());
+
+        // Delivery and ongkir are outside the points base.
+        $this->post(route('admin.orders.v2.change', $order), [
+            'revision' => $order->revision, 'items' => $lines, 'fulfillment' => 'local_delivery', 'address' => 'Jl. Sintetis 1, Palu',
+            'location_url' => '-0.9012345, 119.8701234', 'shipping_fee' => '15.000', 'shipping_payer' => 'added_to_transfer',
+        ])->assertSessionHas('order_change.message');
+        $order->refresh();
+        $this->assertSame(['local_delivery', '-20000.00'], [$order->fulfillment, $order->memberRedemption()->amount]);
+
+        // Packed: the App counts the points as sold. A Potongan (damaged goods) works as before; other goods need a cancel.
+        $packed = $this->payInFull($this->memberOrder(), $this->staff);
+        $this->post(route('admin.orders.v2.member-redemption', $packed), ['revision' => $packed->revision, 'points' => 40]);
+        $packed = app(OnlineOrderFulfillment::class)->pack($packed->refresh(), $packed->revision, OrderActor::user($this->staff), $packed->items->map(fn ($item) => ['line_id' => $item->line_id, 'quantity' => $item->quantity])->all());
+        $this->get(route('admin.orders.show', $packed))->assertSee('Terapkan penyesuaian')->assertDontSee(MemberRedemptions::LOCKS_ADJUSTMENTS);
+        $this->post(route('admin.orders.v2.adjustments', $packed), ['revision' => $packed->revision, '_section' => 'harga', 'direction' => 'discount', 'amount' => '10000', 'reason' => 'Botol retak uji sintetis'])
+            ->assertSessionHas('order_notice.type', 'success');
+        $packedLines = $packed->refresh()->items->map(fn ($item) => ['line_id' => $item->line_id, 'variant_id' => $item->variant_id, 'quantity' => $item->quantity + 1])->all();
+        $this->get(route('admin.orders.v2.edit', $packed))->assertSee(MemberRedemptions::LOCKED_AFTER_PACKING);
+        $this->post(route('admin.orders.v2.change', $packed), ['revision' => $packed->revision, 'fulfillment' => 'pickup', 'items' => $packedLines])
+            ->assertSessionHas('change_error', MemberRedemptions::LOCKED_AFTER_PACKING);
+        $this->assertSame('packed', $packed->refresh()->preparation_status);
+    }
+
+    public function test_a_request_left_on_the_order_counts_as_unsure(): void
+    {
+        $order = $this->memberOrder();
+        // The App applied it but saving the answer failed: the request stays on the order, not marked unsure.
+        $failSave = true;
+        OnlineOrderAdjustment::creating(function () use (&$failSave): void {
+            if ($failSave) {
+                throw new QueryException('mysql', 'insert', [], new RuntimeException('synthetic'));
+            }
+        });
+        $this->actingAs($this->staff)->post(route('admin.orders.v2.member-redemption', $order), ['revision' => $order->revision, 'points' => 80])
+            ->assertSessionHas('order_notice.message', MemberRedemptions::UNSURE);
+        $failSave = false;
+        $order->refresh();
+        $this->assertSame([80, false], [$order->member_redemption_pending['points'], $order->member_redemption_pending['unsure']]);
+        $this->assertSame(80, $this->held['points']);
+        $this->get(route('admin.orders.show', $order))->assertSee(MemberRedemptions::UNSURE);
+        $this->get(route('admin.orders.show', $order))->assertSee(MemberRedemptions::PENDING);
+
+        // A refusal now must not clear it: the App still holds the 80 points.
+        $this->fail = 'POINTS_INSUFFICIENT';
+        $this->post(route('admin.orders.v2.member-redemption', $order), ['revision' => $order->revision, 'points' => 900])->assertSessionHas('order_notice.message', 'Poin member tidak cukup.');
+        $this->assertTrue($order->refresh()->member_redemption_pending['unsure']);
+
+        $this->fail = null;
+        $this->post(route('admin.orders.v2.member-redemption', $order), ['revision' => $order->revision, 'points' => 80])->assertSessionHas('order_notice.type', 'success');
+        $this->assertNull($order->refresh()->member_redemption_pending);
+        $this->assertSame('-20000.00', $order->memberRedemption()->amount);
+    }
+
+    public function test_without_the_app_key_held_points_say_so(): void
+    {
+        $order = $this->memberOrder();
+        $this->actingAs($this->staff)->post(route('admin.orders.v2.member-redemption', $order), ['revision' => $order->revision, 'points' => 80]);
+        $this->get(route('admin.orders.show', $order))->assertDontSee('data-member-app-missing', false);
+        config(['qammaris_app.api_key' => null]);
+        $this->get(route('admin.orders.show', $order))->assertSee('data-member-app-missing', false)->assertDontSee('data-member-release', false);
+        $order->refresh()->forceFill(['member_redemption_pending' => ['action' => 'release', 'token' => 'x', 'unsure' => true]])->save();
+        $this->get(route('admin.orders.show', $order))->assertSee('Poin &amp; voucher member belum pasti. Qammaris App belum tersambung.', false);
     }
 
     public function test_a_broken_or_lost_answer_is_unsure_and_the_apps_own_off_switch_is_a_refusal(): void

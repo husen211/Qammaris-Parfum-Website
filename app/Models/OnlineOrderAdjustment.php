@@ -16,7 +16,7 @@ class OnlineOrderAdjustment extends Model
 
     public const MEMBER_REDEMPTION_LABEL = 'Poin & voucher member';
 
-    protected $fillable = ['amount', 'kind', 'details', 'reason', 'status', 'requested_by', 'decided_by', 'decided_at', 'decision_note'];
+    protected $fillable = ['amount', 'reason', 'status', 'requested_by', 'decided_by', 'decided_at', 'decision_note'];
 
     protected $casts = ['amount' => 'decimal:2', 'details' => 'array', 'decided_at' => 'datetime'];
 

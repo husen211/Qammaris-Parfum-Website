@@ -110,10 +110,10 @@ class OnlineOrderAdjustments
         });
     }
 
-    /** MEMBER-02 step 4: the App checked the points and vouchers on today's goods and discounts; they go back first. */
+    /** MEMBER-02 step 4: the App checked the points and vouchers on today's goods and discounts; they go back first (until packed). */
     private function assertNoMemberRedemption(OnlineOrder $order): void
     {
-        if ($order->holdsMemberRedemption()) {
+        if (MemberRedemptions::locksGoods($order)) {
             throw new InvalidOrderTransition(MemberRedemptions::LOCKS_ADJUSTMENTS);
         }
     }

@@ -42,6 +42,11 @@ class ChangeOnlineOrder
             $before = ['total' => Rupiah::minorUnits($order->customerTotal()), 'lines' => $order->items->map(fn ($item) => $item->quantity.'× '.$item->label())->all(), 'shipping' => self::shippingLabel($order)];
 
             $linesChanged = $this->replaceLines($order, $lines);
+            // MEMBER-02 step 4: the member discount was counted on these goods (the transaction undoes the lines written).
+            // Ongkir and delivery are outside that base and can still change.
+            if ($linesChanged && $order->holdsMemberRedemption()) {
+                throw new InvalidOrderTransition(MemberRedemptions::releaseRefusal($order) === null ? MemberRedemptions::LOCKS_CHANGES : MemberRedemptions::LOCKED_AFTER_PACKING);
+            }
             $benefit = null;
             $shippingChanged = $this->applyShipping($order, $shipping, $benefit);
             if (! $linesChanged && ! $shippingChanged) {
@@ -114,10 +119,6 @@ class ChangeOnlineOrder
     {
         if (! $order->isV2() || ! in_array($order->lifecycle, ['draft', 'awaiting_customer', 'active'], true)) {
             throw new InvalidOrderTransition('Pesanan yang sudah selesai atau dibatalkan tidak dapat diubah.');
-        }
-        // MEMBER-02 step 4: the member discount was counted on these goods; it goes back first, then is applied again.
-        if ($order->holdsMemberRedemption()) {
-            throw new InvalidOrderTransition(MemberRedemptions::LOCKS_CHANGES);
         }
         // #250: the same moment the bill may no longer go up (OnlineOrder::chargesLocked()).
         if ($order->chargesLocked()) {

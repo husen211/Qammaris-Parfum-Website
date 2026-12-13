@@ -175,8 +175,6 @@
             @endif
             @if (\App\Actions\Orders\ChangeOnlineOrder::changeable($order))
                 <a href="{{ route('admin.orders.v2.edit', $order) }}" class="{{ $secondary }} mt-3 w-full" data-change-order>Ubah pesanan</a>
-            @elseif ($order->holdsMemberRedemption() && in_array($order->lifecycle, ['draft', 'awaiting_customer', 'active'], true) && ! $order->chargesLocked())
-                <p class="mt-3 text-sm text-gray-600" data-change-order-member>{{ \App\Actions\Orders\MemberRedemptions::LOCKS_CHANGES }}</p>
             @endif
             <ul class="mt-3 divide-y divide-gray-200 rounded-lg bg-gray-50 px-3">
                 @foreach ($order->items as $item)

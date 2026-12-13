@@ -24,8 +24,18 @@
     </div>
     @include('admin.orders.v2._notice', ['section' => 'poin-member'])
 
-    @if ($intent && ($intent['unsure'] ?? false) && ! $noticeHere && ($memberBox['editable'] || $memberBox['releasable']))
-        <p class="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900" role="status" data-member-unsure>Belum pasti tercatat di Qammaris App. Tekan Pakai atau Lepas lagi.</p>
+    {{-- Any request still on the order lacks a clear answer (an in-flight one takes seconds); payment and packing wait for it. --}}
+    @php($pendingLine = match (true) {
+        ! $intent || $noticeHere => null,
+        $memberBox['editable'] => \App\Actions\Orders\MemberRedemptions::PENDING,
+        $memberBox['releasable'] => \App\Actions\Orders\MemberRedemptions::PENDING_RELEASE,
+        $memberBox['appMissing'] => 'Poin & voucher member belum pasti. '.\App\Actions\Orders\MemberRedemptions::APP_MISSING,
+        default => null,
+    })
+    @if ($pendingLine)
+        <p class="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900" role="status" data-member-unsure>{{ $pendingLine }}</p>
+    @elseif ($memberBox['appMissing'] && ! $noticeHere)
+        <p class="mt-2 text-amber-800" data-member-app-missing>{{ \App\Actions\Orders\MemberRedemptions::APP_MISSING }}</p>
     @endif
     @if ($row && ! $formShown)
         <p class="mt-2 break-words text-gray-700" data-member-applied>Dipakai: {{ collect([($details['points'] ?? 0) > 0 ? $details['points'].' poin' : null])->merge(collect($details['vouchers'] ?? [])->pluck('label'))->filter()->join(' · ') }}</p>
