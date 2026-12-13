@@ -125,7 +125,7 @@ class StaffOrderMemberRedemptionTest extends TestCase
         $this->assertNull($order->memberRedemption());
         $this->assertSame('400000.00', $order->customerTotal());
         $this->assertSame(0, $order->adjustments()->count());
-        $this->assertSame('Poin & voucher dikembalikan ke member · Rp -110.000 · 40 poin · Hadiah stamp', $order->events()->where('kind', 'member_redemption_released')->value('note'));
+        $this->assertSame('Poin & voucher dikembalikan ke member · 40 poin · Hadiah stamp (Rp 110.000)', $order->events()->where('kind', 'member_redemption_released')->value('note'));
         $this->assertNull($this->served($order)->totals->member_redemption);
     }
 
@@ -321,6 +321,8 @@ class StaffOrderMemberRedemptionTest extends TestCase
         } catch (InvalidOrderTransition $refused) {
             $this->assertSame(MemberRedemptions::LOCKS_ADJUSTMENTS, $refused->getMessage());
         }
+        $this->actingAs($admin)->get(route('admin.orders.show', $order))->assertSee('Permintaan lama uji')->assertDontSee('>Setujui</button>', false);
+        $this->actingAs($this->staff);
 
         $this->post(route('admin.orders.v2.member-redemption.release', $order), ['revision' => $order->refresh()->revision]);
         $this->post(route('admin.orders.v2.adjustments', $order), ['revision' => $order->refresh()->revision, '_section' => 'harga', 'direction' => 'discount', 'amount' => '10000', 'reason' => 'Potongan uji sintetis'])

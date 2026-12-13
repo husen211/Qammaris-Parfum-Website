@@ -14,11 +14,11 @@ use App\Services\QammarisAppClient;
 use App\Support\PhoneNumber;
 use App\Support\Rupiah;
 use Illuminate\Contracts\Cache\LockTimeoutException;
-use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use PDOException;
 use RuntimeException;
 
 /**
@@ -54,6 +54,8 @@ class MemberRedemptions
     public const PENDING_RELEASE = 'Poin & voucher member belum pasti. Tekan Lepas lagi.';
 
     public const APP_MISSING = 'Qammaris App belum tersambung.';
+
+    public const PENDING_APP_MISSING = 'Poin & voucher member belum pasti. Qammaris App belum tersambung.';
 
     private const REFUSALS = [
         'NOT_MEMBER' => 'Nomor ini belum member Qammaris App.',
@@ -270,7 +272,8 @@ class MemberRedemptions
     {
         try {
             return $this->finish($order, $token, $actor, $change);
-        } catch (QueryException) {
+        } catch (PDOException) {
+            // QueryException, and the raw PDOException a failed commit rethrows.
             Log::warning('Member redemption answer not stored.', ['reason' => 'database']);
 
             throw new OnlineOrderRejected(self::UNSURE);
@@ -298,7 +301,7 @@ class MemberRedemptions
         // Points or a voucher held (even worth Rp0 on this order) stay visible as the row, so Lepas can give them back.
         if (isset($answer['release']) || ($answer['points'] === 0 && $answer['vouchers'] === [])) {
             if ($row !== null) {
-                $returned = $row->details ? ' · '.self::summary($row->details) : '';
+                $returned = $row->details ? ' · '.self::returnedSummary($row->details) : '';
                 $row->delete();
                 $order->unsetRelation('adjustments');
                 $this->orderEvent($order, $actor, 'member_redemption_released', 'Poin & voucher dikembalikan ke member'.$returned);
@@ -328,6 +331,13 @@ class MemberRedemptions
             .($overpaid > 0 ? ' · lebih bayar '.Rupiah::format(Rupiah::decimal($overpaid)) : ''));
 
         return true;
+    }
+
+    /** "120 poin · Voucher Platinum (Rp 80.000)": what went back to the member, for the order history. */
+    private static function returnedSummary(array $details): string
+    {
+        return collect([($details['points'] ?? 0) > 0 ? $details['points'].' poin' : null])->merge(collect($details['vouchers'] ?? [])->pluck('label'))
+            ->filter()->join(' · ').' ('.Rupiah::format(Rupiah::decimal(($details['discount'] ?? 0) * 100)).')';
     }
 
     /** "Rp -80.000 · 120 poin · Voucher Platinum" for the order history (amounts written like other adjustments). */

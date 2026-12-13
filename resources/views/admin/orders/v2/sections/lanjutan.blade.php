@@ -17,7 +17,8 @@
                 <p class="mt-1 text-xs text-gray-500">{{ ['pending' => 'Menunggu persetujuan Super Admin', 'approved' => 'Diterapkan', 'rejected' => 'Ditolak'][$adjustment->status] }}{{ $adjustment->decision_note ? ' · '.$adjustment->decision_note : '' }}</p>
                 @if ($adjustment->status === 'pending')
                     @can('orders.approve-adjustment')
-                        @php($approvable = ! ($surchargeLocked && \App\Support\Rupiah::minorUnits($adjustment->amount) > 0))
+                        {{-- Not while member points can still change: approving would move the base the App checked. --}}
+                        @php($approvable = ! ($surchargeLocked && \App\Support\Rupiah::minorUnits($adjustment->amount) > 0) && ! \App\Actions\Orders\MemberRedemptions::locksGoods($order))
                         <div class="mt-2 grid gap-2 sm:grid-cols-2">
                             {{-- A locked Tambahan keeps only Tolak; the reason is the one line under the form below. --}}
                             @if ($approvable)

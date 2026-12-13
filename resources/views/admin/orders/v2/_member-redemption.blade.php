@@ -27,9 +27,9 @@
     {{-- Any request still on the order lacks a clear answer (an in-flight one takes seconds); payment and packing wait for it. --}}
     @php($pendingLine = match (true) {
         ! $intent || $noticeHere => null,
-        $memberBox['editable'] => \App\Actions\Orders\MemberRedemptions::PENDING,
+        $formShown => \App\Actions\Orders\MemberRedemptions::PENDING,
         $memberBox['releasable'] => \App\Actions\Orders\MemberRedemptions::PENDING_RELEASE,
-        $memberBox['appMissing'] => 'Poin & voucher member belum pasti. '.\App\Actions\Orders\MemberRedemptions::APP_MISSING,
+        $memberBox['appMissing'] => \App\Actions\Orders\MemberRedemptions::PENDING_APP_MISSING,
         default => null,
     })
     @if ($pendingLine)
@@ -46,7 +46,7 @@
 
     @if ($memberBox['editable'])
         @if ($wallet['state'] === 'unavailable')
-            @unless ($noticeHere)<p class="mt-2 text-gray-600" data-member-unavailable>Qammaris App tidak menjawab. Muat ulang.</p>@endunless
+            @unless ($noticeHere || $pendingLine)<p class="mt-2 text-gray-600" data-member-unavailable>Qammaris App tidak menjawab. Muat ulang.</p>@endunless
         @elseif ($wallet['state'] === 'not_member')
             <p class="mt-2 text-gray-600" data-member-none>Belum member.</p>
         @else
