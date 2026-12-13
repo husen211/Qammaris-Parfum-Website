@@ -116,6 +116,14 @@ App GET /integrations/qammaris-app/orders/v1/product-links?app_product_ids=<id>,
 
 POS product photos (POS-PHOTO-01, issue #208): `image_url` is the primary photo (`ProductMediaStorage::url`, null without a stored file) and `thumbnail_url` its 320 px WebP for the Qammaris POS grid, null until generated. `ProductThumbnails` writes one WebP per photo (longest side 320, never enlarged, quality 78, about 10-20 KB) into the flat `product-thumbs/` directory of the product disk, named after the original path (nested paths get a short hash), so URLs never change content; each file is written aside, verified and renamed into place, and originals are only read. The scheduler runs `qammaris:product-thumbnails` every minute without overlap (lock expires after 10 minutes; at most 100 new files or 20 s per run, with a PHP time limit) for primary photos of App-linked products, so the first runs are the backfill and later uploads follow within a minute; nothing is generated inside the API request. A broken or missing source is skipped for a day (cache marker set before decoding). The production scheduler runs with umask 077, so the directory is set public after writing; files take the disk's public visibility.
 
+Old Website customers for the one-off App import (MEMBER-02 step 5, read-only, outside the frozen OpenAPI baseline, off unless `QAMMARIS_ORDER_API_CUSTOMERS`):
+
+```text
+App script website-customer-import -> GET /integrations/qammaris-app/orders/v1/customers?cursor=&limit= (1-200)
+  -> AuthenticateOrderApi -> CustomerExportApiController: non-anonymized customers by id, name + normalized number,
+     V2 order counts (completed/open/cancelled/draft) and last order time; no addresses or notes
+```
+
 Member tier lookup (MEMBER-01, flag `ORDERS_MEMBER_BENEFITS`, [ADR-067](decisions/ADR-067-member-identity-by-whatsapp-number.md), [contract draft](../integrations/MEMBER_BENEFITS_V1_DRAFT.md)):
 
 ```text
