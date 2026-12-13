@@ -18,7 +18,7 @@ use Illuminate\Support\Str;
  * Read-only and outside the frozen Order API OpenAPI baseline; ids that no customer can open are left out.
  * POS-PHOTO-01: each row also carries the primary photo (`image_url`) and its 320 px WebP (`thumbnail_url`) for the
  * Qammaris POS grid; null when there is no photo or the thumbnail is not generated yet. Nothing is generated here.
- * QAASi-DESC-01: with `include=description` each row also carries the public description as plain text (`description`, cut
+ * QAASI-DESC-01: with `include=description` each row also carries the public description as plain text (`description`, cut
  * at 3,000 characters) and the filled fragrance note groups (`notes`), so the App assistant can answer aroma questions from
  * the product page text. Both are null when empty. Without the parameter the rows are unchanged (the POS photo sync).
  */
