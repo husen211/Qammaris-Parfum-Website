@@ -108,11 +108,15 @@ Sold-out product page -> POST /products/{slug}/kabari (throttle restock-request,
 Product links for the Daftar Tunggu message (WAIT-02, read-only, outside the frozen Order API OpenAPI baseline):
 
 ```text
-App GET /integrations/qammaris-app/orders/v1/product-links?app_product_ids=<id>,<id> (1-50 ids, each [A-Za-z0-9_-]{1,128})
+App GET /integrations/qammaris-app/orders/v1/product-links?app_product_ids=<id>,<id> (1-50 ids, each [A-Za-z0-9_-]{1,128})[&include=description]
   -> AuthenticateOrderApi (same client, secret and path+query signature as the Order API)
   -> ProductLinkApiController: qammaris_app identities whose product is published, active and not hidden in the App
   -> 200 {"data":[{"app_product_id","url": route('products.show', slug),"image_url","thumbnail_url"}]}; other ids are left out; bad ids -> 422 validation_failed
+  -> with include=description each row also has "description" (plain text as on the product page, CRLF -> LF, cut at 3,000 characters, null when empty)
+     and "notes" ({"top"|"middle"|"base": [strings]} with only filled groups, null when none); any other include value -> 422 validation_failed
 ```
+
+Product descriptions for QAASi (QAASI-DESC-01): the App assistant answers aroma and notes questions from the public product page text. Only the App's `GET /api/commerce/product-descriptions` asks with `include=description`, for at most five products per question, and keeps the answer in memory for 10 minutes; the POS photo sync keeps calling without it, so its rows carry no text.
 
 POS product photos (POS-PHOTO-01, issue #208): `image_url` is the primary photo (`ProductMediaStorage::url`, null without a stored file) and `thumbnail_url` its 320 px WebP for the Qammaris POS grid, null until generated. `ProductThumbnails` writes one WebP per photo (longest side 320, never enlarged, quality 78, about 10-20 KB) into the flat `product-thumbs/` directory of the product disk, named after the original path (nested paths get a short hash), so URLs never change content; each file is written aside, verified and renamed into place, and originals are only read. The scheduler runs `qammaris:product-thumbnails` every minute without overlap (lock expires after 10 minutes; at most 100 new files or 20 s per run, with a PHP time limit) for primary photos of App-linked products, so the first runs are the backfill and later uploads follow within a minute; nothing is generated inside the API request. A broken or missing source is skipped for a day (cache marker set before decoding). The production scheduler runs with umask 077, so the directory is set public after writing; files take the disk's public visibility.
 
