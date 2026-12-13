@@ -8,6 +8,7 @@ use App\Actions\Orders\OnlineOrderAdjustments;
 use App\Actions\Orders\OnlineOrderDetails;
 use App\Actions\Orders\OnlineOrderFulfillment;
 use App\Actions\Orders\RecordOnlineOrderMoney;
+use App\Exceptions\InvalidOrderTransition;
 use App\Exceptions\OnlineOrderRejected;
 use App\Models\OnlineOrder;
 use App\Models\User;
@@ -47,7 +48,10 @@ class StaffOrderMemberRedemptionTest extends TestCase
 
     private int $balance = 200;
 
-    /** Next answer for PUT/DELETE: null = normal, 'timeout', or an App error code (409). */
+    /**
+     * Next answer for PUT/DELETE: null = normal; 'timeout', 'bad_gateway' or 'malformed' (the App applied it, the answer
+     * is lost or broken); 'switched_off' (the App's own 503, nothing applied); or an App error code (409).
+     */
     private ?string $fail = null;
 
     private bool $member = true;
@@ -201,14 +205,18 @@ class StaffOrderMemberRedemptionTest extends TestCase
         app(OnlineOrderFulfillment::class)->pack($order, $order->revision, OrderActor::user($this->staff), $order->items->map(fn ($item) => ['line_id' => $item->line_id, 'quantity' => $item->quantity])->all());
     }
 
-    public function test_only_open_unpaid_staff_orders_with_a_staff_entered_number_take_points(): void
+    public function test_only_open_staff_orders_with_a_staff_entered_number_take_points(): void
     {
         $this->actingAs($this->staff);
 
-        // A paid order: no box for new points.
+        // Already paid (QC 2026-12-13): points still go on until packing; the extra money is returned like after a Potongan.
         $paid = $this->payInFull($this->memberOrder(), $this->staff);
-        $this->get(route('admin.orders.show', $paid))->assertDontSee('data-member-redemption', false);
-        $this->post(route('admin.orders.v2.member-redemption', $paid), ['revision' => $paid->revision, 'points' => 10])->assertSessionHas('order_notice.message', 'Pesanan sudah ada pembayaran.');
+        $this->get(route('admin.orders.show', $paid))->assertSee('name="points"', false);
+        $this->post(route('admin.orders.v2.member-redemption', $paid), ['revision' => $paid->revision, 'points' => 40])->assertSessionHas('order_notice.type', 'success');
+        $paid->refresh();
+        $this->assertSame(10000, OnlineOrderAdjustments::overpaidCents($paid) / 100);
+        $this->assertStringContainsString('lebih bayar Rp 10.000', $paid->events()->where('kind', 'member_redemption_applied')->latest('id')->value('note'));
+        $this->get(route('admin.orders.show', $paid))->assertSee('Customer lebih bayar');
 
         // A number the customer typed on the link is not proof whose points they are.
         $typed = $this->memberOrder();
@@ -230,17 +238,20 @@ class StaffOrderMemberRedemptionTest extends TestCase
         $this->assertNull($order->refresh()->member_redemption_pending);
     }
 
-    public function test_after_payment_only_lepas_remains_and_packing_ends_it(): void
+    public function test_after_payment_points_can_change_until_packing_ends_it(): void
     {
         $order = $this->memberOrder();
         $this->actingAs($this->staff)->post(route('admin.orders.v2.member-redemption', $order), ['revision' => $order->revision, 'points' => 80]);
         $order = $this->payInFull($order->refresh(), $this->staff);
-        $this->calls = [];
-        $this->get(route('admin.orders.show', $order))->assertOk()->assertSee('data-member-release', false)->assertDontSee('name="points"', false)
-            ->assertSee('Total pesanan naik.');
-        $this->assertSame([], $this->calls, 'no balance is read once points can no longer be added');
+        // "Lepas, ubah, pakai lagi" works after the payment too.
+        $this->get(route('admin.orders.show', $order))->assertOk()->assertSee('name="points"', false)->assertSee('value="80"', false)->assertDontSee('data-member-applied', false);
+        $this->post(route('admin.orders.v2.member-redemption.release', $order), ['revision' => $order->refresh()->revision])->assertSessionHas('order_notice.type', 'success');
+        $this->post(route('admin.orders.v2.member-redemption', $order), ['revision' => $order->refresh()->revision, 'points' => 80])->assertSessionHas('order_notice.type', 'success');
 
-        $order->forceFill(['preparation_status' => 'packed'])->save();
+        $this->calls = [];
+        $order->refresh()->forceFill(['preparation_status' => 'packed'])->save();
+        $this->get(route('admin.orders.show', $order))->assertDontSee('name="points"', false);
+        $this->assertSame([], $this->calls, 'no balance is read once points can no longer change');
         $this->get(route('admin.orders.show', $order))->assertSee('data-member-applied', false)->assertDontSee('data-member-release', false);
         $this->post(route('admin.orders.v2.member-redemption.release', $order), ['revision' => $order->revision])->assertSessionHas('order_notice.message', 'Barang sudah dipacking.');
         $this->assertSame('-20000.00', $order->refresh()->memberRedemption()->amount);
@@ -289,6 +300,58 @@ class StaffOrderMemberRedemptionTest extends TestCase
         $this->assertNull($order->refresh()->member_redemption_pending);
     }
 
+    public function test_price_adjustments_wait_until_points_go_back(): void
+    {
+        $order = $this->memberOrder();
+        $this->actingAs($this->staff)->post(route('admin.orders.v2.member-redemption', $order), ['revision' => $order->revision, 'points' => 80]);
+        $this->get(route('admin.orders.show', $order))->assertSee(MemberRedemptions::LOCKS_ADJUSTMENTS)->assertDontSee('Terapkan penyesuaian');
+        $this->post(route('admin.orders.v2.adjustments', $order), ['revision' => $order->refresh()->revision, '_section' => 'harga', 'direction' => 'discount', 'amount' => '10000', 'reason' => 'Potongan uji sintetis'])
+            ->assertSessionHas('order_notice.message', MemberRedemptions::LOCKS_ADJUSTMENTS);
+        $this->assertSame(1, $order->refresh()->adjustments()->count());
+
+        // An older pending request cannot be approved while points are on either.
+        $pending = $order->adjustments()->create(['amount' => '-5000.00', 'reason' => 'Permintaan lama uji', 'requested_by' => $this->staff->id, 'status' => 'pending']);
+        $admin = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN])->fresh();
+        try {
+            app(OnlineOrderAdjustments::class)->approve($order->refresh(), $order->revision, $admin, $pending->id);
+            $this->fail('approved while points are on the order');
+        } catch (InvalidOrderTransition $refused) {
+            $this->assertSame(MemberRedemptions::LOCKS_ADJUSTMENTS, $refused->getMessage());
+        }
+
+        $this->post(route('admin.orders.v2.member-redemption.release', $order), ['revision' => $order->refresh()->revision]);
+        $this->post(route('admin.orders.v2.adjustments', $order), ['revision' => $order->refresh()->revision, '_section' => 'harga', 'direction' => 'discount', 'amount' => '10000', 'reason' => 'Potongan uji sintetis'])
+            ->assertSessionHas('order_notice.type', 'success');
+    }
+
+    public function test_a_broken_or_lost_answer_is_unsure_and_the_apps_own_off_switch_is_a_refusal(): void
+    {
+        $this->actingAs($this->staff);
+        foreach (['bad_gateway', 'malformed'] as $failure) {
+            $order = $this->memberOrder();
+            $this->fail = $failure;
+            $this->post(route('admin.orders.v2.member-redemption', $order), ['revision' => $order->revision, 'points' => 40])
+                ->assertSessionHas('order_notice.message', MemberRedemptions::UNSURE);
+            $this->assertTrue($order->refresh()->member_redemption_pending['unsure'], $failure);
+            $this->assertNull($order->memberRedemption());
+        }
+
+        $order = $this->memberOrder();
+        $this->fail = 'switched_off';
+        $this->post(route('admin.orders.v2.member-redemption', $order), ['revision' => $order->revision, 'points' => 40])
+            ->assertSessionHas('order_notice.message', 'Poin member belum aktif di Qammaris App.');
+        $this->assertNull($order->refresh()->member_redemption_pending);
+    }
+
+    public function test_a_blank_staff_name_is_sent_as_staf(): void
+    {
+        $this->staff->forceFill(['name' => '   '])->save();
+        $order = $this->memberOrder();
+        $this->actingAs($this->staff)->post(route('admin.orders.v2.member-redemption', $order), ['revision' => $order->revision, 'points' => 40])
+            ->assertSessionHas('order_notice.type', 'success');
+        $this->assertSame('Staf', collect($this->calls)->firstWhere('method', 'PUT')['body']['actor_name']);
+    }
+
     public function test_a_cancelled_order_keeps_its_line_and_the_app_gives_back_on_its_own(): void
     {
         $order = $this->memberOrder();
@@ -299,6 +362,10 @@ class StaffOrderMemberRedemptionTest extends TestCase
         $this->assertSame([], $this->calls, 'the App releases when it reads the cancelled order');
         $this->assertSame('cancelled', $this->served($order)->lifecycle);
         $this->get(route('admin.orders.show', $order))->assertDontSee('data-member-release', false);
+
+        // An unanswered request on a cancelled order: no warning without a button to act on it.
+        $order->forceFill(['member_redemption_pending' => ['action' => 'apply', 'points' => 1, 'voucher_ids' => [], 'token' => 'x', 'unsure' => true]])->save();
+        $this->get(route('admin.orders.show', $order))->assertOk()->assertDontSee('data-member-unsure', false);
     }
 
     private function memberOrder(array $details = []): OnlineOrder
@@ -332,12 +399,18 @@ class StaffOrderMemberRedemptionTest extends TestCase
             ] : ['member' => false]]);
         }
         if (str_ends_with($request->url(), '/member-redemption')) {
-            if ($this->fail === 'timeout') {
-                // The App applies it, but the answer never arrives.
-                if ($request->method() === 'PUT') {
-                    $this->held = ['points' => $body['points'], 'vouchers' => $body['voucher_ids']];
-                }
-                throw new ConnectionException('timed out');
+            if (in_array($this->fail, ['timeout', 'bad_gateway', 'malformed'], true)) {
+                // The App applies it, but no clear answer arrives.
+                $this->held = $request->method() === 'PUT' ? ['points' => $body['points'], 'vouchers' => $body['voucher_ids']] : ['points' => 0, 'vouchers' => []];
+
+                return match ($this->fail) {
+                    'timeout' => throw new ConnectionException('timed out'),
+                    'bad_gateway' => Http::response('<html>Bad gateway</html>', 502),
+                    'malformed' => Http::response(['data' => ['points' => 'banyak']]),
+                };
+            }
+            if ($this->fail === 'switched_off') {
+                return Http::response(['error' => ['code' => 'MEMBER_BENEFITS_DISABLED', 'message' => 'x']], 503);
             }
             if ($this->fail !== null) {
                 return Http::response(['error' => ['code' => $this->fail, 'message' => 'x']], 409);

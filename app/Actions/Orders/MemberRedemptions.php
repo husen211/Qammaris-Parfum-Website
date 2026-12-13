@@ -11,7 +11,6 @@ use App\Models\OnlineOrder;
 use App\Models\OnlineOrderAdjustment;
 use App\Models\User;
 use App\Services\QammarisAppClient;
-use App\Support\OnlineOrderMoney;
 use App\Support\PhoneNumber;
 use App\Support\Rupiah;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -44,6 +43,9 @@ class MemberRedemptions
     /** Ubah pesanan while points or vouchers are on the order (plan 0040, agent's choice 7). */
     public const LOCKS_CHANGES = 'Lepas poin & voucher member dulu, lalu ubah pesanan.';
 
+    /** A price adjustment while points or vouchers are on the order: it would move the base the App checked. */
+    public const LOCKS_ADJUSTMENTS = 'Lepas poin & voucher member dulu, lalu ubah harga.';
+
     private const REFUSALS = [
         'NOT_MEMBER' => 'Nomor ini belum member Qammaris App.',
         'POINTS_INSUFFICIENT' => 'Poin member tidak cukup.',
@@ -54,6 +56,8 @@ class MemberRedemptions
         'ORDER_CLOSED' => 'Pesanan sudah batal di Qammaris App.',
         'ORDER_LOCKED' => 'Barang sudah tercatat terjual di Qammaris App.',
         'MEMBER_CHANGED' => 'Poin member lain masih terpasang. Lepas dulu.',
+        'MEMBER_BENEFITS_DISABLED' => 'Poin member belum aktif di Qammaris App.',
+        'WEBSITE_SYNC_DISABLED' => 'Poin member belum aktif di Qammaris App.',
     ];
 
     public function __construct(private readonly QammarisAppClient $app) {}
@@ -72,8 +76,9 @@ class MemberRedemptions
             ! in_array($order->lifecycle, ['awaiting_customer', 'active'], true) => 'Pesanan sudah selesai atau dibatalkan.',
             PhoneNumber::normalize($order->customer_phone) === null => 'Isi nomor WhatsApp customer dulu.',
             // The number decides whose points are used; one the customer typed on the link is not proof enough.
-            $order->events()->where('kind', MemberBenefits::NUMBER_BY_CUSTOMER)->exists() => 'Nomor diisi customer lewat link. Ubah nomor dari halaman ini dulu.',
-            OnlineOrderMoney::totals($order)['received'] > 0 => 'Pesanan sudah ada pembayaran.',
+            $order->events()->where('kind', MemberBenefits::NUMBER_BY_CUSTOMER)->exists() => 'Nomor diisi customer lewat link.',
+            // QC 2026-12-13: also after a payment (like a Potongan, an overpayment is shown and returned), so "Lepas, ubah,
+            // pakai lagi" keeps working; once packed the App counts the goods as sold and nothing can change.
             $order->chargesLocked() || $order->preparation_status === 'packed' => 'Barang sudah dipacking atau diserahkan.',
             default => null,
         };
@@ -168,6 +173,11 @@ class MemberRedemptions
         });
     }
 
+    private static function actorName(User $actor): string
+    {
+        return Str::limit(trim((string) $actor->name) ?: 'Staf', 60, '');
+    }
+
     /** Text for a refusal code of the App. */
     public static function refusalMessage(string $code): string
     {
@@ -198,7 +208,7 @@ class MemberRedemptions
             }
             $order->member_redemption_pending = $intent + [
                 'token' => Str::random(24), 'unsure' => (bool) ($order->member_redemption_pending['unsure'] ?? false),
-                'by' => Str::limit((string) $actor->name, 60, ''), 'at' => now()->toIso8601String(),
+                'by' => self::actorName($actor), 'at' => now()->toIso8601String(),
             ];
 
             return true;
@@ -208,11 +218,13 @@ class MemberRedemptions
     private function send(OnlineOrder $order, User $actor): OnlineOrder
     {
         $intent = $order->member_redemption_pending;
-        $actorName = Str::limit((string) $actor->name ?: 'Staf', 60, '');
+        $actorName = self::actorName($actor);
+        // The number as sent: the stored discount belongs to this member even if another tab changes the number meanwhile.
+        $phone = (string) PhoneNumber::normalize($order->customer_phone);
         try {
             $answer = $intent['action'] === 'apply'
                 ? $this->app->putMemberRedemption($order->public_id, [
-                    'order_number' => $order->code, 'phone' => (string) PhoneNumber::normalize($order->customer_phone),
+                    'order_number' => $order->code, 'phone' => $phone,
                     'goods_total' => self::goodsTotal($order), 'points' => $intent['points'], 'voucher_ids' => $intent['voucher_ids'], 'actor_name' => $actorName,
                 ])
                 : $this->app->deleteMemberRedemption($order->public_id, $actorName) + ['release' => true];
@@ -231,7 +243,7 @@ class MemberRedemptions
             throw new OnlineOrderRejected(self::UNSURE);
         }
 
-        return $this->finish($order, $intent['token'], $actor, fn (OnlineOrder $order): bool => $this->settle($order, $actor, $answer));
+        return $this->finish($order, $intent['token'], $actor, fn (OnlineOrder $order): bool => $this->settle($order, $actor, $answer, $phone));
     }
 
     /** Runs `$change` only while the order still carries this request (a later one replaced it otherwise). */
@@ -248,7 +260,7 @@ class MemberRedemptions
     }
 
     /** Stores the App's clear answer: the discount follows it exactly, and the request mark goes. */
-    private function settle(OnlineOrder $order, User $actor, array $answer): bool
+    private function settle(OnlineOrder $order, User $actor, array $answer, string $phone): bool
     {
         $this->clear($order);
         $row = $order->memberRedemption();
@@ -265,7 +277,7 @@ class MemberRedemptions
         $details = [
             'points' => $answer['points'], 'points_discount' => $answer['points_discount'], 'vouchers' => $answer['vouchers'],
             'voucher_discount' => $answer['voucher_discount'], 'discount' => $answer['discount'], 'balance_after' => $answer['balance_after'],
-            'phone_hash' => MemberBenefits::phoneHash((string) PhoneNumber::normalize($order->customer_phone)),
+            'phone_hash' => MemberBenefits::phoneHash($phone),
         ];
         $amount = '-'.Rupiah::decimal($answer['discount'] * 100);
         if ($row === null) {
@@ -278,7 +290,10 @@ class MemberRedemptions
             $row->update(['amount' => $amount, 'details' => $details, 'decided_by' => $actor->id, 'decided_at' => now()]);
         }
         $order->unsetRelation('adjustments');
-        $this->orderEvent($order, $actor, 'member_redemption_applied', self::summary($details));
+        // After a payment the discount can leave money to return, shown like a Potongan's.
+        $overpaid = OnlineOrderAdjustments::overpaidCents($order);
+        $this->orderEvent($order, $actor, 'member_redemption_applied', self::summary($details)
+            .($overpaid > 0 ? ' · lebih bayar '.Rupiah::format(Rupiah::decimal($overpaid)) : ''));
 
         return true;
     }

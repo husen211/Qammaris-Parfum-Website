@@ -13,6 +13,7 @@
     $chosenVouchers = old('_section') === 'poin-member' ? (array) old('voucher_ids', []) : ($intent['voucher_ids'] ?? collect($details['vouchers'] ?? [])->pluck('id')->all());
     // The result of the last Pakai/Lepas already says what happened; the standing lines below would only repeat it.
     $noticeHere = session('order_notice.section') === 'poin-member';
+    $formShown = $memberBox['editable'] && ($wallet['state'] ?? null) === 'member';
 @endphp
 <div id="poin-member" class="mt-3 scroll-mt-20 rounded-lg border border-gray-200 p-3 text-sm" data-member-redemption>
     <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -23,10 +24,10 @@
     </div>
     @include('admin.orders.v2._notice', ['section' => 'poin-member'])
 
-    @if ($intent && ($intent['unsure'] ?? false) && ! $noticeHere)
+    @if ($intent && ($intent['unsure'] ?? false) && ! $noticeHere && ($memberBox['editable'] || $memberBox['releasable']))
         <p class="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900" role="status" data-member-unsure>Belum pasti tercatat di Qammaris App. Tekan Pakai atau Lepas lagi.</p>
     @endif
-    @if ($row)
+    @if ($row && ! $formShown)
         <p class="mt-2 break-words text-gray-700" data-member-applied>Dipakai: {{ collect([($details['points'] ?? 0) > 0 ? $details['points'].' poin' : null])->merge(collect($details['vouchers'] ?? [])->pluck('label'))->filter()->join(' · ') }}</p>
     @endif
     @if ($memberBox['numberChanged'])
@@ -77,8 +78,8 @@
         @endif
     @endif
 
-    {{-- Lepas outside the form when points can no longer be added (paid, number changed, App not answering). --}}
-    @if ($memberBox['releasable'] && ! ($memberBox['editable'] && ($wallet['state'] ?? null) === 'member'))
+    {{-- Lepas outside the form when points cannot be added now (switch off, number changed, App not answering). --}}
+    @if ($memberBox['releasable'] && ! $formShown)
         <form method="POST" action="{{ route('admin.orders.v2.member-redemption.release', $order) }}" class="mt-2"
             @unless ($memberBox['editable']) data-confirm="Kembalikan poin & voucher ke member? Total pesanan naik." @endunless>
             @csrf {!! $hidden('poin-member') !!}

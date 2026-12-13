@@ -15,7 +15,8 @@ On an order staff made from a WhatsApp chat, the box **Poin & voucher member** s
 | `DELETE /orders/{order_id}/member-redemption` `{actor_name}` | Lepas | `released`, `balance_after` |
 
 - `order_id` is the order's `id` in this API (its public id). `phone` is the order's number as digits (`member.phone`). `goods_total` = goods after the other approved discounts, without ongkir and paperbag, whole rupiah.
-- PUT is declarative: what is not asked any more goes back. A 4xx answer (e.g. `409 POINTS_INSUFFICIENT`) means the App changed nothing. No answer or a 5xx means the App may or may not have applied it: the order keeps `member_redemption_pending.unsure`, payment and packing are refused until a Pakai or Lepas gets a clear answer (both idempotent at the App).
+- PUT is declarative: what is not asked any more goes back. A 4xx answer (e.g. `409 POINTS_INSUFFICIENT`), or a 503 with the App's own `MEMBER_BENEFITS_DISABLED` / `WEBSITE_SYNC_DISABLED`, means the App changed nothing. No answer, a broken body or any other 5xx means the App may or may not have applied it: the order keeps `member_redemption_pending.unsure`, payment and packing are refused until a Pakai or Lepas gets a clear answer (both idempotent at the App).
+- The Website sends a PUT while the order is open and not packed, also after a payment. While points or vouchers are on the order, Ubah pesanan and price adjustments are refused on the Website, so `goods_total` only changes through a new PUT.
 - Cancelling the order calls nothing: the App releases when it reads the cancelled order. Returns are settled by the App from its own sales ledger.
 
 ## Order API

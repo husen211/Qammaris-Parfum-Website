@@ -33,7 +33,9 @@
                 @endif
             </div>
         @endforeach
-        @if ($open)
+        @if ($open && $order->holdsMemberRedemption())
+            <p class="mt-2 text-sm text-gray-600" data-adjustment-member>{{ \App\Actions\Orders\MemberRedemptions::LOCKS_ADJUSTMENTS }}</p>
+        @elseif ($open)
             {{-- MEMBER-02 (Owner 2026-12-13): no "Poin member" type any more; points are only used through Qammaris App. --}}
             <form method="POST" action="{{ route('admin.orders.v2.adjustments', $order) }}" class="mt-2 grid gap-3 sm:grid-cols-3" data-confirm="Terapkan penyesuaian harga ini? Total pesanan langsung berubah.">
                 @csrf {!! $hidden('harga') !!}

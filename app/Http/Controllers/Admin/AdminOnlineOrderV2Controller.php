@@ -610,11 +610,14 @@ class AdminOnlineOrderV2Controller extends Controller
      */
     private function memberBox(OnlineOrder $order): ?array
     {
-        if ($order->created_by === null || ! $order->isV2() || ! app(QammarisAppClient::class)->configured()) {
+        if ($order->created_by === null || ! $order->isV2()) {
             return null;
         }
         $row = $order->memberRedemption();
         $pending = $order->member_redemption_pending;
+        if ($row === null && $pending === null && ! app(QammarisAppClient::class)->configured()) {
+            return null;
+        }
         // With the switch off only what an order already holds is shown, so it can still be given back.
         $applyRefusal = MemberRedemptions::applyRefusal($order);
         if ($row === null && $pending === null && (! MemberRedemptions::enabled() || $applyRefusal !== null)) {
@@ -626,7 +629,7 @@ class AdminOnlineOrderV2Controller extends Controller
 
         return [
             'row' => $row, 'pending' => $pending, 'editable' => $editable, 'numberChanged' => $numberChanged,
-            'releasable' => ($row !== null || $pending !== null) && MemberRedemptions::releaseRefusal($order) === null,
+            'releasable' => ($row !== null || $pending !== null) && MemberRedemptions::releaseRefusal($order) === null && app(QammarisAppClient::class)->configured(),
             'wallet' => $editable ? app(MemberRedemptions::class)->wallet($order) : null,
             'goods' => MemberRedemptions::goodsTotal($order),
         ];

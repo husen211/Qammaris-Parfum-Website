@@ -164,7 +164,8 @@ class QammarisAppClient
      */
     public function memberWallet(string $phone, ?string $orderId = null): array
     {
-        $data = $this->memberCall('post', '/members/wallet', array_filter(['phone' => $phone, 'order_id' => $orderId], fn ($value) => $value !== null), 16384, false);
+        // Read on a staff page view: a hanging App must not hold the page long.
+        $data = $this->memberCall('post', '/members/wallet', array_filter(['phone' => $phone, 'order_id' => $orderId], fn ($value) => $value !== null), 16384, false, 2, 4);
         if (! is_bool($data['member'] ?? null)) {
             throw new RuntimeException('qammaris_app_invalid_wallet');
         }
@@ -257,6 +258,9 @@ class QammarisAppClient
         return ['released' => $data['released'], 'balance_after' => $data['balance_after'] ?? null];
     }
 
+    /** The App's own 503 codes for a feature that is off: nothing was applied. */
+    private const SWITCHED_OFF = ['MEMBER_BENEFITS_DISABLED', 'WEBSITE_SYNC_DISABLED'];
+
     /** One rupiah value per App point (POS rule §54); an App answering another value is not trusted. */
     public const RUPIAH_PER_POINT = 250;
 
@@ -265,7 +269,7 @@ class QammarisAppClient
      *
      * @throws QammarisAppRefused for a 4xx with an error code, when `$refusals` is on
      */
-    private function memberCall(string $method, string $path, array $body, int $maxBytes, bool $refusals): array
+    private function memberCall(string $method, string $path, array $body, int $maxBytes, bool $refusals, int $connect = 3, int $timeout = 8): array
     {
         if (! $this->configured()) {
             throw new RuntimeException('qammaris_app_not_configured');
@@ -274,7 +278,7 @@ class QammarisAppClient
             /** @var Response $response */
             $response = Http::acceptJson()->asJson()
                 ->withHeaders(['X-Api-Key' => config('qammaris_app.api_key')])
-                ->connectTimeout(3)->timeout(8)
+                ->connectTimeout($connect)->timeout($timeout)
                 ->withOptions(['allow_redirects' => false])
                 ->send(strtoupper($method), rtrim(config('qammaris_app.base_url'), '/').$path, ['json' => $body]);
         } catch (Throwable) {
@@ -282,10 +286,12 @@ class QammarisAppClient
             throw new RuntimeException('qammaris_app_members_unavailable');
         }
         $status = $response->status();
-        if ($refusals && $status >= 400 && $status < 500) {
-            $code = $response->json('error.code');
-            // The App rejected the request before changing anything (its error codes are SCREAMING_SNAKE_CASE).
-            throw new QammarisAppRefused(is_string($code) && preg_match('/^[A-Z][A-Z0-9_]{1,40}$/', $code) ? $code : 'HTTP_'.$status, $status);
+        $code = $status >= 400 ? $response->json('error.code') : null;
+        $code = is_string($code) && preg_match('/^[A-Z][A-Z0-9_]{1,40}$/', $code) ? $code : null;
+        // A 4xx: the App rejected the request before changing anything. A 503 counts only with the App's own "switched
+        // off" codes; any other 5xx (also a proxy's) may come after the App applied it, so it stays unknown.
+        if ($refusals && (($status >= 400 && $status < 500) || ($status === 503 && in_array($code, self::SWITCHED_OFF, true)))) {
+            throw new QammarisAppRefused($code ?? 'HTTP_'.$status, $status);
         }
         if (! $response->successful() || strlen($response->body()) > $maxBytes) {
             throw new RuntimeException('qammaris_app_members_unavailable');
