@@ -1,6 +1,6 @@
 # ADR-067 — One member identity with Qammaris App, known by the WhatsApp number
 
-Status: accepted (MEMBER-01, Owner 2026-12-09, card #230, relayed by the project coordinator). Released 2026-12-09 (PR #231 to #234) behind `ORDERS_MEMBER_BENEFITS`, which is still off in production. Part of the new member tier system (App plan 0038).
+Status: accepted (MEMBER-01, Owner 2026-12-09, card #230, relayed by the project coordinator). Released 2026-12-09 (PR #231 to #234) behind `ORDERS_MEMBER_BENEFITS`, turned on in production on the POS cutover night (2026-12-12 18:54 UTC). Part of the new member tier system (App plan 0038).
 
 ## Context
 
