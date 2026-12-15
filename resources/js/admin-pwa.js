@@ -48,6 +48,8 @@ export async function syncServiceWorker({ enabled, url, scope }, container = glo
 
 // What a busy label replaced, per button: its own child nodes (markup included), so Kembali can put them back.
 const replacedLabels = new WeakMap();
+// The button that shows the busy label, per form; it can sit outside the form (form="…").
+const busyButtons = new WeakMap();
 
 /**
  * Mutations need the network. Offline submits are stopped before anything is sent, and a second
@@ -85,6 +87,7 @@ export function guardSubmit(form, { online, defaultPrevented, submitter = null, 
             if (!replacedLabels.has(busy)) {
                 replacedLabels.set(busy, busy.childNodes ? [...busy.childNodes] : busy.textContent);
             }
+            busyButtons.set(form, busy);
             busy.textContent = busy.dataset.busyLabel;
         }
     });
@@ -102,7 +105,12 @@ export function releaseSubmit(form) {
     }
     delete form.dataset.submitting;
     form.removeAttribute('aria-busy');
-    form.querySelectorAll('button[type="submit"], button:not([type])').forEach((button) => {
+    const buttons = new Set(form.querySelectorAll('button[type="submit"], button:not([type])'));
+    if (busyButtons.has(form)) {
+        buttons.add(busyButtons.get(form));
+        busyButtons.delete(form);
+    }
+    buttons.forEach((button) => {
         if (button.dataset.submitGuardDisabled === 'true') {
             button.disabled = false;
             delete button.dataset.submitGuardDisabled;

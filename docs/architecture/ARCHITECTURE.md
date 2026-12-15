@@ -327,7 +327,7 @@ admin group + login: cache.headers no_store;private
 ```
 
 - The worker's scope is `/admin`. It caches only `/build/assets/*`, `/images/pwa/*` and the offline page, in `qammaris-admin-static-<version>`. Navigations go to the network only.
-- Product saves (multipart `POST /admin/products`, `/admin/products/{id}`, the form with the photos) are not handled by the worker at all; other form posts, archive included, keep the offline page. Kembali on the loading screen fires `qammaris:navigation-cancel`, which releases the submit guard of forms marked `data-release-on-cancel` (the product editor only) so they can be sent again (CAT-PUBLISH-HANG-01).
+- Product edits (`POST /admin/products/{id}` with files, the form with the photos) are not handled by the worker at all; other form posts, archive and Tambah manual included, keep the offline page. Kembali on the loading screen fires `qammaris:navigation-cancel`, which releases the submit guard of forms marked `data-release-on-cancel` (the product editor and its set-primary/move photo forms) so they can be sent again (CAT-PUBLISH-HANG-01).
 - Logout and forced logout land on `/admin/login` with a flag. That page then deletes `qammaris-admin-*` caches. `Clear-Site-Data` is not used.
 - `ADMIN_PWA_ENABLED=false` ships an unregistering worker.
 - Order creation dedupes by `online_orders.submission_token` per creator.

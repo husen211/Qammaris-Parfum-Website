@@ -144,23 +144,24 @@ test('offline navigation shows the static page; a failed form post is flagged so
     assert.equal(post.responded.headers['Content-Type'], 'text/html; charset=UTF-8');
 });
 
-test('product saves (they carry the photos) go straight to the network; other form posts keep the offline page', async () => {
+test('product edits (they carry the photos) go straight to the network; other form posts keep the offline page', async () => {
     const worker = loadWorker({ network: offline });
     const navigate = (path, contentType) => ({
         ...request(path, { method: 'POST', mode: 'navigate' }),
-        headers: new Map([['Content-Type', contentType]]),
+        headers: new Map(contentType ? [['Content-Type', contentType]] : []),
     });
     const files = 'multipart/form-data; boundary=----qam';
     const plain = 'application/x-www-form-urlencoded';
 
-    for (const path of ['/admin/products/982', '/admin/products']) {
-        const save = await worker.dispatch('fetch', { request: navigate(path, files) });
-        assert.equal(save.intercepted, false, `${path}: the browser uploads the photos itself`);
+    for (const type of [files, null]) {
+        const save = await worker.dispatch('fetch', { request: navigate('/admin/products/982', type) });
+        assert.equal(save.intercepted, false, `edit (${type ?? 'no Content-Type'}): the browser uploads the photos itself`);
     }
     assert.equal(worker.calls.fetch.length, 0);
 
     for (const [path, type] of [
         ['/admin/products/982', plain], // Arsipkan: same address, no files
+        ['/admin/products', files], // Tambah manual: a resend could create the product twice
         ['/admin/products/982/images/3/primary', plain],
         ['/admin/orders/12/shipping-label', files], // J&T QR upload on an order
         ['/admin/orders', plain],
@@ -328,6 +329,17 @@ test('Kembali puts back a button label with markup, and a second press before th
 
     releaseSubmit(form);
     assert.deepEqual(address.childNodes, spans, 'both lines come back, not the busy text');
+});
+
+test('a busy button outside its form (form="…") gets its label back too', () => {
+    const scheduled = [];
+    const outside = { disabled: false, textContent: 'Jadikan utama', dataset: { busyLabel: 'Menyimpan…' } };
+    const form = { method: 'post', dataset: {}, setAttribute() {}, removeAttribute() {}, querySelectorAll: () => [] };
+    guardSubmit(form, { online: true, defaultPrevented: false, submitter: outside, schedule: (fn) => scheduled.push(fn) });
+    scheduled.forEach((fn) => fn());
+    assert.equal(outside.textContent, 'Menyimpan…');
+    releaseSubmit(form);
+    assert.equal(outside.textContent, 'Jadikan utama');
 });
 
 test('a release that lands before the buttons were locked leaves them alone', () => {

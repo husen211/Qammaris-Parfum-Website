@@ -42,14 +42,15 @@ function isStaticAsset(request) {
         && (url.pathname.startsWith('/build/assets/') || url.pathname.startsWith('/images/pwa/'));
 }
 
-// Add or edit product (POST /admin/products, POST /admin/products/{id} with _method PUT): the form that carries photos.
-// Archive posts to the same address without files (urlencoded), so it keeps the offline page.
+// Edit product (POST /admin/products/{id} with _method PUT): the form that carries the photos. Archive posts to the
+// same address without files (urlencoded), so it keeps the offline page; Tambah manual (POST /admin/products) too.
 function isProductSave(request) {
     const url = new URL(request.url);
+    const type = request.headers?.get('Content-Type') ?? '';
 
     return url.origin === self.location.origin
-        && /^\/admin\/products(\/\d+)?$/.test(url.pathname)
-        && /^multipart\/form-data/i.test(request.headers?.get('Content-Type') ?? '');
+        && /^\/admin\/products\/\d+$/.test(url.pathname)
+        && !/^(application\/x-www-form-urlencoded|text\/plain)/i.test(type);
 }
 
 if (!ADMIN_SW.enabled) {
