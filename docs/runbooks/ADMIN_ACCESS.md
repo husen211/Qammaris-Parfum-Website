@@ -37,6 +37,7 @@ Keputusan: [ADR-050](../architecture/decisions/ADR-050-admin-pwa.md).
 ## Operasional
 
 - **Karyawan baru**: Pengguna & Role → Tambah pengguna → Staff Order. Berikan password sementara secara langsung.
+- **Staff Order melengkapi produk** (STAFF-CATALOG-01): menu **Produk** (di HP: bilah bawah). Produk baru dari App masuk sebagai Belum tayang; staf mengisi data dan foto lalu menekan **Publish produk**. Harga tidak bisa diubah staf; ubah harga di Qammaris App. Produk yang salah tayang diarsipkan Owner dari daftar Produk.
 - **Lupa password**: Super Admin → buka akun → Reset password (password sementara baru, semua sesi lama berakhir).
 - **Karyawan berhenti / HP hilang**: Nonaktifkan akun. Semua sesi langsung berakhir; riwayat tetap tersimpan.
 - **Super Admin terakhir** tidak bisa dinonaktifkan atau diturunkan. Tambahkan Super Admin lain dulu.

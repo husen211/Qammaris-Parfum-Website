@@ -9,11 +9,60 @@ use Illuminate\Validation\Validator;
 
 class ProductUpdateRequest extends ProductEditorRequest
 {
+    private ?Product $current = null;
+
+    /** STAFF-CATALOG-01: Staff Order may edit and publish, but never an archived product. */
+    public function authorize(): bool
+    {
+        return (bool) $this->user()?->can('products.edit', $this->currentProduct());
+    }
+
+    /**
+     * STAFF-CATALOG-01: prices are not Staff Order work. Whatever the request carries, the sale price stays the App's
+     * (or, for a manual product, the one the Owner set) and the compare price stays the Owner's; the SKU is left as is.
+     */
+    protected function prepareForValidation(): void
+    {
+        parent::prepareForValidation();
+
+        $product = $this->currentProduct();
+        if ($product === null) {
+            return;
+        }
+        $variants = $this->input('variants');
+        $offerInput = is_array($variants) && is_array($variants[0] ?? null) ? $variants[0] : null;
+        $locked = ! $this->setsPrices();
+        $merge = $locked ? ['compare_at_price' => $product->compare_at_price] : [];
+
+        if ($offerInput !== null && $locked) {
+            $offerId = $offerInput['id'] ?? null;
+            $offer = $offerId ? $product->variants->firstWhere('id', (int) $offerId) : $product->variants->first();
+            unset($offerInput['sku']);
+            $offerInput['price'] = $offer?->price ?? $product->base_price;
+        }
+        // The editor posts a read-only price (App products, Staff Order) next to the size; with no size yet, a saved
+        // draft keeps its text instead of failing on a price nobody typed. Publishing still asks for the size.
+        $readOnlyPrice = $locked || $product->externalIdentities()->where('provider', 'qammaris_app')->exists();
+        if ($offerInput !== null && $readOnlyPrice && blank($offerInput['volume'] ?? null)
+            && $this->input('publication_action') !== Product::PUBLICATION_PUBLISHED && ! $product->isPublished()) {
+            $offerInput['price'] = null;
+        }
+        if ($offerInput !== null) {
+            $merge['variants'] = [$offerInput];
+        }
+        $this->merge($merge);
+    }
+
+    public function setsPrices(): bool
+    {
+        return (bool) $this->user()?->can('catalog.manage');
+    }
+
     public function rules(): array
     {
         $product = $this->route('product');
         $productId = is_object($product) ? $product->getKey() : $product;
-        $currentProduct = $product instanceof Product ? $product : Product::find($productId);
+        $currentProduct = $this->currentProduct();
         $currentBrandId = $currentProduct?->brand_id;
         $currentCategoryId = $currentProduct?->category_id;
         $offerId = $this->input('variants.0.id');
@@ -79,9 +128,21 @@ class ProductUpdateRequest extends ProductEditorRequest
         ];
     }
 
+    public function messages(): array
+    {
+        if ($this->setsPrices()) {
+            return parent::messages();
+        }
+        $missing = $this->currentProduct()?->externalIdentities()->where('provider', 'qammaris_app')->exists()
+            ? 'Harga belum ada di Qammaris App.' : 'Harga produk ini diisi Owner.';
+
+        return ['variants.*.price.required' => $missing, 'variants.*.price.required_with' => $missing] + parent::messages();
+    }
+
     public function after(): array
     {
-        return [...parent::after(),
+        // The compare-price check judges a value Staff Order cannot change, so it only runs for those who set prices.
+        return [...($this->setsPrices() ? parent::after() : []),
             function (Validator $validator): void {
                 $this->validateImageLimit($validator);
                 $this->validatePrimaryImageForPublish($validator);
@@ -127,5 +188,15 @@ class ProductUpdateRequest extends ProductEditorRequest
                 'Tambahkan foto utama sebelum mempublikasikan produk.'
             );
         }
+    }
+
+    private function currentProduct(): ?Product
+    {
+        $product = $this->route('product');
+        if ($product instanceof Product) {
+            return $product;
+        }
+
+        return $this->current ??= Product::with('variants')->find($product);
     }
 }

@@ -11,6 +11,7 @@ use App\Models\ProductImage;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 
 class AdminProductImageController extends Controller
@@ -21,6 +22,7 @@ class AdminProductImageController extends Controller
         ProductImage $productImage,
         SetPrimaryProductImage $setPrimaryProductImage
     ): RedirectResponse {
+        Gate::authorize('products.edit', $product);
         $setPrimaryProductImage->handle($product, $productImage->getKey(), $request->user());
 
         return $this->backToEditor($request, $product, 'Foto utama berhasil diperbarui.');
@@ -32,6 +34,7 @@ class AdminProductImageController extends Controller
         ProductImage $productImage,
         MoveProductImage $moveProductImage
     ): RedirectResponse {
+        Gate::authorize('products.edit', $product);
         $validated = $request->validate([
             'direction' => ['required', Rule::in(['up', 'down'])],
         ]);
@@ -47,6 +50,7 @@ class AdminProductImageController extends Controller
         ProductImage $productImage,
         ArchiveProductImage $archiveProductImage
     ): RedirectResponse {
+        Gate::authorize('products.edit', $product);
         try {
             $archiveProductImage->handle($product, $productImage->getKey(), $request->user());
         } catch (DomainException $exception) {

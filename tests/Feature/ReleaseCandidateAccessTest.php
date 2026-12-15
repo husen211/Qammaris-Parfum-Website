@@ -27,15 +27,17 @@ class ReleaseCandidateAccessTest extends TestCase
         $pages = [
             'journal' => ['/admin/blog-posts', '/admin/blog-posts/create', '/admin/blog-taxonomy', route('admin.blog-posts.edit', $post, false),
                 route('admin.blog-media.index', $post, false), route('admin.blog-automation.edit', $post, false)],
-            'catalog' => ['/admin/fragrance-preference', '/admin/products', '/admin/app-products'],
+            'catalog' => ['/admin/fragrance-preference', '/admin/products/create', '/admin/app-products'],
+            'products' => ['/admin/products'],
             'orders' => ['/admin/orders'],
             'owner' => ['/admin/users', '/admin/integrations/orders', '/admin/orders/payment-accounts'],
         ];
         $expected = [
-            User::ROLE_SUPER_ADMIN => ['journal' => 200, 'catalog' => 200, 'orders' => 200, 'owner' => 200],
-            User::ROLE_LEGACY_ADMIN => ['journal' => 200, 'catalog' => 200, 'orders' => 200, 'owner' => 403],
-            User::ROLE_STAFF_ORDER => ['journal' => 403, 'catalog' => 403, 'orders' => 200, 'owner' => 403],
-            User::ROLE_CUSTOMER => ['journal' => 403, 'catalog' => 403, 'orders' => 403, 'owner' => 403],
+            User::ROLE_SUPER_ADMIN => ['journal' => 200, 'catalog' => 200, 'products' => 200, 'orders' => 200, 'owner' => 200],
+            User::ROLE_LEGACY_ADMIN => ['journal' => 200, 'catalog' => 200, 'products' => 200, 'orders' => 200, 'owner' => 403],
+            // STAFF-CATALOG-01: Staff Order fills in and publishes products, nothing else of the catalog.
+            User::ROLE_STAFF_ORDER => ['journal' => 403, 'catalog' => 403, 'products' => 200, 'orders' => 200, 'owner' => 403],
+            User::ROLE_CUSTOMER => ['journal' => 403, 'catalog' => 403, 'products' => 403, 'orders' => 403, 'owner' => 403],
         ];
 
         foreach ($pages as $paths) {

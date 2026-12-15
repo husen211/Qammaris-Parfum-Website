@@ -94,7 +94,7 @@ class AdminProductCatalogContextTest extends TestCase
         $this->actingAs($this->admin)
             ->put(route('admin.products.update', $product->id), $payload)
             ->assertRedirect($returnPath)
-            ->assertSessionHas('success', 'Product updated successfully!');
+            ->assertSessionHas('success', 'Perubahan tersimpan: Context Product Updated');
 
         $this->assertDatabaseHas('products', [
             'id' => $product->id,

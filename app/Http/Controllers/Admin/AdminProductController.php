@@ -21,6 +21,7 @@ use App\Support\Rupiah;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Throwable;
 
 class AdminProductController extends Controller
@@ -37,6 +38,11 @@ class AdminProductController extends Controller
     public function index(Request $request, EvaluateProductPublicationReadiness $readiness, FillAppDraftOffer $fill)
     {
         $catalogContext = $this->normalizeCatalogContext($request->query());
+        // STAFF-CATALOG-01: Staff Order works on drafts and published products; the archive tab stays the Owner's.
+        $canManage = $request->user()->can('catalog.manage');
+        if (! $canManage && ($catalogContext['publication'] ?? null) === Product::PUBLICATION_ARCHIVED) {
+            unset($catalogContext['publication']);
+        }
         $query = Product::with(['brand', 'category', 'primaryImage', 'variants', 'externalIdentities']);
 
         if (isset($catalogContext['brand_id'])) {
@@ -91,9 +97,9 @@ class AdminProductController extends Controller
             'archived' => Product::where('publication_status', Product::PUBLICATION_ARCHIVED)->count(),
         ];
         // App products held back as possible duplicates have no Website product yet; the Owner pairs them on the App data page.
-        $unlinked = DB::table('qammaris_app_products')
+        $unlinked = $canManage ? DB::table('qammaris_app_products')
             ->whereNotIn('id', ProductExternalIdentity::where('provider', ProductExternalIdentity::PROVIDER_QAMMARIS_APP)->select('external_product_id'))
-            ->pluck('snapshot')->filter(fn ($snapshot) => ! json_decode($snapshot, true, flags: JSON_THROW_ON_ERROR)['hidden'])->count();
+            ->pluck('snapshot')->filter(fn ($snapshot) => ! json_decode($snapshot, true, flags: JSON_THROW_ON_ERROR)['hidden'])->count() : 0;
         $sync = DB::table('qammaris_app_sync_states')->where('id', 'products')->first();
 
         return view('admin.products.index', compact(
@@ -104,8 +110,9 @@ class AdminProductController extends Controller
             'rowNotes',
             'counts',
             'unlinked',
-            'sync'
-        ) + ['waiting' => $fill->waiting()]);
+            'sync',
+            'canManage'
+        ) + ['waiting' => $canManage ? $fill->waiting() : collect()]);
     }
 
     /** @return array{from_app: bool, check: ?string, missing: list<string>} */
@@ -180,6 +187,7 @@ class AdminProductController extends Controller
         EvaluateProductPublicationReadiness $evaluatePublicationReadiness
     ) {
         $product = Product::with(['variants', 'images', 'brand', 'category'])->findOrFail($id);
+        Gate::authorize('products.edit', $product);
         $brands = Brand::where('is_active', true)
             ->orWhere('id', $product->brand_id)
             ->orderBy('name')
@@ -199,6 +207,11 @@ class AdminProductController extends Controller
             ->filter(fn ($price) => $price !== null)
             ->contains(fn ($price) => Rupiah::minorUnits($price) % 100 !== 0);
 
+        // STAFF-CATALOG-01: who last changed this product, so the Owner can see staff edits at a glance.
+        $lastChange = DB::table('product_admin_changes')->leftJoin('users', 'users.id', '=', 'product_admin_changes.actor_id')
+            ->where('product_admin_changes.product_id', $product->id)->orderByDesc('product_admin_changes.id')
+            ->first(['users.name', 'product_admin_changes.created_at']);
+
         return view('admin.products.edit', compact(
             'product',
             'brands',
@@ -208,8 +221,9 @@ class AdminProductController extends Controller
             'hasLegacyFractionalPrice',
             'appUuid',
             'appSource',
-            'appSyncedAt'
-        ) + ['commonSizes' => $this->commonSizes()]);
+            'appSyncedAt',
+            'lastChange'
+        ) + ['commonSizes' => $this->commonSizes(), 'canManage' => $request->user()->can('catalog.manage')]);
     }
 
     public function update(ProductUpdateRequest $request, $id, SaveProductEditor $saveProduct)
@@ -217,16 +231,18 @@ class AdminProductController extends Controller
         $product = Product::findOrFail($id);
 
         try {
-            $saveProduct->handle(
+            $publishing = $request->input('publication_action') === Product::PUBLICATION_PUBLISHED;
+            $saved = $saveProduct->handle(
                 $request->editorData(),
                 $request->file('new_images') ?? [],
-                $request->input('publication_action') === Product::PUBLICATION_PUBLISHED,
+                $publishing,
                 $request->user(),
                 $product,
             );
 
+            // STAFF-CATALOG-01: say plainly whether the product went live.
             return redirect()->to($this->catalogReturnPath($request->input('return_to')))
-                ->with('success', 'Product updated successfully!');
+                ->with('success', ($publishing ? 'Produk tayang: ' : 'Perubahan tersimpan: ').$saved->name);
         } catch (ProductNotReadyForPublication $e) {
             return back()->withErrors($this->publicationErrors($e))->withInput();
         } catch (Throwable $e) {

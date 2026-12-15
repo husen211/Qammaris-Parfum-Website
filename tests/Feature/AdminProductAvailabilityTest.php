@@ -55,7 +55,7 @@ class AdminProductAvailabilityTest extends TestCase
         $this->actingAs($this->admin)
             ->put(route('admin.products.update', $product->id), $payload)
             ->assertRedirect($returnPath)
-            ->assertSessionHas('success', 'Product updated successfully!');
+            ->assertSessionHas('success', 'Perubahan tersimpan: '.$product->fresh()->name);
 
         $product->refresh();
 

@@ -162,9 +162,6 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin', 'cache.head
 
         // Archive is reversible; product hard deletion is intentionally unavailable in admin.
         Route::patch('products/{product}/restore', [AdminProductController::class, 'restore'])->name('products.restore');
-        Route::patch('products/{product}/images/{productImage}/primary', [AdminProductImageController::class, 'primary'])->name('products.images.primary');
-        Route::patch('products/{product}/images/{productImage}/move', [AdminProductImageController::class, 'move'])->name('products.images.move');
-        Route::delete('products/{product}/images/{productImage}', [AdminProductImageController::class, 'destroy'])->name('products.images.destroy');
 
         Route::get('product-imports', [AdminProductImportController::class, 'create'])->name('product-imports.create');
         Route::get('shopee-imports', [AdminShopeeContentController::class, 'index'])->name('shopee-imports.index');
@@ -187,14 +184,22 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin', 'cache.head
         Route::post('product-maintenance/preview', [AdminProductMaintenanceController::class, 'preview'])->name('product-maintenance.preview');
         Route::post('product-maintenance/{productImportBatch}/apply', [AdminProductMaintenanceController::class, 'apply'])->name('product-maintenance.apply');
 
-        // CRUD Produk (Bawaan)
-        Route::resource('products', AdminProductController::class);
+        // CRUD Produk (Bawaan); list, edit, publish and photos are in the products.edit group below.
+        Route::resource('products', AdminProductController::class)->except(['index', 'edit', 'update']);
 
         // Taxonomy records are never hard-deleted; status changes are reversible.
         Route::patch('brands/{brand}/status', [AdminBrandController::class, 'updateStatus'])->name('brands.status');
         Route::resource('brands', AdminBrandController::class)->except(['show', 'destroy']);
         Route::patch('categories/{category}/status', [AdminCategoryController::class, 'updateStatus'])->name('categories.status');
         Route::resource('categories', AdminCategoryController::class)->except(['show', 'destroy']);
+    });
+
+    // STAFF-CATALOG-01: Staff Order fills in and publishes products and their photos; the rest of the catalog is above.
+    Route::middleware('can:products.edit')->group(function () {
+        Route::resource('products', AdminProductController::class)->only(['index', 'edit', 'update']);
+        Route::patch('products/{product}/images/{productImage}/primary', [AdminProductImageController::class, 'primary'])->name('products.images.primary');
+        Route::patch('products/{product}/images/{productImage}/move', [AdminProductImageController::class, 'move'])->name('products.images.move');
+        Route::delete('products/{product}/images/{productImage}', [AdminProductImageController::class, 'destroy'])->name('products.images.destroy');
     });
 
     // Online orders (Super Admin, Staff Order, legacy admin); money changes need orders.finance
