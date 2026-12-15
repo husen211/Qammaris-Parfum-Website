@@ -50,7 +50,7 @@ function isProductSave(request) {
 
     return url.origin === self.location.origin
         && /^\/admin\/products\/\d+$/.test(url.pathname)
-        && !/^(application\/x-www-form-urlencoded|text\/plain)/i.test(type);
+        && /^multipart\/form-data/i.test(type);
 }
 
 if (!ADMIN_SW.enabled) {

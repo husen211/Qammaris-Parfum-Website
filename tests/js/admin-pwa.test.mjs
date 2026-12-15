@@ -153,14 +153,13 @@ test('product edits (they carry the photos) go straight to the network; other fo
     const files = 'multipart/form-data; boundary=----qam';
     const plain = 'application/x-www-form-urlencoded';
 
-    for (const type of [files, null]) {
-        const save = await worker.dispatch('fetch', { request: navigate('/admin/products/982', type) });
-        assert.equal(save.intercepted, false, `edit (${type ?? 'no Content-Type'}): the browser uploads the photos itself`);
-    }
+    const save = await worker.dispatch('fetch', { request: navigate('/admin/products/982', files) });
+    assert.equal(save.intercepted, false, 'edit: the browser uploads the photos itself');
     assert.equal(worker.calls.fetch.length, 0);
 
     for (const [path, type] of [
         ['/admin/products/982', plain], // Arsipkan: same address, no files
+        ['/admin/products/982', null], // no Content-Type: as before, through the worker
         ['/admin/products', files], // Tambah manual: a resend could create the product twice
         ['/admin/products/982/images/3/primary', plain],
         ['/admin/orders/12/shipping-label', files], // J&T QR upload on an order
