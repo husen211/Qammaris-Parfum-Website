@@ -13,6 +13,7 @@ use App\Exceptions\OnlineOrderRejected;
 use App\Models\OnlineOrder;
 use App\Models\OnlineOrderAdjustment;
 use App\Models\User;
+use App\Support\OnlineOrderLabels;
 use App\Support\OnlineOrderMessages;
 use App\Support\OrderActor;
 use Illuminate\Database\QueryException;
@@ -99,7 +100,7 @@ class StaffOrderMemberRedemptionTest extends TestCase
         $this->assertSame([120, 30000, 50000, 80000], [$row->details['points'], $row->details['points_discount'], $row->details['voucher_discount'], $row->details['discount']]);
         $this->assertSame('320000.00', $order->customerTotal());
         $this->assertNull($order->member_redemption_pending);
-        $this->assertSame('Rp -80.000 · 120 poin · Voucher Platinum', $order->events()->where('kind', 'member_redemption_applied')->value('note'));
+        $this->assertSame('Rp -80.000 · 120 poin · Voucher Platinum', $order->events()->where('kind', 'member_redeem_applied')->value('note'));
 
         // The page shows it on its own line and keeps the form filled with what is used; other goods wait for Lepas.
         $this->get(route('admin.orders.show', $order))->assertOk()
@@ -125,8 +126,17 @@ class StaffOrderMemberRedemptionTest extends TestCase
         $this->assertNull($order->memberRedemption());
         $this->assertSame('400000.00', $order->customerTotal());
         $this->assertSame(0, $order->adjustments()->count());
-        $this->assertSame('Poin & voucher dikembalikan ke member · 40 poin · Hadiah stamp (Rp 110.000)', $order->events()->where('kind', 'member_redemption_released')->value('note'));
+        $this->assertSame('Poin & voucher dikembalikan ke member · 40 poin · Hadiah stamp (Rp 110.000)', $order->events()->where('kind', 'member_redeem_released')->value('note'));
         $this->assertNull($this->served($order)->totals->member_redemption);
+    }
+
+    /** Production MariaDB refuses a longer kind and rolls the whole save back (QAM-0077, 2026-12-15); SQLite here does not. */
+    public function test_every_order_event_kind_fits_its_column(): void
+    {
+        $kinds = array_keys((new \ReflectionClassConstant(OnlineOrderLabels::class, 'EVENTS'))->getValue());
+        $this->assertContains('member_redeem_applied', $kinds);
+        $this->assertContains('member_redeem_released', $kinds);
+        $this->assertSame([], array_values(array_filter($kinds, fn (string $kind) => strlen($kind) > 24)));
     }
 
     public function test_points_count_on_the_goods_after_other_discounts_and_never_on_ongkir_or_paperbag(): void
@@ -218,7 +228,7 @@ class StaffOrderMemberRedemptionTest extends TestCase
         $this->post(route('admin.orders.v2.member-redemption', $paid), ['revision' => $paid->revision, 'points' => 40])->assertSessionHas('order_notice.type', 'success');
         $paid->refresh();
         $this->assertSame(10000, OnlineOrderAdjustments::overpaidCents($paid) / 100);
-        $this->assertStringContainsString('lebih bayar Rp 10.000', $paid->events()->where('kind', 'member_redemption_applied')->latest('id')->value('note'));
+        $this->assertStringContainsString('lebih bayar Rp 10.000', $paid->events()->where('kind', 'member_redeem_applied')->latest('id')->value('note'));
         $this->get(route('admin.orders.show', $paid))->assertSee('Customer lebih bayar');
 
         // A number the customer typed on the link is not proof whose points they are.
