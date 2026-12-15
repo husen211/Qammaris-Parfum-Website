@@ -29,10 +29,14 @@ class ProductUpdateRequest extends ProductEditorRequest
         if ($product === null) {
             return;
         }
-        $variants = $this->input('variants');
-        $offerInput = is_array($variants) && is_array($variants[0] ?? null) ? $variants[0] : null;
         $locked = ! $this->setsPrices();
-        $merge = $locked ? ['compare_at_price' => $product->compare_at_price] : [];
+        // The stored compare price is put back in editorData(); nothing posted reaches it or its checks.
+        $merge = $locked ? ['compare_at_price' => null] : [];
+        $variants = $this->input('variants');
+        // SaveProductEditor saves the first offer whatever its key, so the pin works on that one; extra entries stay
+        // in the request for the max:1 rule to refuse.
+        $variants = is_array($variants) ? array_values($variants) : $variants;
+        $offerInput = is_array($variants) && is_array($variants[0] ?? null) ? $variants[0] : null;
 
         if ($offerInput !== null && $locked) {
             $offerId = $offerInput['id'] ?? null;
@@ -40,17 +44,30 @@ class ProductUpdateRequest extends ProductEditorRequest
             unset($offerInput['sku']);
             $offerInput['price'] = $offer?->price ?? $product->base_price;
         }
-        // The editor posts a read-only price (App products, Staff Order) next to the size; with no size yet, a saved
-        // draft keeps its text instead of failing on a price nobody typed. Publishing still asks for the size.
+        // The editor posts a read-only price (App products, Staff Order) next to the size. A saved draft with no size,
+        // or with no price to go with it yet, keeps its text and photos instead of failing on fields nobody can
+        // complete here; publishing still asks for both.
         $readOnlyPrice = $locked || $product->externalIdentities()->where('provider', 'qammaris_app')->exists();
-        if ($offerInput !== null && $readOnlyPrice && blank($offerInput['volume'] ?? null)
+        if ($offerInput !== null && $readOnlyPrice && (blank($offerInput['volume'] ?? null) || blank($offerInput['price'] ?? null))
             && $this->input('publication_action') !== Product::PUBLICATION_PUBLISHED && ! $product->isPublished()) {
+            $offerInput['volume'] = null;
             $offerInput['price'] = null;
         }
         if ($offerInput !== null) {
-            $merge['variants'] = [$offerInput];
+            $variants[0] = $offerInput;
+            $merge['variants'] = $variants;
         }
         $this->merge($merge);
+    }
+
+    public function editorData(): array
+    {
+        $data = parent::editorData();
+        if (! $this->setsPrices()) {
+            $data['compare_at_price'] = $this->currentProduct()?->compare_at_price;
+        }
+
+        return $data;
     }
 
     public function setsPrices(): bool
@@ -136,7 +153,8 @@ class ProductUpdateRequest extends ProductEditorRequest
         $missing = $this->currentProduct()?->externalIdentities()->where('provider', 'qammaris_app')->exists()
             ? 'Harga belum ada di Qammaris App.' : 'Harga produk ini diisi Owner.';
 
-        return ['variants.*.price.required' => $missing, 'variants.*.price.required_with' => $missing] + parent::messages();
+        return ['variants.*.price.required' => $missing, 'variants.*.price.required_with' => $missing,
+            'variants.*.price.regex' => 'Harga lama masih ada pecahan. Minta Owner merapikan harganya.'] + parent::messages();
     }
 
     public function after(): array

@@ -94,16 +94,58 @@ class AdminStaffProductEditingTest extends TestCase
         $this->assertSame('Wangi kayu hangat.', $product->fresh()->description);
     }
 
-    public function test_staff_order_sees_why_a_product_without_any_price_cannot_get_a_size(): void
+    public function test_staff_order_saves_text_on_an_unpriced_product_and_learns_why_it_cannot_publish(): void
     {
         $app = $this->appDraft(['base_price' => null], price: null);
         $this->actingAs($this->staff)->put(route('admin.products.update', $app->id), $this->filled(['variants' => [['volume' => 50, 'price' => 90000]]]))
-            ->assertSessionHasErrors(['variants.0.price' => 'Harga belum ada di Qammaris App.']);
+            ->assertSessionHasNoErrors();
+        $this->assertSame('Wangi kayu hangat.', $app->fresh()->description);
+        $this->actingAs($this->staff)->put(route('admin.products.update', $app->id), $this->filled([
+            'variants' => [['volume' => 50, 'price' => 90000]], 'new_images' => [UploadedFile::fake()->image('a.jpg')], 'publication_action' => 'published',
+        ]))->assertSessionHasErrors(['variants.0.price' => 'Harga belum ada di Qammaris App.']);
 
         $manual = $this->manualProduct();
-        $this->actingAs($this->staff)->put(route('admin.products.update', $manual->id), $this->filled(['variants' => [['volume' => 50, 'price' => 90000]]]))
-            ->assertSessionHasErrors(['variants.0.price' => 'Harga produk ini diisi Owner.']);
+        $this->actingAs($this->staff)->put(route('admin.products.update', $manual->id), $this->filled([
+            'variants' => [['volume' => 50, 'price' => 90000]], 'new_images' => [UploadedFile::fake()->image('b.jpg')], 'publication_action' => 'published',
+        ]))->assertSessionHasErrors(['variants.0.price' => 'Harga produk ini diisi Owner.']);
         $this->assertDatabaseCount('product_variants', 0);
+        $this->assertSame(Product::PUBLICATION_DRAFT, $manual->fresh()->publication_status);
+    }
+
+    public function test_staff_order_price_pin_cannot_be_skipped_with_another_offer_key(): void
+    {
+        $manual = $this->manualProduct();
+        $offer = $manual->variants()->create(['volume' => 100, 'price' => 200000, 'stock' => 0, 'sku' => 'OWNER-SKU', 'is_active' => true]);
+
+        $this->actingAs($this->staff)->put(route('admin.products.update', $manual->id), $this->filled([
+            'variants' => [1 => ['id' => $offer->id, 'volume' => 100, 'price' => 1, 'sku' => 'HACK']],
+        ]))->assertSessionHasNoErrors();
+        $this->assertSame('200000.00', $offer->fresh()->price);
+        $this->assertSame('OWNER-SKU', $offer->fresh()->sku);
+
+        // A second offer is still refused, not silently dropped.
+        $this->actingAs($this->staff)->put(route('admin.products.update', $manual->id), $this->filled([
+            'variants' => [['id' => $offer->id, 'volume' => 100, 'price' => 1], ['volume' => 50, 'price' => 1]],
+        ]))->assertSessionHasErrors('variants');
+        $this->assertSame(1, $manual->variants()->count());
+    }
+
+    public function test_staff_order_keeps_working_on_a_product_with_an_old_fractional_price(): void
+    {
+        $manual = $this->manualProduct(['compare_at_price' => '750000.50']);
+        $offer = $manual->variants()->create(['volume' => 100, 'price' => 200000, 'stock' => 0, 'is_active' => true]);
+
+        $this->actingAs($this->staff)->put(route('admin.products.update', $manual->id), $this->filled([
+            'variants' => [['id' => $offer->id, 'volume' => 100, 'price' => 200000]],
+        ]))->assertSessionHasNoErrors();
+        $this->assertSame('750000.50', $manual->fresh()->compare_at_price);
+        $this->assertSame('Wangi kayu hangat.', $manual->fresh()->description);
+
+        $offer->update(['price' => '150000.50']);
+        $this->actingAs($this->staff)->put(route('admin.products.update', $manual->id), $this->filled([
+            'variants' => [['id' => $offer->id, 'volume' => 100, 'price' => 150000]],
+        ]))->assertSessionHasErrors(['variants.0.price' => 'Harga lama masih ada pecahan. Minta Owner merapikan harganya.']);
+        $this->assertSame('150000.50', $offer->fresh()->price);
     }
 
     public function test_staff_order_saves_a_draft_with_only_its_text_filled(): void
