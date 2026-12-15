@@ -78,7 +78,7 @@ class AdminRbacTest extends TestCase
         $staff = $this->user(User::ROLE_STAFF_ORDER);
         [$product, $brand, $category, $post] = $this->catalog();
         $other = $this->user(User::ROLE_SUPER_ADMIN);
-        $params = ['product' => $product, 'brand' => $brand, 'category' => $category, 'blog_post' => $post, 'user' => $other];
+        $params = ['product' => $product->id, 'brand' => $brand, 'category' => $category, 'blog_post' => $post, 'user' => $other];
         $visited = 0;
 
         foreach (Route::getRoutes() as $route) {
@@ -93,7 +93,9 @@ class AdminRbacTest extends TestCase
             }
             $url = route($name, array_intersect_key($params, array_flip($parameters)));
             $response = $this->actingAs($staff)->get($url);
-            if ($name === 'admin.dashboard') {
+            if ($this->expectedAbility($name) === 'products.edit') {
+                $this->assertSame(200, $response->status(), $name); // STAFF-CATALOG-01: product list and editor
+            } elseif ($name === 'admin.dashboard') {
                 $response->assertRedirect(route('admin.orders.index'));
             } elseif ($name === 'admin.account' || str_starts_with($name, 'admin.account.')) {
                 $response->assertOk();
@@ -112,8 +114,10 @@ class AdminRbacTest extends TestCase
         [$product, $brand, , $post] = $this->catalog();
 
         $this->actingAs($staff)->post(route('admin.products.store'), ['name' => 'Hack', 'publication_action' => 'draft'])->assertForbidden();
-        $this->actingAs($staff)->put(route('admin.products.update', $product->id), ['name' => 'Hack'])->assertForbidden();
         $this->actingAs($staff)->delete(route('admin.products.destroy', $product->id))->assertForbidden();
+        $this->actingAs($staff)->patch(route('admin.products.restore', $product->id))->assertForbidden();
+        $product->update(['publication_status' => Product::PUBLICATION_ARCHIVED]);
+        $this->actingAs($staff)->put(route('admin.products.update', $product->id), ['name' => 'Hack'])->assertForbidden();
         $this->actingAs($staff)->post(route('admin.brands.store'), ['name' => 'Hack'])->assertForbidden();
         $this->actingAs($staff)->patch(route('admin.brands.status', $brand), ['is_active' => 0])->assertForbidden();
         $this->actingAs($staff)->post(route('admin.blog-posts.store'), ['title' => 'Hack'])->assertForbidden();
@@ -221,6 +225,8 @@ class AdminRbacTest extends TestCase
             str_starts_with($name, 'admin.integrations.') => 'integrations.manage',
             str_starts_with($name, 'admin.blog-posts.'), str_starts_with($name, 'admin.blog-automation.'),
             str_starts_with($name, 'admin.blog-media.'), str_starts_with($name, 'admin.blog-taxonomy.') => 'blog.manage',
+            in_array($name, ['admin.products.index', 'admin.products.edit', 'admin.products.update'], true),
+            str_starts_with($name, 'admin.products.images.') => 'products.edit',
             default => 'catalog.manage',
         };
     }

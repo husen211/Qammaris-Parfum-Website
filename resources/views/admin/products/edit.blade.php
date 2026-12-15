@@ -21,7 +21,12 @@
     <div class="flex items-center justify-between mb-8">
         <div>
             <h1 class="text-2xl font-bold text-gray-900">Edit Produk</h1>
-            <div class="mt-1">@include('admin.products._publication', ['product' => $product])</div>
+            <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                @include('admin.products._publication', ['product' => $product])
+                @if($lastChange)
+                    <span class="text-xs text-gray-500">· Diedit {{ $lastChange->name ?? 'akun terhapus' }}, {{ \Illuminate\Support\Carbon::parse($lastChange->created_at)->timezone('Asia/Makassar')->locale('id')->translatedFormat('j M Y, H.i') }}</span>
+                @endif
+            </div>
         </div>
         <a href="{{ $catalogReturnPath }}" class="text-sm font-medium text-gray-500 hover:text-black transition-colors">
             &larr; Cancel
@@ -34,7 +39,7 @@
             <h2 id="app-link-title" class="font-semibold text-gray-900">Terhubung ke Qammaris App{{ isset($appSource['name']) ? ': '.$appSource['name'] : '' }}</h2>
             @if($appSource)
                 @php($appPrice = is_int($appSource['price'] ?? null) && $appSource['price'] > 0 && $appSource['price'] <= 99999999 ? format_rupiah($appSource['price']) : 'belum ada')
-                <p class="mt-1">{{ ($appSource['source'] ?? null) === 'app' ? 'Dibuat di aplikasi' : 'Dari Majoo' }} · Harga di App {{ $appPrice }} · Stok di App {{ ['available' => 'Tersedia', 'sold_out' => 'Habis'][$appSource['availability'] ?? null] ?? 'Belum dikonfirmasi' }}{{ $appSyncedAt ? ' · sinkron '.\Carbon\Carbon::parse($appSyncedAt)->format('d M Y H:i') : '' }}</p>
+                <p class="mt-1">{{ ($appSource['source'] ?? null) === 'app' ? 'Dibuat di aplikasi · ' : '' }}Harga di App {{ $appPrice }} · Stok di App {{ ['available' => 'Tersedia', 'sold_out' => 'Habis'][$appSource['availability'] ?? null] ?? 'Belum dikonfirmasi' }}{{ $appSyncedAt ? ' · sinkron '.\Carbon\Carbon::parse($appSyncedAt)->format('d M Y H:i') : '' }}</p>
                 @if($appSource['hidden'] ?? false)
                     <p class="mt-1 font-medium text-amber-800">Produk ini disembunyikan di aplikasi, jadi pelanggan tidak bisa melihatnya di website.</p>
                 @endif
@@ -43,13 +48,17 @@
             @endif
             <p class="mt-1">Harga dan stok mengikuti aplikasi. Di sini, lengkapi foto, deskripsi, ukuran, dan klasifikasi.</p>
         </section>
-    @else
+    @elseif($canManage)
         <p class="mb-6 text-sm text-gray-600">Produk manual: tidak terhubung ke Qammaris App, jadi harga dan stok diisi di sini.</p>
     @endif
 
     @if ($hasLegacyFractionalPrice)
         <div class="mb-6 border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800" role="status">
-            Harga lama mengandung pecahan dan belum dibulatkan. Periksa harga jual dan harga coret; harga baru harus rupiah bulat.
+            @if($canManage)
+                Harga lama mengandung pecahan dan belum dibulatkan. Periksa harga jual dan harga coret; harga baru harus rupiah bulat.
+            @else
+                Harga masih ada pecahan. Minta Owner merapikan.
+            @endif
         </div>
     @endif
 
@@ -130,6 +139,12 @@
                             @include('admin.products._text_paste_panel')
                         </div>
 
+                        {{-- STAFF-CATALOG-01: the compare price is the Owner's; Staff Order only sees it. --}}
+                        @if(! $canManage)
+                            @if($product->compare_at_price !== null)
+                                <p class="text-sm text-gray-700">Harga coret <span class="font-medium tabular-nums">{{ format_rupiah($product->compare_at_price) }}</span></p>
+                            @endif
+                        @else
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">Compare At Price (Rp) <span class="text-gray-400 text-xs">(Optional)</span></label>
                             <input type="text" inputmode="numeric" data-rupiah-input data-compare-input name="compare_at_price" value="{{ old('compare_at_price', $product->compare_at_price) }}" min="1" step="1" class="w-full border-gray-300 rounded-lg shadow-sm focus:ring-black focus:border-black sm:text-sm @error('compare_at_price') border-red-500 focus:ring-red-500 focus:border-red-500 @enderror" placeholder="750000" @error('compare_at_price') aria-describedby="compare-at-price-error" aria-invalid="true" @enderror>
@@ -138,6 +153,7 @@
                             <p id="compare-at-price-error" class="mt-1 text-xs text-red-600">{{ $message }}</p>
                             @enderror
                         </div>
+                        @endif
 
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-5 items-end">
                             <div>
@@ -246,7 +262,8 @@
                         <p class="text-xs text-gray-500 mt-1">Draft boleh belum mempunyai offer; satu ukuran dan harga wajib sebelum publish.</p>
                     </div>
 
-                    @php($offer = $product->variants->first())
+                    @php($offer = $product->variants->firstWhere('is_active', true) ?? $product->variants->first())
+                    @php($appPriceNow = $appSource && ! ($appSource['hidden'] ?? true) && is_int($appSource['price'] ?? null) && $appSource['price'] > 0 && $appSource['price'] <= 99999999 ? $appSource['price'] : null)
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-gray-50 p-4 rounded-lg border border-gray-200">
                         @if($offer)
                         <input type="hidden" name="variants[0][id]" value="{{ $offer->id }}">
@@ -261,7 +278,7 @@
                         </div>
                         <div>
                             <label for="offer-price" class="block text-xs font-medium text-gray-600 mb-1">Harga Jual (Rp) @if($editingPublished)<span class="text-red-500">*</span>@else<span class="text-gray-400">Wajib saat publish</span>@endif</label>
-                            <input id="offer-price" type="text" inputmode="numeric" data-rupiah-input data-required-for-publish="harga jual" name="variants[0][price]" value="{{ $appManaged ? ($offer?->price ?? $product->base_price) : old('variants.0.price', $offer?->price) }}" @readonly($appManaged) min="1" step="1" class="w-full border-gray-300 rounded shadow-sm text-sm focus:ring-black focus:border-black @error('variants.0.price') border-red-500 @enderror" placeholder="500000" @if($editingPublished) required @endif>
+                            <input id="offer-price" type="text" inputmode="numeric" data-rupiah-input data-required-for-publish="harga jual" name="variants[0][price]" value="{{ $appManaged ? ($appPriceNow ?? $offer?->price ?? $product->base_price) : (! $canManage ? ($offer?->price ?? $product->base_price) : old('variants.0.price', $offer?->price)) }}" @readonly($appManaged || ! $canManage) min="1" step="1" class="w-full border-gray-300 rounded shadow-sm text-sm focus:ring-black focus:border-black read-only:bg-gray-100 read-only:text-gray-600 @error('variants.0.price') border-red-500 @enderror" placeholder="500000" @if($editingPublished) required @endif>
                             @error('variants.0.price')
                             <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
                             @enderror

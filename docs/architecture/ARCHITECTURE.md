@@ -235,7 +235,7 @@ ManageAdminUser: lock all Super Admins + target, last-Super-Admin guard, auth_ve
 qammaris:grant-super-admin: explicit, previewed, audited bootstrap (actor null)
 ```
 
-A route-table test fails if any new `admin.*` route lacks its area ability. ORD-01 order operations use `orders.manage`, `orders.finance`, and the order-aware `orders.cancel`. [ADR-049](decisions/ADR-049-admin-roles-and-user-management.md), [runbook](../runbooks/ADMIN_ACCESS.md), [verification](../verification/ord-02a/README.md).
+STAFF-CATALOG-01 ([ADR-069](decisions/ADR-069-staff-order-completes-products.md)): gate `products.edit` (Super Admin, legacy admin, and Staff Order for non-archived products) guards `admin.products.index|edit|update` and `admin.products.images.*`; `ProductUpdateRequest` authorizes with the product and, for accounts without `catalog.manage`, pins sale price, compare price and SKU to the stored values before validation. A route-table test fails if any new `admin.*` route lacks its area ability. ORD-01 order operations use `orders.manage`, `orders.finance`, and the order-aware `orders.cancel`. [ADR-049](decisions/ADR-049-admin-roles-and-user-management.md), [runbook](../runbooks/ADMIN_ACCESS.md), [verification](../verification/ord-02a/README.md).
 
 ### Order state dimensions (ORD-02c slice 1, released PR55)
 

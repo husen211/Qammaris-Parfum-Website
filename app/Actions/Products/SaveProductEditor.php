@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\ProductMediaStorage;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use RuntimeException;
 use Throwable;
 
@@ -35,6 +36,11 @@ class SaveProductEditor
                 $creating = $product === null;
                 if (! $creating) {
                     $product = Product::query()->whereKey($product->getKey())->lockForUpdate()->firstOrFail();
+                    // STAFF-CATALOG-01: re-checked under the lock, so a product archived meanwhile is not republished by Staff Order.
+                    Gate::forUser($actor)->authorize('products.edit', $product);
+                    if (Gate::forUser($actor)->denies('catalog.manage')) {
+                        $data = $this->keepOwnerPrices($product, $data);
+                    }
                 }
                 $before = $creating ? [] : $this->audit->snapshot($product);
                 $attributes = $this->attributes($data);
@@ -98,6 +104,25 @@ class SaveProductEditor
             'gender' => $data['gender'] ?? null,
             'is_best_seller' => $data['is_best_seller'],
         ];
+    }
+
+    /**
+     * STAFF-CATALOG-01: Staff Order never sets prices. The request pinned them before the lock; reading them again here
+     * keeps an Owner price change that landed while this save was running.
+     */
+    private function keepOwnerPrices(Product $product, array $data): array
+    {
+        $data['compare_at_price'] = $product->compare_at_price;
+        $variants = array_values($data['variants'] ?? []);
+        if (is_array($variants[0] ?? null) && ! blank($variants[0]['price'] ?? null)) {
+            $offer = $product->variants()->lockForUpdate()->first();
+            // App products get the App price from SyncSingleOffer whatever stands here; the request price only keeps a
+            // never-priced App draft's first offer from being skipped.
+            $variants[0]['price'] = $offer?->price ?? $product->base_price ?? $variants[0]['price'];
+            $data['variants'] = $variants;
+        }
+
+        return $data;
     }
 
     private function updateManualAvailability(Product $product, array $data): void

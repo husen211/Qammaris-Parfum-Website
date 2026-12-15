@@ -7,6 +7,7 @@ use App\Models\ProductImage;
 use App\Models\User;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use InvalidArgumentException;
 
 class MoveProductImage
@@ -21,6 +22,10 @@ class MoveProductImage
 
         return DB::transaction(function () use ($product, $imageId, $direction, $actor): ProductImage {
             $lockedProduct = Product::query()->whereKey($product->getKey())->lockForUpdate()->firstOrFail();
+            // STAFF-CATALOG-01: re-checked under the lock, so a product archived meanwhile stays out of Staff Order's reach.
+            if ($actor) {
+                Gate::forUser($actor)->authorize('products.edit', $lockedProduct);
+            }
             $before = $actor ? $this->audit->snapshot($lockedProduct) : [];
             $images = $lockedProduct->images()->lockForUpdate()->get()->values();
             $currentIndex = $images->search(fn (ProductImage $image): bool => $image->getKey() === $imageId);

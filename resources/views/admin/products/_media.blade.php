@@ -3,7 +3,8 @@
     $remainingSlots = max(0, \App\Models\ProductImage::MAX_PER_PRODUCT - $imageCount);
 @endphp
 
-<div class="bg-white p-5 sm:p-6 rounded-xl shadow-sm border border-gray-200">
+{{-- @container: two photos per row only when the card itself is wide, so the buttons fit beside the form on desktop. --}}
+<div class="@container bg-white p-5 sm:p-6 rounded-xl shadow-sm border border-gray-200">
     <div class="flex items-start justify-between gap-4 border-b border-gray-100 pb-4">
         <div>
             <h3 class="text-lg font-bold text-gray-900">Foto Produk</h3>
@@ -18,7 +19,7 @@
             <p class="mt-1 text-xs text-gray-500">Upload foto pertama untuk menjadikannya cover secara otomatis.</p>
         </div>
     @else
-        <div class="my-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div class="my-5 grid grid-cols-1 gap-4 @md:grid-cols-2">
             @foreach($product->images as $image)
                 @php
                     $primaryFormId = 'primary-image-'.$image->id;

@@ -3,13 +3,15 @@
 @section('content')
 {{-- CAT-ADMIN-ONE-01: the one product list; App products and website products share it. --}}
 @php($tab = $catalogContext['publication'] ?? '')
-@php($tabs = ['' => ['Semua', $counts['all']], 'check' => ['Perlu dicek', $counts['check']], 'draft' => ['Belum tayang', $counts['draft']], 'published' => ['Tayang', $counts['published']], 'archived' => ['Diarsipkan', $counts['archived']]])
+@php($tabs = ['' => ['Semua', $counts['all']], 'check' => ['Perlu dicek', $counts['check']], 'draft' => ['Belum tayang', $counts['draft']], 'published' => ['Tayang', $counts['published']]] + ($canManage ? ['archived' => ['Diarsipkan', $counts['archived']]] : []))
 @php($select = 'appearance-none w-full bg-white border border-gray-300 text-gray-700 min-h-11 py-2 pl-3 pr-8 rounded-lg focus:outline-none focus:ring-2 focus:ring-black focus:border-black text-sm cursor-pointer')
-@php($syncStale = ! $sync?->last_synced_at || $sync->last_error || \Carbon\Carbon::parse($sync->last_synced_at)->lt(now()->subMinutes(120)))
+@php($syncStale = $canManage && (! $sync?->last_synced_at || $sync->last_error || \Carbon\Carbon::parse($sync->last_synced_at)->lt(now()->subMinutes(120))))
 <div class="mb-4">
     <div class="flex items-center justify-between gap-3">
         <h1 class="text-2xl font-bold tracking-tight text-gray-900">Produk</h1>
-        <a href="{{ route('admin.products.create') }}" class="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-offset-2">Tambah manual</a>
+        @if($canManage)
+            <a href="{{ route('admin.products.create') }}" class="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-offset-2">Tambah manual</a>
+        @endif
     </div>
     <p class="mt-1 max-w-2xl text-sm text-gray-600">Produk dari Qammaris App masuk otomatis. Lengkapi foto dan deskripsi, lalu tayangkan.</p>
 </div>
@@ -209,7 +211,9 @@
 
 <div class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
     @if($sync?->last_synced_at)<span>Sinkron aplikasi terakhir {{ \Carbon\Carbon::parse($sync->last_synced_at)->format('d M Y H:i') }}</span>@endif
-    <a href="{{ route('admin.app-products.index') }}" class="inline-flex min-h-11 items-center underline">Data aplikasi</a>
-    <a href="{{ route('admin.product-imports.create') }}" class="inline-flex min-h-11 items-center underline">Impor CSV pelengkap</a>
+    @if($canManage)
+        <a href="{{ route('admin.app-products.index') }}" class="inline-flex min-h-11 items-center underline">Data aplikasi</a>
+        <a href="{{ route('admin.product-imports.create') }}" class="inline-flex min-h-11 items-center underline">Impor CSV pelengkap</a>
+    @endif
 </div>
 @endsection

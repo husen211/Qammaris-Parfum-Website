@@ -32,12 +32,14 @@
                 </a>
                 @endcan
                 
-                @can('catalog.manage')
+                @can('products.edit')
                 <a href="{{ route('admin.products.index') }}" class="{{ request()->routeIs('admin.products*', 'admin.app-products*') ? 'active-nav' : '' }} flex items-center px-4 py-3 text-sm font-medium text-gray-600 rounded hover:bg-gray-50 transition-colors">
                     <svg class="w-5 h-5 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>
                     Produk
                 </a>
+                @endcan
 
+                @can('catalog.manage')
                 <a href="{{ route('admin.brands.index') }}" class="{{ request()->routeIs('admin.brands*') ? 'active-nav' : '' }} flex items-center px-4 py-3 text-sm font-medium text-gray-600 rounded hover:bg-gray-50 transition-colors">
                     <svg class="w-5 h-5 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M3 11l8.586-8.586A2 2 0 0113 2h6a2 2 0 012 2v6a2 2 0 01-.586 1.414L11.828 20a2 2 0 01-2.828 0l-6-6a2 2 0 010-2.828z"/></svg>
                     Brand
@@ -114,8 +116,10 @@
                         @can('dashboard.view')
                         <a href="{{ route('admin.dashboard') }}" class="block rounded px-3 py-2 text-sm {{ request()->routeIs('admin.dashboard') ? 'bg-gray-100 font-semibold text-gray-900' : 'text-gray-600 hover:bg-gray-50' }}">Dashboard</a>
                         @endcan
-                        @can('catalog.manage')
+                        @can('products.edit')
                         <a href="{{ route('admin.products.index') }}" class="block rounded px-3 py-2 text-sm {{ request()->routeIs('admin.products*', 'admin.app-products*') ? 'bg-gray-100 font-semibold text-gray-900' : 'text-gray-600 hover:bg-gray-50' }}">Produk</a>
+                        @endcan
+                        @can('catalog.manage')
                         <a href="{{ route('admin.brands.index') }}" class="block rounded px-3 py-2 text-sm {{ request()->routeIs('admin.brands*') ? 'bg-gray-100 font-semibold text-gray-900' : 'text-gray-600 hover:bg-gray-50' }}">Brand</a>
                         <a href="{{ route('admin.categories.index') }}" class="block rounded px-3 py-2 text-sm {{ request()->routeIs('admin.categories*') ? 'bg-gray-100 font-semibold text-gray-900' : 'text-gray-600 hover:bg-gray-50' }}">Kategori</a>
                         <a href="{{ route('admin.shopee-imports.index') }}" class="block rounded px-3 py-2 text-sm {{ request()->routeIs('admin.product-imports*', 'admin.shopee-imports*') ? 'bg-gray-100 font-semibold text-gray-900' : 'text-gray-600 hover:bg-gray-50' }}">Import Produk</a>
@@ -168,12 +172,15 @@
                 'icon' => 'M17 20h5v-2a3 3 0 00-5.36-1.86M17 20H7m10 0v-2c0-.66-.13-1.28-.36-1.86M7 20H2v-2a3 3 0 015.36-1.86M7 20v-2c0-.66.13-1.28.36-1.86m0 0a5 5 0 019.28 0M15 7a3 3 0 11-6 0 3 3 0 016 0z'],
             ['route' => 'admin.orders.create', 'active' => request()->routeIs('admin.orders.create'), 'label' => 'Buat',
                 'icon' => 'M12 5v14M5 12h14'],
+            // STAFF-CATALOG-01: Staff Order fills in new products from the phone too.
+            ...(auth()->user()->can('products.edit') ? [['route' => 'admin.products.index', 'active' => request()->routeIs('admin.products*'), 'label' => 'Produk',
+                'icon' => 'M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4']] : []),
             ['route' => 'admin.account', 'active' => request()->routeIs('admin.account*'), 'label' => 'Akun',
                 'icon' => 'M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z'],
         ];
     @endphp
     <nav aria-label="Navigasi pesanan" data-admin-bottom-nav class="fixed inset-x-0 bottom-0 z-40 border-t border-gray-200 bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
-        <ul class="grid grid-cols-4">
+        <ul class="grid {{ count($bottomNav) === 5 ? 'grid-cols-5' : 'grid-cols-4' }}">
             @foreach ($bottomNav as $item)
                 <li>
                     <a href="{{ route($item['route']) }}" @if ($item['active']) aria-current="page" @endif

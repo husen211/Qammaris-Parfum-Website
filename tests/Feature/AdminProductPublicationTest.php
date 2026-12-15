@@ -124,7 +124,7 @@ class AdminProductPublicationTest extends TestCase
         $this->actingAs($this->admin)
             ->put(route('admin.products.update', $draft->id), $payload)
             ->assertRedirect(route('admin.products.index'))
-            ->assertSessionHas('success', 'Product updated successfully!');
+            ->assertSessionHas('success', 'Produk tayang: '.$draft->fresh()->name);
 
         $draft->refresh();
 

@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\OnlineOrder;
+use App\Models\Product;
 use App\Models\User;
 use App\Support\OnlineOrderMoney;
 use Illuminate\Support\Facades\Gate;
@@ -25,6 +26,16 @@ class AuthorizationServiceProvider extends ServiceProvider
         Gate::define('admin.access', fn (User $user) => $has($user, User::ADMIN_ROLES));
         Gate::define('dashboard.view', fn (User $user) => $has($user, self::FULL_ADMIN));
         Gate::define('catalog.manage', fn (User $user) => $has($user, self::FULL_ADMIN));
+        // STAFF-CATALOG-01 (Owner 2026-12-15): Staff Order completes and publishes products (text, notes, photos, size,
+        // brand/category). Prices, manual products, archive/restore, imports and brands/categories stay catalog.manage;
+        // archived products are the Owner's (often retired duplicates), so Staff Order cannot open or republish them.
+        Gate::define('products.edit', function (User $user, ?Product $product = null) use ($has): bool {
+            if ($has($user, self::FULL_ADMIN)) {
+                return true;
+            }
+
+            return $has($user, [User::ROLE_STAFF_ORDER]) && $product?->publication_status !== Product::PUBLICATION_ARCHIVED;
+        });
         Gate::define('blog.manage', fn (User $user) => $has($user, self::FULL_ADMIN));
         Gate::define('users.manage', fn (User $user) => $has($user, [User::ROLE_SUPER_ADMIN]));
         Gate::define('integrations.manage', fn (User $user) => $has($user, [User::ROLE_SUPER_ADMIN]));
