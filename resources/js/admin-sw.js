@@ -90,6 +90,11 @@ if (!ADMIN_SW.enabled) {
         const { request } = event;
 
         if (request.mode === 'navigate') {
+            // Forms with files (product photos) go to the network untouched, like uploads elsewhere: the worker never
+            // relays a multi-megabyte body, so a save cannot wait on the worker (Owner 2026-12-15, publish hung).
+            if (request.method !== 'GET' && /^multipart\/form-data/i.test(request.headers?.get('Content-Type') ?? '')) {
+                return;
+            }
             // Network only. The fallback is a static page without customer or account data.
             event.respondWith(fetch(request).catch(() => offlinePage(request.method)));
             return;

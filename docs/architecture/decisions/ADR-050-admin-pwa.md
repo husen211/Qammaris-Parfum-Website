@@ -23,7 +23,7 @@ Staff handle online orders on shared store phones. Owner asked for an installabl
    - caches only `/build/assets/*`, `/images/pwa/*` and the static offline page, in caches named `qammaris-admin-static-<version>`; the version follows the Vite manifest, the worker source and the offline page;
    - navigations are network-only; on failure it shows the static offline page;
    - a failed non-GET navigation is marked so that page offers the order list, never a re-post;
-   - JSON, uploads, form posts and cross-origin requests are not intercepted;
+   - JSON, uploads, form posts and cross-origin requests are not intercepted; navigations with files (`multipart/form-data`) are left to the browser too (CAT-PUBLISH-HANG-01, 2026-12-15), so the offline page covers only file-less POST navigations;
    - `localStorage`, IndexedDB and `Clear-Site-Data` are never used.
 4. **Resources without sessions.** The manifest, worker and offline page are loaded from `routes/admin-pwa.php` without the `web` middleware group. They set no cookies and contain no account or customer data.
 5. **Shared phones.**
@@ -34,6 +34,7 @@ Staff handle online orders on shared store phones. Owner asked for an installabl
 6. **Mutations are online-only.**
    - While the phone is offline, POST forms are not sent, and a visible notice says so.
    - A pending submit ignores repeat taps. Buttons are disabled after the form data is built, so the clicked button's value is still sent.
+   - Kembali on the loading screen stops the send and unlocks the form again (CAT-PUBLISH-HANG-01).
    - Order creation carries a per-form `submission_token` (UUID). An additive unique key `(created_by, submission_token)` makes a double tap or retry return the first order.
 7. **Mobile navigation.**
    - Every account with `orders.manage` gets a bottom navigation (Pesanan, Buat, Akun) below `md`, with safe-area padding.

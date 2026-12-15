@@ -66,18 +66,49 @@ export function guardSubmit(form, { online, defaultPrevented, submitter = null, 
     form.setAttribute('aria-busy', 'true');
     // Disable after the browser has built the form data, so the clicked button's value is still sent.
     schedule(() => {
+        if (form.dataset.submitting !== 'true') {
+            return;
+        }
         const buttons = [...form.querySelectorAll('button[type="submit"], button:not([type])')];
         buttons.forEach((button) => {
-            button.disabled = true;
+            if (!button.disabled) {
+                button.disabled = true;
+                button.dataset.submitGuardDisabled = 'true';
+            }
         });
         // Loading state: the pressed button (or the only one) says what is happening.
         const busy = submitter ?? (buttons.length === 1 ? buttons[0] : null);
         if (busy?.dataset?.busyLabel) {
+            busy.dataset.submitGuardLabel = busy.textContent;
             busy.textContent = busy.dataset.busyLabel;
         }
     });
 
     return null;
+}
+
+/**
+ * The page stayed after a submit (the loading screen's Kembali stopped it): undo exactly what guardSubmit changed,
+ * so the same form can be sent again without reloading the page. Buttons disabled for other reasons stay disabled.
+ */
+export function releaseSubmit(form) {
+    if (form.dataset.submitting !== 'true') {
+        return false;
+    }
+    delete form.dataset.submitting;
+    form.removeAttribute('aria-busy');
+    form.querySelectorAll('button[type="submit"], button:not([type])').forEach((button) => {
+        if (button.dataset.submitGuardDisabled === 'true') {
+            button.disabled = false;
+            delete button.dataset.submitGuardDisabled;
+        }
+        if (button.dataset.submitGuardLabel !== undefined) {
+            button.textContent = button.dataset.submitGuardLabel;
+            delete button.dataset.submitGuardLabel;
+        }
+    });
+
+    return true;
 }
 
 function initConnectionNotice(doc, win) {
@@ -110,6 +141,11 @@ export function boot(doc = document, win = window) {
                 showOffline();
             }
         }
+    });
+
+    // Kembali on the loading screen stops the submit; the form must work again without a page refresh.
+    win.addEventListener('qammaris:navigation-cancel', () => {
+        doc.querySelectorAll('form[data-submitting="true"]').forEach(releaseSubmit);
     });
 
     // Shared store phones: a page restored from the back/forward cache after logout must be re-checked by the server.

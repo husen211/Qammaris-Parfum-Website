@@ -91,6 +91,8 @@ window.addEventListener('qammaris:page-reload', () => {
 loader?.querySelector('[data-navigation-cancel]').addEventListener('click', () => {
   window.stop();
   reset();
+  // The page stays: forms that were sending unlock again (admin submit guard, pasted photos).
+  window.dispatchEvent(new CustomEvent('qammaris:navigation-cancel'));
   if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
 });
 window.addEventListener('pageshow', reset);

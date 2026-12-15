@@ -286,6 +286,11 @@ export function bindPhotoPaste(root) {
         submitting = true;
         form.requestSubmit(event.submitter ?? undefined);
     });
+    // The send was stopped and the page stayed: the next press saves the photos again and leaving warns again.
+    window.addEventListener('qammaris:navigation-cancel', () => {
+        resubmitting = false;
+        submitting = false;
+    });
     if (storeKey && typeof indexedDB !== 'undefined') {
         // The page came back with validation errors: put the photos from the failed submit back in the box.
         const restore = root.hasAttribute('data-restore')
