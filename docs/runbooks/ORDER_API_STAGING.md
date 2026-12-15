@@ -68,13 +68,13 @@ php artisan qammaris:order-api:fixtures --actor=<super-admin-username> --reset  
 
 ## 6. Database checks before staging
 
-SQLite does not show production locking. Run on MariaDB/MySQL, ideally the production engine and version (MariaDB 11.8 recorded in [audit-release](../verification/audit-release/README.md)), using an empty, isolated database:
+SQLite does not show production locking. Run on MariaDB/MySQL, ideally the production engine and version (MariaDB 12.3.4 on 2026-12-15), using an empty, isolated database:
 
 ```
 DB_CONNECTION=mysql DB_DATABASE=<scratch> php artisan test tests/Feature/OrderMigrationsMariaDbTest.php tests/Feature/OrderApiConcurrencyTest.php
 ```
 
-These tests run `migrate:fresh` on the configured database. Never point them at a database holding real data.
+CI runs these two and the rest of the suite on MariaDB for every pull request and main push (job "Laravel tests (MariaDB)" in `.github/workflows/ci.yml`; keep its image version equal to production). These tests run `migrate:fresh` on the configured database. Never point them at a database holding real data.
 
 ## 7. Preflight (read-only)
 
