@@ -260,7 +260,8 @@
                         <p class="text-xs text-gray-500 mt-1">Draft boleh belum mempunyai offer; satu ukuran dan harga wajib sebelum publish.</p>
                     </div>
 
-                    @php($offer = $product->variants->first())
+                    @php($offer = $product->variants->firstWhere('is_active', true) ?? $product->variants->first())
+                    @php($appPriceNow = $appSource && ! ($appSource['hidden'] ?? true) && is_int($appSource['price'] ?? null) && $appSource['price'] > 0 && $appSource['price'] <= 99999999 ? $appSource['price'] : null)
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-gray-50 p-4 rounded-lg border border-gray-200">
                         @if($offer)
                         <input type="hidden" name="variants[0][id]" value="{{ $offer->id }}">
@@ -275,7 +276,7 @@
                         </div>
                         <div>
                             <label for="offer-price" class="block text-xs font-medium text-gray-600 mb-1">Harga Jual (Rp) @if($editingPublished)<span class="text-red-500">*</span>@else<span class="text-gray-400">Wajib saat publish</span>@endif</label>
-                            <input id="offer-price" type="text" inputmode="numeric" data-rupiah-input data-required-for-publish="harga jual" name="variants[0][price]" value="{{ $appManaged || ! $canManage ? ($offer?->price ?? $product->base_price) : old('variants.0.price', $offer?->price) }}" @readonly($appManaged || ! $canManage) min="1" step="1" class="w-full border-gray-300 rounded shadow-sm text-sm focus:ring-black focus:border-black read-only:bg-gray-100 read-only:text-gray-600 @error('variants.0.price') border-red-500 @enderror" placeholder="500000" @if($editingPublished) required @endif>
+                            <input id="offer-price" type="text" inputmode="numeric" data-rupiah-input data-required-for-publish="harga jual" name="variants[0][price]" value="{{ $appManaged ? ($appPriceNow ?? $offer?->price ?? $product->base_price) : (! $canManage ? ($offer?->price ?? $product->base_price) : old('variants.0.price', $offer?->price)) }}" @readonly($appManaged || ! $canManage) min="1" step="1" class="w-full border-gray-300 rounded shadow-sm text-sm focus:ring-black focus:border-black read-only:bg-gray-100 read-only:text-gray-600 @error('variants.0.price') border-red-500 @enderror" placeholder="500000" @if($editingPublished) required @endif>
                             @error('variants.0.price')
                             <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
                             @enderror

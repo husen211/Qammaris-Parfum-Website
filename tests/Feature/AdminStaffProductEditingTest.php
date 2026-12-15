@@ -2,12 +2,16 @@
 
 namespace Tests\Feature;
 
+use App\Actions\Products\ArchiveProductImage;
+use App\Actions\Products\SaveProductEditor;
+use App\Actions\Products\SetPrimaryProductImage;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductExternalIdentity;
 use App\Models\ProductImage;
 use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -146,6 +150,54 @@ class AdminStaffProductEditingTest extends TestCase
             'variants' => [['id' => $offer->id, 'volume' => 100, 'price' => 150000]],
         ]))->assertSessionHasErrors(['variants.0.price' => 'Harga lama masih ada pecahan. Minta Owner merapikan harganya.']);
         $this->assertSame('150000.50', $offer->fresh()->price);
+    }
+
+    public function test_staff_order_publishes_a_draft_whose_app_price_came_later(): void
+    {
+        // ORD-12 case: the draft was made without a price, the App has one now, the Website has no offer yet.
+        $product = $this->appDraft(['base_price' => null], price: 450000);
+
+        $this->actingAs($this->staff)->get(route('admin.products.edit', $product->id))->assertSee('value="450000"', false);
+        $this->actingAs($this->staff)->put(route('admin.products.update', $product->id), $this->filled([
+            'variants' => [['volume' => 50, 'price' => '']],
+            'new_images' => [UploadedFile::fake()->image('c.jpg')],
+            'publication_action' => Product::PUBLICATION_PUBLISHED,
+        ]))->assertSessionHasNoErrors();
+
+        $product->refresh();
+        $this->assertSame(Product::PUBLICATION_PUBLISHED, $product->publication_status);
+        $this->assertSame('450000.00', $product->activeOffer->price);
+        $this->assertSame(50, (int) $product->activeOffer->volume);
+    }
+
+    public function test_staff_order_hears_when_a_typed_size_waits_for_a_price(): void
+    {
+        $manual = $this->manualProduct();
+
+        $this->actingAs($this->staff)->put(route('admin.products.update', $manual->id), $this->filled(['variants' => [['volume' => 50, 'price' => '']]]))
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('success', 'Perubahan tersimpan: Staff Scent EDP. Ukuran belum disimpan karena harga belum ada.');
+    }
+
+    public function test_a_product_archived_while_staff_saves_is_not_touched(): void
+    {
+        $product = $this->manualProduct(['publication_status' => Product::PUBLICATION_ARCHIVED]);
+        $image = $this->image($product, 0, true);
+
+        foreach ([
+            fn () => app(SaveProductEditor::class)->handle(['name' => 'X', 'is_best_seller' => false], [], true, $this->staff, $product),
+            fn () => app(SetPrimaryProductImage::class)->handle($product, $image->id, $this->staff),
+            fn () => app(ArchiveProductImage::class)->handle($product, $image->id, $this->staff),
+        ] as $call) {
+            try {
+                $call();
+                $this->fail('Staff Order changed an archived product.');
+            } catch (AuthorizationException) {
+            }
+        }
+        $this->assertSame(Product::PUBLICATION_ARCHIVED, $product->fresh()->publication_status);
+        $this->assertSame('Manual Scent', $product->fresh()->name);
+        $this->assertNotSoftDeleted($image);
     }
 
     public function test_staff_order_saves_a_draft_with_only_its_text_filled(): void

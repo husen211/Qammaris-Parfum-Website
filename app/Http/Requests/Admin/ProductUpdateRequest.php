@@ -3,13 +3,21 @@
 namespace App\Http\Requests\Admin;
 
 use App\Models\Product;
+use App\Models\ProductExternalIdentity;
 use App\Models\ProductImage;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
 class ProductUpdateRequest extends ProductEditorRequest
 {
     private ?Product $current = null;
+
+    private bool $resolved = false;
+
+    private ?bool $appLinked = null;
+
+    private bool $sizeWaitsForPrice = false;
 
     /** STAFF-CATALOG-01: Staff Order may edit and publish, but never an archived product. */
     public function authorize(): bool
@@ -39,17 +47,26 @@ class ProductUpdateRequest extends ProductEditorRequest
         $offerInput = is_array($variants) && is_array($variants[0] ?? null) ? $variants[0] : null;
 
         if ($offerInput !== null && $locked) {
-            $offerId = $offerInput['id'] ?? null;
-            $offer = $offerId ? $product->variants->firstWhere('id', (int) $offerId) : $product->variants->first();
-            unset($offerInput['sku']);
+            // Always the product's own offer (one per product), whatever id was posted.
+            $offer = $product->variants->firstWhere('is_active', true) ?? $product->variants->first();
+            unset($offerInput['sku'], $offerInput['id']);
+            if ($offer !== null) {
+                $offerInput['id'] = $offer->id;
+            }
             $offerInput['price'] = $offer?->price ?? $product->base_price;
+        }
+        // An App product is priced by the App (SyncSingleOffer); a draft made before its App price came still shows
+        // an empty field, so the App price stands in for it.
+        if ($offerInput !== null && ($appPrice = $this->appPrice()) !== null) {
+            $offerInput['price'] = $appPrice;
         }
         // The editor posts a read-only price (App products, Staff Order) next to the size. A saved draft with no size,
         // or with no price to go with it yet, keeps its text and photos instead of failing on fields nobody can
         // complete here; publishing still asks for both.
-        $readOnlyPrice = $locked || $product->externalIdentities()->where('provider', 'qammaris_app')->exists();
+        $readOnlyPrice = $locked || $this->appLinked();
         if ($offerInput !== null && $readOnlyPrice && (blank($offerInput['volume'] ?? null) || blank($offerInput['price'] ?? null))
             && $this->input('publication_action') !== Product::PUBLICATION_PUBLISHED && ! $product->isPublished()) {
+            $this->sizeWaitsForPrice = ! blank($offerInput['volume'] ?? null);
             $offerInput['volume'] = null;
             $offerInput['price'] = null;
         }
@@ -58,6 +75,12 @@ class ProductUpdateRequest extends ProductEditorRequest
             $merge['variants'] = $variants;
         }
         $this->merge($merge);
+    }
+
+    /** A size was typed on a draft save but not kept, because the product has no price yet. */
+    public function sizeWaitsForPrice(): bool
+    {
+        return $this->sizeWaitsForPrice;
     }
 
     public function editorData(): array
@@ -150,8 +173,7 @@ class ProductUpdateRequest extends ProductEditorRequest
         if ($this->setsPrices()) {
             return parent::messages();
         }
-        $missing = $this->currentProduct()?->externalIdentities()->where('provider', 'qammaris_app')->exists()
-            ? 'Harga belum ada di Qammaris App.' : 'Harga produk ini diisi Owner.';
+        $missing = $this->appLinked() ? 'Harga belum ada di Qammaris App.' : 'Harga produk ini diisi Owner.';
 
         return ['variants.*.price.required' => $missing, 'variants.*.price.required_with' => $missing,
             'variants.*.price.regex' => 'Harga lama masih ada pecahan. Minta Owner merapikan harganya.'] + parent::messages();
@@ -214,7 +236,31 @@ class ProductUpdateRequest extends ProductEditorRequest
         if ($product instanceof Product) {
             return $product;
         }
+        if (! $this->resolved) {
+            $this->current = Product::with('variants')->find($product);
+            $this->resolved = true;
+        }
 
-        return $this->current ??= Product::with('variants')->find($product);
+        return $this->current;
+    }
+
+    private function appLinked(): bool
+    {
+        return $this->appLinked ??= (bool) $this->currentProduct()?->externalIdentities()
+            ->where('provider', ProductExternalIdentity::PROVIDER_QAMMARIS_APP)->exists();
+    }
+
+    /** The App's current valid price for a connected product, the one SyncSingleOffer will save; otherwise null. */
+    private function appPrice(): ?int
+    {
+        if (! $this->appLinked()) {
+            return null;
+        }
+        $uuid = $this->currentProduct()->externalIdentities()->where('provider', ProductExternalIdentity::PROVIDER_QAMMARIS_APP)->value('external_product_id');
+        $raw = DB::table('qammaris_app_products')->where('id', $uuid)->value('snapshot');
+        $source = $raw ? json_decode($raw, true, flags: JSON_THROW_ON_ERROR) : null;
+        $price = $source['price'] ?? null;
+
+        return $source && ! ($source['hidden'] ?? true) && is_int($price) && $price > 0 && $price <= 99999999 ? $price : null;
     }
 }

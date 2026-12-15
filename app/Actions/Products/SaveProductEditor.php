@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\ProductMediaStorage;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use RuntimeException;
 use Throwable;
 
@@ -35,6 +36,8 @@ class SaveProductEditor
                 $creating = $product === null;
                 if (! $creating) {
                     $product = Product::query()->whereKey($product->getKey())->lockForUpdate()->firstOrFail();
+                    // STAFF-CATALOG-01: re-checked under the lock, so a product archived meanwhile is not republished by Staff Order.
+                    Gate::forUser($actor)->authorize('products.edit', $product);
                 }
                 $before = $creating ? [] : $this->audit->snapshot($product);
                 $attributes = $this->attributes($data);

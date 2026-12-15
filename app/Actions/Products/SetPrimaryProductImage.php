@@ -7,6 +7,7 @@ use App\Models\ProductImage;
 use App\Models\User;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 
 class SetPrimaryProductImage
 {
@@ -16,6 +17,10 @@ class SetPrimaryProductImage
     {
         return DB::transaction(function () use ($product, $imageId, $actor) {
             $lockedProduct = Product::query()->whereKey($product->getKey())->lockForUpdate()->firstOrFail();
+            // STAFF-CATALOG-01: re-checked under the lock, so a product archived meanwhile stays out of Staff Order's reach.
+            if ($actor) {
+                Gate::forUser($actor)->authorize('products.edit', $lockedProduct);
+            }
             $before = $actor ? $this->audit->snapshot($lockedProduct) : [];
             $images = $lockedProduct->images()->lockForUpdate()->get();
             $target = $images->firstWhere('id', $imageId);

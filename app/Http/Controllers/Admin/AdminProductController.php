@@ -18,6 +18,7 @@ use App\Models\ProductExternalIdentity;
 use App\Models\ProductImage;
 use App\Models\ProductVariant;
 use App\Support\Rupiah;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -240,11 +241,14 @@ class AdminProductController extends Controller
                 $product,
             );
 
-            // STAFF-CATALOG-01: say plainly whether the product went live.
+            // STAFF-CATALOG-01: say plainly whether the product went live, and when a typed size waits for a price.
             return redirect()->to($this->catalogReturnPath($request->input('return_to')))
-                ->with('success', ($publishing ? 'Produk tayang: ' : 'Perubahan tersimpan: ').$saved->name);
+                ->with('success', ($publishing ? 'Produk tayang: ' : 'Perubahan tersimpan: ').$saved->name
+                    .($request->sizeWaitsForPrice() ? '. Ukuran belum disimpan karena harga belum ada.' : ''));
         } catch (ProductNotReadyForPublication $e) {
             return back()->withErrors($this->publicationErrors($e))->withInput();
+        } catch (AuthorizationException $e) {
+            throw $e;
         } catch (Throwable $e) {
             report($e);
 
