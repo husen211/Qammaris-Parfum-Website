@@ -46,6 +46,11 @@ export async function syncServiceWorker({ enabled, url, scope }, container = glo
     return 'unregistered';
 }
 
+// What a busy label replaced, per button: its own child nodes (markup included), so Kembali can put them back.
+const replacedLabels = new WeakMap();
+// The button that shows the busy label, per form; it can sit outside the form (form="…").
+const busyButtons = new WeakMap();
+
 /**
  * Mutations need the network. Offline submits are stopped before anything is sent, and a second
  * submit while the first is pending is ignored. Returns why a submit was blocked, or null.
@@ -66,18 +71,63 @@ export function guardSubmit(form, { online, defaultPrevented, submitter = null, 
     form.setAttribute('aria-busy', 'true');
     // Disable after the browser has built the form data, so the clicked button's value is still sent.
     schedule(() => {
+        if (form.dataset.submitting !== 'true') {
+            return;
+        }
         const buttons = [...form.querySelectorAll('button[type="submit"], button:not([type])')];
         buttons.forEach((button) => {
-            button.disabled = true;
+            if (!button.disabled) {
+                button.disabled = true;
+                button.dataset.submitGuardDisabled = 'true';
+            }
         });
         // Loading state: the pressed button (or the only one) says what is happening.
         const busy = submitter ?? (buttons.length === 1 ? buttons[0] : null);
         if (busy?.dataset?.busyLabel) {
+            if (!replacedLabels.has(busy)) {
+                replacedLabels.set(busy, busy.childNodes ? [...busy.childNodes] : busy.textContent);
+            }
+            busyButtons.set(form, busy);
             busy.textContent = busy.dataset.busyLabel;
         }
     });
 
     return null;
+}
+
+/**
+ * The page stayed after a submit (the loading screen's Kembali stopped it): undo exactly what guardSubmit changed,
+ * so the same form can be sent again without reloading the page. Buttons disabled for other reasons stay disabled.
+ */
+export function releaseSubmit(form) {
+    if (form.dataset.submitting !== 'true') {
+        return false;
+    }
+    delete form.dataset.submitting;
+    form.removeAttribute('aria-busy');
+    const buttons = new Set(form.querySelectorAll('button[type="submit"], button:not([type])'));
+    if (busyButtons.has(form)) {
+        buttons.add(busyButtons.get(form));
+        busyButtons.delete(form);
+    }
+    buttons.forEach((button) => {
+        if (button.dataset.submitGuardDisabled === 'true') {
+            button.disabled = false;
+            delete button.dataset.submitGuardDisabled;
+        }
+        if (replacedLabels.has(button)) {
+            const label = replacedLabels.get(button);
+            if (Array.isArray(label)) {
+                button.replaceChildren(...label);
+            } else {
+                button.textContent = label;
+            }
+            replacedLabels.delete(button);
+        }
+    });
+    form.dispatchEvent?.(new CustomEvent('qammaris:submit-released'));
+
+    return true;
 }
 
 function initConnectionNotice(doc, win) {
@@ -110,6 +160,13 @@ export function boot(doc = document, win = window) {
                 showOffline();
             }
         }
+    });
+
+    // Kembali on the loading screen stops the submit; the product editor must work again without a page refresh.
+    // Only forms that opt in: an order form (book a courier, record a refund) stays locked, since its stopped
+    // send may already have reached the server.
+    win.addEventListener('qammaris:navigation-cancel', () => {
+        doc.querySelectorAll('form[data-submitting="true"][data-release-on-cancel]').forEach(releaseSubmit);
     });
 
     // Shared store phones: a page restored from the back/forward cache after logout must be re-checked by the server.

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { clearAdminCaches, guardSubmit, syncServiceWorker } from '../../resources/js/admin-pwa.js';
+import { clearAdminCaches, guardSubmit, releaseSubmit, syncServiceWorker } from '../../resources/js/admin-pwa.js';
 
 const ORIGIN = 'https://qammaris.test';
 const SOURCE = readFileSync(new URL('../../resources/js/admin-sw.js', import.meta.url), 'utf8');
@@ -144,6 +144,32 @@ test('offline navigation shows the static page; a failed form post is flagged so
     assert.equal(post.responded.headers['Content-Type'], 'text/html; charset=UTF-8');
 });
 
+test('product edits (they carry the photos) go straight to the network; other form posts keep the offline page', async () => {
+    const worker = loadWorker({ network: offline });
+    const navigate = (path, contentType) => ({
+        ...request(path, { method: 'POST', mode: 'navigate' }),
+        headers: new Map(contentType ? [['Content-Type', contentType]] : []),
+    });
+    const files = 'multipart/form-data; boundary=----qam';
+    const plain = 'application/x-www-form-urlencoded';
+
+    const save = await worker.dispatch('fetch', { request: navigate('/admin/products/982', files) });
+    assert.equal(save.intercepted, false, 'edit: the browser uploads the photos itself');
+    assert.equal(worker.calls.fetch.length, 0);
+
+    for (const [path, type] of [
+        ['/admin/products/982', plain], // Arsipkan: same address, no files
+        ['/admin/products/982', null], // no Content-Type: as before, through the worker
+        ['/admin/products', files], // Tambah manual: a resend could create the product twice
+        ['/admin/products/982/images/3/primary', plain],
+        ['/admin/orders/12/shipping-label', files], // J&T QR upload on an order
+        ['/admin/orders', plain],
+    ]) {
+        const post = await worker.dispatch('fetch', { request: navigate(path, type) });
+        assert.equal(post.intercepted, true, `${path} (${type}) keeps the "mungkin belum tersimpan" page when offline`);
+    }
+});
+
 test('kill switch worker removes admin caches and unregisters without a fetch handler', async () => {
     const caches = fakeCaches({ 'qammaris-admin-static-v1': [], 'public-site-cache': [] });
     const worker = loadWorker({ enabled: false, caches, network: offline });
@@ -182,7 +208,7 @@ test('registration uses the admin scope; the kill switch unregisters only admin-
 });
 
 test('submit guard blocks offline and repeated submits, and keeps the clicked button value', () => {
-    const buttons = [{ disabled: false }, { disabled: false }];
+    const buttons = [{ disabled: false, dataset: {} }, { disabled: false, dataset: {} }];
     const form = () => ({
         method: 'post', dataset: {}, attributes: {},
         setAttribute(name, value) { this.attributes[name] = value; },
@@ -245,4 +271,83 @@ test('a field named "method" cannot break the guard (it shadows form.method in t
     assert.equal(guardSubmit(form, { online: false, defaultPrevented: false, schedule: (fn) => scheduled.push(fn) }), 'offline');
     assert.equal(guardSubmit(form, { online: true, defaultPrevented: false, schedule: (fn) => scheduled.push(fn) }), null);
     assert.equal(form.dataset.submitting, 'true');
+});
+
+test('Kembali on the loading screen unlocks the form: the same buttons work again, other disabled buttons stay off', () => {
+    const scheduled = [];
+    const schedule = (fn) => scheduled.push(fn);
+    const button = (text, { disabled = false, busyLabel } = {}) => ({ disabled, textContent: text, dataset: busyLabel ? { busyLabel } : {} });
+    const publish = button('Publish produk', { busyLabel: 'Mempublish…' });
+    const save = button('Simpan');
+    const locked = button('Arsipkan', { disabled: true });
+    const attributes = {};
+    const form = {
+        method: 'post', dataset: {},
+        setAttribute(name, value) { attributes[name] = value; },
+        removeAttribute(name) { delete attributes[name]; },
+        querySelectorAll: () => [publish, save, locked],
+        dispatchEvent(event) { released.push(event.type); },
+    };
+    const released = [];
+
+    assert.equal(releaseSubmit(form), false, 'nothing to undo before a submit');
+    guardSubmit(form, { online: true, defaultPrevented: false, submitter: publish, schedule });
+    scheduled.forEach((fn) => fn());
+    assert.equal(publish.textContent, 'Mempublish…');
+    assert.equal(guardSubmit(form, { online: true, defaultPrevented: false, submitter: publish, schedule }), 'pending');
+
+    assert.equal(releaseSubmit(form), true);
+    assert.deepEqual(released, ['qammaris:submit-released'], 'the photo box on this form hears about it');
+    assert.equal(form.dataset.submitting, undefined);
+    assert.equal(attributes['aria-busy'], undefined);
+    assert.equal(publish.textContent, 'Publish produk');
+    assert.ok(!publish.disabled && !save.disabled, 'the guard\'s own lock is lifted');
+    assert.equal(locked.disabled, true, 'a button that was already disabled stays disabled');
+    assert.deepEqual([publish, save, locked].map((b) => Object.keys(b.dataset).filter((k) => k.startsWith('submitGuard'))), [[], [], []]);
+
+    scheduled.length = 0;
+    assert.equal(guardSubmit(form, { online: true, defaultPrevented: false, submitter: publish, schedule }), null, 'pressing Publish again sends again');
+});
+
+test('Kembali puts back a button label with markup, and a second press before the lock keeps the first label', () => {
+    const scheduled = [];
+    const schedule = (fn) => scheduled.push(fn);
+    const spans = [{ tag: 'span', text: 'Rumah · Dalam kota' }, { tag: 'span', text: 'Jl. Contoh 1' }];
+    const address = {
+        disabled: false, dataset: { busyLabel: 'Menyimpan…' }, childNodes: [...spans],
+        set textContent(text) { this.childNodes = [{ text }]; },
+        replaceChildren(...nodes) { this.childNodes = nodes; },
+    };
+    const form = { method: 'post', dataset: {}, setAttribute() {}, removeAttribute() {}, querySelectorAll: () => [address] };
+
+    guardSubmit(form, { online: true, defaultPrevented: false, submitter: address, schedule });
+    releaseSubmit(form);
+    guardSubmit(form, { online: true, defaultPrevented: false, submitter: address, schedule });
+    scheduled.forEach((fn) => fn());
+    assert.deepEqual(address.childNodes, [{ text: 'Menyimpan…' }]);
+
+    releaseSubmit(form);
+    assert.deepEqual(address.childNodes, spans, 'both lines come back, not the busy text');
+});
+
+test('a busy button outside its form (form="…") gets its label back too', () => {
+    const scheduled = [];
+    const outside = { disabled: false, textContent: 'Jadikan utama', dataset: { busyLabel: 'Menyimpan…' } };
+    const form = { method: 'post', dataset: {}, setAttribute() {}, removeAttribute() {}, querySelectorAll: () => [] };
+    guardSubmit(form, { online: true, defaultPrevented: false, submitter: outside, schedule: (fn) => scheduled.push(fn) });
+    scheduled.forEach((fn) => fn());
+    assert.equal(outside.textContent, 'Menyimpan…');
+    releaseSubmit(form);
+    assert.equal(outside.textContent, 'Jadikan utama');
+});
+
+test('a release that lands before the buttons were locked leaves them alone', () => {
+    const scheduled = [];
+    const only = { disabled: false, textContent: 'Simpan', dataset: { busyLabel: 'Menyimpan…' } };
+    const form = { method: 'post', dataset: {}, setAttribute() {}, removeAttribute() {}, querySelectorAll: () => [only] };
+    guardSubmit(form, { online: true, defaultPrevented: false, schedule: (fn) => scheduled.push(fn) });
+    releaseSubmit(form);
+    scheduled.forEach((fn) => fn());
+    assert.equal(only.disabled, false);
+    assert.equal(only.textContent, 'Simpan');
 });

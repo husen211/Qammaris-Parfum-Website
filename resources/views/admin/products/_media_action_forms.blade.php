@@ -1,5 +1,5 @@
 @foreach($product->images as $image)
-    <form id="primary-image-{{ $image->id }}" method="POST" action="{{ route('admin.products.images.primary', ['product' => $product, 'productImage' => $image]) }}" class="hidden">
+    <form id="primary-image-{{ $image->id }}" method="POST" action="{{ route('admin.products.images.primary', ['product' => $product, 'productImage' => $image]) }}" class="hidden" data-release-on-cancel>
         @csrf
         @method('PATCH')
         <input type="hidden" name="return_to" value="{{ $catalogReturnPath }}">

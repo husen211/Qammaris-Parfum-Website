@@ -42,6 +42,17 @@ function isStaticAsset(request) {
         && (url.pathname.startsWith('/build/assets/') || url.pathname.startsWith('/images/pwa/'));
 }
 
+// Edit product (POST /admin/products/{id} with _method PUT): the form that carries the photos. Archive posts to the
+// same address without files (urlencoded), so it keeps the offline page; Tambah manual (POST /admin/products) too.
+function isProductSave(request) {
+    const url = new URL(request.url);
+    const type = request.headers?.get('Content-Type') ?? '';
+
+    return url.origin === self.location.origin
+        && /^\/admin\/products\/\d+$/.test(url.pathname)
+        && /^multipart\/form-data/i.test(type);
+}
+
 if (!ADMIN_SW.enabled) {
     // Kill switch: installed copies replace themselves with this script, drop their caches and unregister.
     self.addEventListener('install', () => self.skipWaiting());
@@ -90,6 +101,11 @@ if (!ADMIN_SW.enabled) {
         const { request } = event;
 
         if (request.mode === 'navigate') {
+            // Product saves carry the photos: they go to the network untouched, so a multi-megabyte body never waits on
+            // the worker (Owner 2026-12-15, publish hung). Other posts, such as order forms, keep the offline page.
+            if (request.method !== 'GET' && isProductSave(request)) {
+                return;
+            }
             // Network only. The fallback is a static page without customer or account data.
             event.respondWith(fetch(request).catch(() => offlinePage(request.method)));
             return;
