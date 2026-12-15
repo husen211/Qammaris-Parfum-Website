@@ -46,6 +46,63 @@ jobs:
       - name: Run Laravel tests
         run: php artisan test
 
+  # Production runs MariaDB; SQLite accepts values MariaDB refuses (too long for the column, QAM-0077) and cannot show row
+  # locks. A red job here stops the production release, like the SQLite job.
+  php-tests-mariadb:
+    name: PHP 8.2 / Laravel tests (MariaDB)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      mariadb:
+        # Same version as production (`select version()`, 2026-12-15).
+        image: mariadb:12.3.4
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "1"
+          MARIADB_DATABASE: qammaris_test
+        ports:
+          - 3306:3306
+        options: >-
+          --tmpfs /var/lib/mysql
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 3s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      DB_CONNECTION: mysql
+      DB_HOST: 127.0.0.1
+      DB_PORT: "3306"
+      DB_DATABASE: qammaris_test
+      DB_USERNAME: root
+      DB_PASSWORD: ""
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: mbstring, pdo_mysql, pdo_sqlite, sqlite3, zip, simplexml, xmlreader, gd
+          coverage: none
+          tools: composer:v2
+
+      - name: Install PHP dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Prepare test application
+        run: |
+          cp .env.example .env
+          php artisan key:generate --no-interaction
+
+      - name: Check that the tests will use MariaDB
+        run: php artisan db:show --json | grep -i mariadb
+
+      - name: Run Laravel tests on MariaDB
+        run: php artisan test
+
   frontend-build:
     name: Node / Vite build
     runs-on: ubuntu-latest
