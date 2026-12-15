@@ -193,7 +193,7 @@ Paket shared hosting mempertahankan `public_html` sebagai document root. Reposit
 
 - backup database dan media target tersedia;
 - commit/branch target dicatat;
-- CI hijau;
+- CI hijau, termasuk job MariaDB (kalau gagal karena image tidak tertarik atau timeout: **Re-run failed jobs** pada run yang sama);
 - dependency lockfile tidak berubah tanpa review;
 - migration direview dan additive;
 - maintenance/rollback decision disiapkan.

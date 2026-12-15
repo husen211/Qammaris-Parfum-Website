@@ -25,7 +25,7 @@ Owner decision (2026-10-09):
 
 ## 2. Minimum server
 
-Production parity: PHP **8.2**, MariaDB **11.8**.
+Production parity: PHP **8.2**, MariaDB **12.3** (production runs 12.3.4 since at least 2026-12-15; it was 11.8 when this plan was written).
 
 | Item | Minimum |
 |---|---|
@@ -33,7 +33,7 @@ Production parity: PHP **8.2**, MariaDB **11.8**.
 | OS (VPS) | Ubuntu 24.04 LTS |
 | Web | Nginx (or Apache) serving `public/` only |
 | PHP | 8.2 FPM with `ctype curl dom fileinfo filter hash mbstring openssl pcre pdo pdo_mysql session tokenizer xml zip gd intl`, plus Composer 2 |
-| Database | MariaDB 11.8 with utf8mb4. Defaults as production: `explicit_defaults_for_timestamp=ON`, strict mode |
+| Database | MariaDB 12.3 with utf8mb4. Defaults as production: `explicit_defaults_for_timestamp=ON`, strict mode |
 | Processes | `php artisan queue:work --sleep=1 --tries=1` under systemd or supervisor, and cron `* * * * * php artisan schedule:run` |
 | TLS | Let's Encrypt (free) |
 | Node | Not needed on the server. CI builds the assets (Node 22.20.0 per `.nvmrc`), as the current staging workflow does. |
@@ -56,7 +56,7 @@ Cost: the Owner gets the actual price from the provider. Nothing is bought until
 2. **DNS:** point `staging.qammarisparfum.id` (A/AAAA or CNAME) at the new server.
    - Only that record changes. Production records stay as they are.
    - The old staging site loses the name. Its files and database stay untouched until a separate cleanup decision.
-3. **Install** the PHP 8.2, MariaDB 11.8 and Nginx stack, issue a TLS certificate, and add Basic Auth with an exception for `/integrations/qammaris-app/orders/v1/`.
+3. **Install** the PHP 8.2, MariaDB 12.3 and Nginx stack, issue a TLS certificate, and add Basic Auth with an exception for `/integrations/qammaris-app/orders/v1/`.
 4. **Database:** create a new database and a user with rights on that database only. Record nothing in Git.
 5. **Deploy rights:**
    - generate a new deploy key and install it for a dedicated OS user;

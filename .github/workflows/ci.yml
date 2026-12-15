@@ -100,8 +100,9 @@ jobs:
       - name: Check that the tests will use MariaDB
         run: php artisan db:show --json | grep -i mariadb
 
+      # The MariaDB-only tests skip on SQLite, so a skip here means the suite silently left MariaDB.
       - name: Run Laravel tests on MariaDB
-        run: php artisan test
+        run: php artisan test --fail-on-skipped
 
   frontend-build:
     name: Node / Vite build
