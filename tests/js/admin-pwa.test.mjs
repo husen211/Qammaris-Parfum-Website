@@ -146,17 +146,27 @@ test('offline navigation shows the static page; a failed form post is flagged so
 
 test('product saves (they carry the photos) go straight to the network; other form posts keep the offline page', async () => {
     const worker = loadWorker({ network: offline });
-    const navigate = (path) => request(path, { method: 'POST', mode: 'navigate' });
+    const navigate = (path, contentType) => ({
+        ...request(path, { method: 'POST', mode: 'navigate' }),
+        headers: new Map([['Content-Type', contentType]]),
+    });
+    const files = 'multipart/form-data; boundary=----qam';
+    const plain = 'application/x-www-form-urlencoded';
 
     for (const path of ['/admin/products/982', '/admin/products']) {
-        const save = await worker.dispatch('fetch', { request: navigate(path) });
+        const save = await worker.dispatch('fetch', { request: navigate(path, files) });
         assert.equal(save.intercepted, false, `${path}: the browser uploads the photos itself`);
     }
     assert.equal(worker.calls.fetch.length, 0);
 
-    for (const path of ['/admin/orders/12/shipping-label', '/admin/products/982/images/3/primary', '/admin/orders']) {
-        const post = await worker.dispatch('fetch', { request: navigate(path) });
-        assert.equal(post.intercepted, true, `${path} keeps the "mungkin belum tersimpan" page when offline`);
+    for (const [path, type] of [
+        ['/admin/products/982', plain], // Arsipkan: same address, no files
+        ['/admin/products/982/images/3/primary', plain],
+        ['/admin/orders/12/shipping-label', files], // J&T QR upload on an order
+        ['/admin/orders', plain],
+    ]) {
+        const post = await worker.dispatch('fetch', { request: navigate(path, type) });
+        assert.equal(post.intercepted, true, `${path} (${type}) keeps the "mungkin belum tersimpan" page when offline`);
     }
 });
 
@@ -276,7 +286,9 @@ test('Kembali on the loading screen unlocks the form: the same buttons work agai
         setAttribute(name, value) { attributes[name] = value; },
         removeAttribute(name) { delete attributes[name]; },
         querySelectorAll: () => [publish, save, locked],
+        dispatchEvent(event) { released.push(event.type); },
     };
+    const released = [];
 
     assert.equal(releaseSubmit(form), false, 'nothing to undo before a submit');
     guardSubmit(form, { online: true, defaultPrevented: false, submitter: publish, schedule });
@@ -285,6 +297,7 @@ test('Kembali on the loading screen unlocks the form: the same buttons work agai
     assert.equal(guardSubmit(form, { online: true, defaultPrevented: false, submitter: publish, schedule }), 'pending');
 
     assert.equal(releaseSubmit(form), true);
+    assert.deepEqual(released, ['qammaris:submit-released'], 'the photo box on this form hears about it');
     assert.equal(form.dataset.submitting, undefined);
     assert.equal(attributes['aria-busy'], undefined);
     assert.equal(publish.textContent, 'Publish produk');

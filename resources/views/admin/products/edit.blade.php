@@ -83,7 +83,7 @@
     </div>
     @endif
 
-    <form action="{{ route('admin.products.update', $product->id) }}" method="POST" enctype="multipart/form-data" data-publish-check @if($editingPublished) data-publish-check-always @endif>
+    <form action="{{ route('admin.products.update', $product->id) }}" method="POST" enctype="multipart/form-data" data-publish-check data-release-on-cancel @if($editingPublished) data-publish-check-always @endif>
         @csrf
         @method('PUT')
         <input type="hidden" name="return_to" value="{{ $catalogReturnPath }}">

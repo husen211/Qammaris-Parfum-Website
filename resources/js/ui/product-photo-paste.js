@@ -286,8 +286,8 @@ export function bindPhotoPaste(root) {
         submitting = true;
         form.requestSubmit(event.submitter ?? undefined);
     });
-    // The send was stopped and the page stayed: the next press saves the photos again and leaving warns again.
-    window.addEventListener('qammaris:navigation-cancel', () => {
+    // This form's send was stopped and the page stayed: the next press saves the photos again and leaving warns again.
+    form?.addEventListener('qammaris:submit-released', () => {
         resubmitting = false;
         submitting = false;
     });

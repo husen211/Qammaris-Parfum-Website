@@ -117,6 +117,7 @@ export function releaseSubmit(form) {
             replacedLabels.delete(button);
         }
     });
+    form.dispatchEvent?.(new CustomEvent('qammaris:submit-released'));
 
     return true;
 }
@@ -153,9 +154,11 @@ export function boot(doc = document, win = window) {
         }
     });
 
-    // Kembali on the loading screen stops the submit; the form must work again without a page refresh.
+    // Kembali on the loading screen stops the submit; the product editor must work again without a page refresh.
+    // Only forms that opt in: an order form (book a courier, record a refund) stays locked, since its stopped
+    // send may already have reached the server.
     win.addEventListener('qammaris:navigation-cancel', () => {
-        doc.querySelectorAll('form[data-submitting="true"]').forEach(releaseSubmit);
+        doc.querySelectorAll('form[data-submitting="true"][data-release-on-cancel]').forEach(releaseSubmit);
     });
 
     // Shared store phones: a page restored from the back/forward cache after logout must be re-checked by the server.

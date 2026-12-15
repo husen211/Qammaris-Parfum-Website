@@ -43,10 +43,13 @@ function isStaticAsset(request) {
 }
 
 // Add or edit product (POST /admin/products, POST /admin/products/{id} with _method PUT): the form that carries photos.
+// Archive posts to the same address without files (urlencoded), so it keeps the offline page.
 function isProductSave(request) {
     const url = new URL(request.url);
 
-    return url.origin === self.location.origin && /^\/admin\/products(\/\d+)?$/.test(url.pathname);
+    return url.origin === self.location.origin
+        && /^\/admin\/products(\/\d+)?$/.test(url.pathname)
+        && /^multipart\/form-data/i.test(request.headers?.get('Content-Type') ?? '');
 }
 
 if (!ADMIN_SW.enabled) {
