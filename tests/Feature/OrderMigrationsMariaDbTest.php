@@ -53,7 +53,10 @@ class OrderMigrationsMariaDbTest extends TestCase
 
     private function rollbackOrd02(): void
     {
-        $paths = array_map(fn (string $migration) => database_path("migrations/{$migration}.php"), self::ORD02);
+        // Every migration after the last one listed goes back too: it may add columns to the tables dropped here.
+        $later = collect(glob(database_path('migrations/*.php')))->map(fn ($file) => basename($file, '.php'))
+            ->filter(fn (string $migration) => $migration > self::ORD02[array_key_last(self::ORD02)])->sort()->values()->all();
+        $paths = array_map(fn (string $migration) => database_path("migrations/{$migration}.php"), [...self::ORD02, ...$later]);
         Artisan::call('migrate:rollback', ['--path' => $paths, '--realpath' => true, '--step' => 1000, '--force' => true]);
     }
 
@@ -61,11 +64,10 @@ class OrderMigrationsMariaDbTest extends TestCase
     {
         $files = collect(glob(database_path('migrations/*.php')))->map(fn ($file) => basename($file, '.php'))->sort()->values();
         // Main's preference migrations (2026_10_10_00000x) interleave by date; they are independent of the order tables,
-        // so the rehearsal rolls back exactly the ORD-02+ files by path instead of the last N steps.
+        // so the rehearsal rolls back exactly the ORD-02+ files (and everything newer) by path instead of the last N steps.
         foreach (self::ORD02 as $migration) {
             $this->assertContains($migration, $files->all());
         }
-        $this->assertSame(array_slice(self::ORD02, -4), $files->slice(-4)->values()->all(), 'The order migrations are the newest ones');
 
         Artisan::call('migrate:fresh', ['--force' => true]);
         $this->rollbackOrd02();

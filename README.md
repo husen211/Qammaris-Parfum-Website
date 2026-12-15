@@ -25,7 +25,7 @@ Journal CMS/public pages and draft API code were released through PR31 on2026-10
 
 - PHP 8.2+ yang kompatibel dengan lockfile, Composer 2.
 - Node sesuai `.nvmrc` (22.20.0), npm sesuai packageManager (10.9.8).
-- MySQL/MariaDB untuk development; SQLite in-memory untuk suite test.
+- MySQL/MariaDB untuk development; SQLite in-memory untuk suite test lokal; CI menjalankan suite yang sama di SQLite dan di MariaDB versi produksi.
 - Ekstensi ZIP, XMLReader dan SimpleXML diperlukan importer XLSX; gunakan kebutuhan composer/CI sebagai acuan lainnya.
 
 Di laptop Windows ini gunakan `C:\xampp\php\php.exe`; jangan mengasumsikan `php` global menunjuk runtime proyek. Install hanya untuk setup lokal yang diminta, bukan bagian dari audit dokumentasi.
@@ -55,7 +55,7 @@ node --test tests/js/*.test.mjs
 npm run build
 ```
 
-`phpunit.xml` menggunakan SQLite in-memory; jangan sambungkan test ke database development/production. Jalankan pemeriksaan sesuai scope; build bukan bukti UI/device atau hasil deployment.
+`phpunit.xml` menggunakan SQLite in-memory; jangan sambungkan test ke database development/production. Jalankan pemeriksaan sesuai scope; build bukan bukti UI/device atau hasil deployment. SQLite tidak menolak nilai yang kepanjangan untuk kolomnya; hasil di MariaDB terlihat di job CI "Laravel tests (MariaDB)".
 
 ## Kode, data, media, dan release
 

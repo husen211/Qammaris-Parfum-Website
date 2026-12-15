@@ -56,7 +56,7 @@ Jangan menyalin `.env` production ke laptop. Jangan commit `.env`.
 
 ## Test
 
-`phpunit.xml` menggunakan SQLite in-memory, session array, cache array, queue sync, dan mail array. Test tidak boleh membaca MySQL development.
+`phpunit.xml` menggunakan SQLite in-memory, session array, cache array, queue sync, dan mail array. Test tidak boleh membaca MySQL development. CI menjalankan suite yang sama juga di MariaDB versi produksi.
 
 ```powershell
 C:\xampp\php\php.exe artisan test
