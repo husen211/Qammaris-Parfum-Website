@@ -116,7 +116,8 @@ class SaveProductEditor
         $variants = array_values($data['variants'] ?? []);
         if (is_array($variants[0] ?? null) && ! blank($variants[0]['price'] ?? null)) {
             $offer = $product->variants()->lockForUpdate()->first();
-            // An App draft priced by the App has no offer yet; the App price the request carried then stands.
+            // App products get the App price from SyncSingleOffer whatever stands here; the request price only keeps a
+            // never-priced App draft's first offer from being skipped.
             $variants[0]['price'] = $offer?->price ?? $product->base_price ?? $variants[0]['price'];
             $data['variants'] = $variants;
         }

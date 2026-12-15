@@ -204,6 +204,19 @@ class AdminStaffProductEditingTest extends TestCase
         $this->assertSame(50, (int) $product->activeOffer->volume);
     }
 
+    public function test_staff_order_gets_the_current_app_price_over_an_old_stored_one(): void
+    {
+        $product = $this->appDraft(['base_price' => 200000], price: 260000);
+
+        $this->actingAs($this->staff)->put(route('admin.products.update', $product->id), $this->filled([
+            'variants' => [['volume' => 50, 'price' => '200000']],
+            'new_images' => [UploadedFile::fake()->image('d.jpg')],
+            'publication_action' => Product::PUBLICATION_PUBLISHED,
+        ]))->assertSessionHasNoErrors();
+
+        $this->assertSame('260000.00', $product->fresh()->activeOffer->price);
+    }
+
     public function test_staff_order_hears_when_a_typed_size_waits_for_a_price(): void
     {
         $manual = $this->manualProduct();
