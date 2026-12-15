@@ -304,7 +304,7 @@ class MemberRedemptions
                 $returned = $row->details ? ' · '.self::returnedSummary($row->details) : '';
                 $row->delete();
                 $order->unsetRelation('adjustments');
-                $this->orderEvent($order, $actor, 'member_redemption_released', 'Poin & voucher dikembalikan ke member'.$returned);
+                $this->orderEvent($order, $actor, 'member_redeem_released', 'Poin & voucher dikembalikan ke member'.$returned);
             }
 
             return true;
@@ -327,7 +327,7 @@ class MemberRedemptions
         $order->unsetRelation('adjustments');
         // After a payment the discount can leave money to return, shown like a Potongan's.
         $overpaid = OnlineOrderAdjustments::overpaidCents($order);
-        $this->orderEvent($order, $actor, 'member_redemption_applied', self::summary($details)
+        $this->orderEvent($order, $actor, 'member_redeem_applied', self::summary($details)
             .($overpaid > 0 ? ' · lebih bayar '.Rupiah::format(Rupiah::decimal($overpaid)) : ''));
 
         return true;
