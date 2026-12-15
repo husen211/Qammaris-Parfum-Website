@@ -23,7 +23,7 @@ Staff handle online orders on shared store phones. Owner asked for an installabl
    - caches only `/build/assets/*`, `/images/pwa/*` and the static offline page, in caches named `qammaris-admin-static-<version>`; the version follows the Vite manifest, the worker source and the offline page;
    - navigations are network-only; on failure it shows the static offline page;
    - a failed non-GET navigation is marked so that page offers the order list, never a re-post;
-   - JSON, uploads, form posts and cross-origin requests are not intercepted; navigations with files (`multipart/form-data`) are left to the browser too (CAT-PUBLISH-HANG-01, 2026-12-15), so the offline page covers only file-less POST navigations;
+   - JSON, uploads, form posts and cross-origin requests are not intercepted; product saves (`POST /admin/products` and `/admin/products/{id}`, which carry the photos) are left to the browser too (CAT-PUBLISH-HANG-01, 2026-12-15), so they get the browser's own error page offline; every other POST navigation keeps the offline page;
    - `localStorage`, IndexedDB and `Clear-Site-Data` are never used.
 4. **Resources without sessions.** The manifest, worker and offline page are loaded from `routes/admin-pwa.php` without the `web` middleware group. They set no cookies and contain no account or customer data.
 5. **Shared phones.**

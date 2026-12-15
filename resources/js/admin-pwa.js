@@ -46,6 +46,9 @@ export async function syncServiceWorker({ enabled, url, scope }, container = glo
     return 'unregistered';
 }
 
+// What a busy label replaced, per button: its own child nodes (markup included), so Kembali can put them back.
+const replacedLabels = new WeakMap();
+
 /**
  * Mutations need the network. Offline submits are stopped before anything is sent, and a second
  * submit while the first is pending is ignored. Returns why a submit was blocked, or null.
@@ -79,7 +82,9 @@ export function guardSubmit(form, { online, defaultPrevented, submitter = null, 
         // Loading state: the pressed button (or the only one) says what is happening.
         const busy = submitter ?? (buttons.length === 1 ? buttons[0] : null);
         if (busy?.dataset?.busyLabel) {
-            busy.dataset.submitGuardLabel = busy.textContent;
+            if (!replacedLabels.has(busy)) {
+                replacedLabels.set(busy, busy.childNodes ? [...busy.childNodes] : busy.textContent);
+            }
             busy.textContent = busy.dataset.busyLabel;
         }
     });
@@ -102,9 +107,14 @@ export function releaseSubmit(form) {
             button.disabled = false;
             delete button.dataset.submitGuardDisabled;
         }
-        if (button.dataset.submitGuardLabel !== undefined) {
-            button.textContent = button.dataset.submitGuardLabel;
-            delete button.dataset.submitGuardLabel;
+        if (replacedLabels.has(button)) {
+            const label = replacedLabels.get(button);
+            if (Array.isArray(label)) {
+                button.replaceChildren(...label);
+            } else {
+                button.textContent = label;
+            }
+            replacedLabels.delete(button);
         }
     });
 

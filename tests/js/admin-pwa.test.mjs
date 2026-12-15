@@ -144,19 +144,20 @@ test('offline navigation shows the static page; a failed form post is flagged so
     assert.equal(post.responded.headers['Content-Type'], 'text/html; charset=UTF-8');
 });
 
-test('a form with files (product photos) is sent straight to the network, never through the worker', async () => {
+test('product saves (they carry the photos) go straight to the network; other form posts keep the offline page', async () => {
     const worker = loadWorker({ network: offline });
-    const form = (contentType) => ({
-        ...request('/admin/products/982', { method: 'POST', mode: 'navigate' }),
-        headers: new Map([['Content-Type', contentType]]),
-    });
+    const navigate = (path) => request(path, { method: 'POST', mode: 'navigate' });
 
-    const upload = await worker.dispatch('fetch', { request: form('multipart/form-data; boundary=----qam') });
-    assert.equal(upload.intercepted, false, 'the browser uploads the photos itself');
+    for (const path of ['/admin/products/982', '/admin/products']) {
+        const save = await worker.dispatch('fetch', { request: navigate(path) });
+        assert.equal(save.intercepted, false, `${path}: the browser uploads the photos itself`);
+    }
     assert.equal(worker.calls.fetch.length, 0);
 
-    const plain = await worker.dispatch('fetch', { request: form('application/x-www-form-urlencoded') });
-    assert.equal(plain.intercepted, true, 'other forms keep the "mungkin belum tersimpan" page when offline');
+    for (const path of ['/admin/orders/12/shipping-label', '/admin/products/982/images/3/primary', '/admin/orders']) {
+        const post = await worker.dispatch('fetch', { request: navigate(path) });
+        assert.equal(post.intercepted, true, `${path} keeps the "mungkin belum tersimpan" page when offline`);
+    }
 });
 
 test('kill switch worker removes admin caches and unregisters without a fetch handler', async () => {
@@ -293,6 +294,27 @@ test('Kembali on the loading screen unlocks the form: the same buttons work agai
 
     scheduled.length = 0;
     assert.equal(guardSubmit(form, { online: true, defaultPrevented: false, submitter: publish, schedule }), null, 'pressing Publish again sends again');
+});
+
+test('Kembali puts back a button label with markup, and a second press before the lock keeps the first label', () => {
+    const scheduled = [];
+    const schedule = (fn) => scheduled.push(fn);
+    const spans = [{ tag: 'span', text: 'Rumah · Dalam kota' }, { tag: 'span', text: 'Jl. Contoh 1' }];
+    const address = {
+        disabled: false, dataset: { busyLabel: 'Menyimpan…' }, childNodes: [...spans],
+        set textContent(text) { this.childNodes = [{ text }]; },
+        replaceChildren(...nodes) { this.childNodes = nodes; },
+    };
+    const form = { method: 'post', dataset: {}, setAttribute() {}, removeAttribute() {}, querySelectorAll: () => [address] };
+
+    guardSubmit(form, { online: true, defaultPrevented: false, submitter: address, schedule });
+    releaseSubmit(form);
+    guardSubmit(form, { online: true, defaultPrevented: false, submitter: address, schedule });
+    scheduled.forEach((fn) => fn());
+    assert.deepEqual(address.childNodes, [{ text: 'Menyimpan…' }]);
+
+    releaseSubmit(form);
+    assert.deepEqual(address.childNodes, spans, 'both lines come back, not the busy text');
 });
 
 test('a release that lands before the buttons were locked leaves them alone', () => {
