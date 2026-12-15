@@ -437,7 +437,7 @@ class QammarisAppCatalogWorkflowTest extends TestCase
     {
         $this->feed($this->source());
         $this->actingAs($this->admin())->get(route('admin.products.edit', Product::sole()->id))
-            ->assertOk()->assertSee('Terhubung ke Qammaris App: Aoera Review EDP 50 ML')->assertSee('Dari Majoo · Harga di App Rp 180.000 · Stok di App Tersedia')
+            ->assertOk()->assertSee('Terhubung ke Qammaris App: Aoera Review EDP 50 ML')->assertSee('Harga di App Rp 180.000 · Stok di App Tersedia')->assertDontSee('Majoo')
             ->assertSee('readonly', false)->assertSee('180000')->assertDontSee('36 jam')
             ->assertDontSee('name="availability_status"', false)->assertDontSee('Snapshot Stok');
     }

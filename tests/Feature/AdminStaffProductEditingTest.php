@@ -75,7 +75,7 @@ class AdminStaffProductEditingTest extends TestCase
 
         $change = DB::table('product_admin_changes')->where('product_id', $product->id)->latest('id')->first();
         $this->assertSame($this->staff->id, (int) $change->actor_id);
-        $this->actingAs($this->staff)->get(route('admin.products.edit', $product->id))->assertSee('Diubah Staf Toko');
+        $this->actingAs($this->staff)->get(route('admin.products.edit', $product->id))->assertSee('Diedit Staf Toko');
     }
 
     public function test_staff_order_cannot_change_a_manual_products_price_compare_price_or_sku(): void
@@ -84,7 +84,7 @@ class AdminStaffProductEditingTest extends TestCase
         $offer = $product->variants()->create(['volume' => 100, 'price' => 200000, 'stock' => 3, 'sku' => 'OWNER-SKU', 'is_active' => true]);
 
         $page = $this->actingAs($this->staff)->get(route('admin.products.edit', $product->id))->assertOk();
-        $page->assertSee('Harga diatur Owner')->assertSee('Harga coret')->assertDontSee('name="compare_at_price"', false);
+        $page->assertSee('Harga coret')->assertDontSee('name="compare_at_price"', false);
 
         $this->actingAs($this->staff)->put(route('admin.products.update', $product->id), $this->filled([
             'variants' => [['id' => $offer->id, 'volume' => 100, 'price' => 1000, 'sku' => 'HACK', 'stock' => 3]],
@@ -144,12 +144,46 @@ class AdminStaffProductEditingTest extends TestCase
         ]))->assertSessionHasNoErrors();
         $this->assertSame('750000.50', $manual->fresh()->compare_at_price);
         $this->assertSame('Wangi kayu hangat.', $manual->fresh()->description);
+        $this->actingAs($this->staff)->get(route('admin.products.edit', $manual->id))
+            ->assertSee('Harga masih ada pecahan. Minta Owner merapikan.')->assertDontSee('harga baru harus rupiah bulat');
 
         $offer->update(['price' => '150000.50']);
         $this->actingAs($this->staff)->put(route('admin.products.update', $manual->id), $this->filled([
             'variants' => [['id' => $offer->id, 'volume' => 100, 'price' => 150000]],
         ]))->assertSessionHasErrors(['variants.0.price' => 'Harga lama masih ada pecahan. Minta Owner merapikan harganya.']);
         $this->assertSame('150000.50', $offer->fresh()->price);
+    }
+
+    public function test_an_owner_price_change_made_during_a_staff_save_stands(): void
+    {
+        $manual = $this->manualProduct(['compare_at_price' => 300000]);
+        $offer = $manual->variants()->create(['volume' => 100, 'price' => 200000, 'stock' => 0, 'is_active' => true]);
+
+        // The staff request pinned the prices it read; the Owner saves new ones before the staff save takes the lock.
+        $stale = ['name' => 'Manual Scent', 'is_best_seller' => false, 'compare_at_price' => '300000',
+            'variants' => [['id' => $offer->id, 'volume' => 100, 'price' => '200000', 'stock' => 0]]];
+        $offer->update(['price' => 220000]);
+        $manual->update(['base_price' => 220000, 'compare_at_price' => 350000]);
+
+        app(SaveProductEditor::class)->handle($stale, [], false, $this->staff, $manual);
+
+        $this->assertSame('220000.00', $offer->fresh()->price);
+        $this->assertSame('350000.00', $manual->fresh()->compare_at_price);
+        $this->assertSame('220000.00', $manual->fresh()->base_price);
+    }
+
+    public function test_clearing_the_size_of_a_draft_that_has_an_offer_is_refused_not_ignored(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN])->fresh();
+        $product = $this->appDraft(['base_price' => 250000]);
+        $offer = $product->variants()->create(['volume' => 50, 'price' => 250000, 'stock' => 0, 'is_active' => true]);
+
+        foreach ([$this->staff, $owner] as $user) {
+            $this->actingAs($user)->put(route('admin.products.update', $product->id), $this->filled([
+                'variants' => [['id' => $offer->id, 'volume' => '', 'price' => '250000.00', 'stock' => 0]],
+            ]))->assertSessionHasErrors('variants.0.volume');
+            $this->assertSame(50, (int) $offer->fresh()->volume);
+        }
     }
 
     public function test_staff_order_publishes_a_draft_whose_app_price_came_later(): void

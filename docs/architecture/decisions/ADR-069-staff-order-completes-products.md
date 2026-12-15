@@ -14,7 +14,7 @@ New products arrive from Qammaris App as Website drafts with name, brand and pri
 - **A draft without a size or a price saves.** The editor always posts the read-only price next to the size; on a draft save (not publish, not a published product) where the size or the price is empty, both are dropped instead of failing `required_with`, so text and photos are kept, and the save message adds "Ukuran belum disimpan karena harga belum ada." when a typed size was not kept. Publishing still asks for both. This also fixes the same failure for the Owner on App drafts.
 - The pin works on the first posted offer whatever its key (as `SaveProductEditor` does) and leaves extra offers in the request for `max:1` to refuse. The compare price is not validated for Staff Order; `editorData()` puts the stored value back, so an old fractional compare price does not block staff. An old fractional sale price does: staff see "Harga lama masih ada pecahan. Minta Owner merapikan harganya."
 - **Re-checked under the lock**: `SaveProductEditor` and the three photo actions ask `products.edit` again after locking the product, so a product the Owner archives while a staff save is in flight is not changed or republished.
-- **Audit**: unchanged `RecordProductAdminChange` rows (actor, fields, hashes). The editor now shows the last change ("Diubah <name>, <time>").
+- **Audit**: unchanged `RecordProductAdminChange` rows (actor, fields, hashes). The editor now shows the last change ("Diedit <name>, <time>", admin edits only, not App syncs).
 
 ## Alternatives not taken
 

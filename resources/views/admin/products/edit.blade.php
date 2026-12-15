@@ -24,7 +24,7 @@
             <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 @include('admin.products._publication', ['product' => $product])
                 @if($lastChange)
-                    <span class="text-xs text-gray-500">· Diubah {{ $lastChange->name ?? 'akun terhapus' }}, {{ \Illuminate\Support\Carbon::parse($lastChange->created_at)->timezone('Asia/Makassar')->locale('id')->translatedFormat('j M Y, H.i') }}</span>
+                    <span class="text-xs text-gray-500">· Diedit {{ $lastChange->name ?? 'akun terhapus' }}, {{ \Illuminate\Support\Carbon::parse($lastChange->created_at)->timezone('Asia/Makassar')->locale('id')->translatedFormat('j M Y, H.i') }}</span>
                 @endif
             </div>
         </div>
@@ -39,7 +39,7 @@
             <h2 id="app-link-title" class="font-semibold text-gray-900">Terhubung ke Qammaris App{{ isset($appSource['name']) ? ': '.$appSource['name'] : '' }}</h2>
             @if($appSource)
                 @php($appPrice = is_int($appSource['price'] ?? null) && $appSource['price'] > 0 && $appSource['price'] <= 99999999 ? format_rupiah($appSource['price']) : 'belum ada')
-                <p class="mt-1">{{ ($appSource['source'] ?? null) === 'app' ? 'Dibuat di aplikasi' : 'Dari Majoo' }} · Harga di App {{ $appPrice }} · Stok di App {{ ['available' => 'Tersedia', 'sold_out' => 'Habis'][$appSource['availability'] ?? null] ?? 'Belum dikonfirmasi' }}{{ $appSyncedAt ? ' · sinkron '.\Carbon\Carbon::parse($appSyncedAt)->format('d M Y H:i') : '' }}</p>
+                <p class="mt-1">{{ ($appSource['source'] ?? null) === 'app' ? 'Dibuat di aplikasi · ' : '' }}Harga di App {{ $appPrice }} · Stok di App {{ ['available' => 'Tersedia', 'sold_out' => 'Habis'][$appSource['availability'] ?? null] ?? 'Belum dikonfirmasi' }}{{ $appSyncedAt ? ' · sinkron '.\Carbon\Carbon::parse($appSyncedAt)->format('d M Y H:i') : '' }}</p>
                 @if($appSource['hidden'] ?? false)
                     <p class="mt-1 font-medium text-amber-800">Produk ini disembunyikan di aplikasi, jadi pelanggan tidak bisa melihatnya di website.</p>
                 @endif
@@ -50,13 +50,15 @@
         </section>
     @elseif($canManage)
         <p class="mb-6 text-sm text-gray-600">Produk manual: tidak terhubung ke Qammaris App, jadi harga dan stok diisi di sini.</p>
-    @else
-        <p class="mb-6 text-sm text-gray-600">Produk manual. Harga diatur Owner.</p>
     @endif
 
     @if ($hasLegacyFractionalPrice)
         <div class="mb-6 border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800" role="status">
-            Harga lama mengandung pecahan dan belum dibulatkan. Periksa harga jual dan harga coret; harga baru harus rupiah bulat.
+            @if($canManage)
+                Harga lama mengandung pecahan dan belum dibulatkan. Periksa harga jual dan harga coret; harga baru harus rupiah bulat.
+            @else
+                Harga masih ada pecahan. Minta Owner merapikan.
+            @endif
         </div>
     @endif
 

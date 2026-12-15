@@ -185,7 +185,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin', 'cache.head
         Route::post('product-maintenance/{productImportBatch}/apply', [AdminProductMaintenanceController::class, 'apply'])->name('product-maintenance.apply');
 
         // CRUD Produk (Bawaan); list, edit, publish and photos are in the products.edit group below.
-        Route::resource('products', AdminProductController::class)->except(['index', 'edit', 'update']);
+        Route::resource('products', AdminProductController::class)->except(['index', 'show', 'edit', 'update']);
 
         // Taxonomy records are never hard-deleted; status changes are reversible.
         Route::patch('brands/{brand}/status', [AdminBrandController::class, 'updateStatus'])->name('brands.status');

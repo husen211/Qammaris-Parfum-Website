@@ -60,11 +60,12 @@ class ProductUpdateRequest extends ProductEditorRequest
         if ($offerInput !== null && ($appPrice = $this->appPrice()) !== null) {
             $offerInput['price'] = $appPrice;
         }
-        // The editor posts a read-only price (App products, Staff Order) next to the size. A saved draft with no size,
-        // or with no price to go with it yet, keeps its text and photos instead of failing on fields nobody can
-        // complete here; publishing still asks for both.
+        // The editor posts a read-only price (App products, Staff Order) next to the size. A draft that has no offer
+        // yet, saved with no size or with no price to go with it, keeps its text and photos instead of failing on
+        // fields nobody can complete here; publishing still asks for both. A draft with an offer keeps the usual checks.
         $readOnlyPrice = $locked || $this->appLinked();
-        if ($offerInput !== null && $readOnlyPrice && (blank($offerInput['volume'] ?? null) || blank($offerInput['price'] ?? null))
+        if ($offerInput !== null && $readOnlyPrice && $product->variants->isEmpty()
+            && (blank($offerInput['volume'] ?? null) || blank($offerInput['price'] ?? null))
             && $this->input('publication_action') !== Product::PUBLICATION_PUBLISHED && ! $product->isPublished()) {
             $this->sizeWaitsForPrice = ! blank($offerInput['volume'] ?? null);
             $offerInput['volume'] = null;
