@@ -119,6 +119,16 @@ Kontrak detail: [ADR-011](../architecture/decisions/ADR-011-canonical-product-cs
 
 Keputusan: [ADR-020](../architecture/decisions/ADR-020-public-catalog-state-and-inquiry-boundary.md) untuk state, [ADR-027](../architecture/decisions/ADR-027-relevant-typo-tolerant-search.md) untuk search.
 
+## Katalog WhatsApp Business (CAT-META-01, Owner 2026-12-17)
+
+- Katalog di WhatsApp Business toko terisi otomatis dari Website lewat feed Meta Commerce Manager; tidak ada yang diedit di Commerce Manager atau di WhatsApp. Foto dan deskripsi dari admin Website; harga dan Tersedia/Habis sama dengan yang tampil di Website (produk terhubung mengikuti Qammaris App).
+- Isinya semua produk tayang yang punya harga, brand, dan foto utama, **kecuali tester** (nama memuat kata "tester"; Meta tidak mengizinkan kosmetik yang sudah dibuka). Produk Habis tetap ada sebagai Habis; "Tanyakan ketersediaan" juga tidak diklaim ada stok.
+- Harga coret Website (lebih tinggi dari harga) menjadi harga normal dan harga Website menjadi harga promo.
+- Foto dikirim sebagai JPEG persegi berlatar putih (500 sampai 1.024 px) yang dibuat otomatis dari foto utama; foto asli tidak diubah. Produk baru masuk feed sekitar satu menit setelah fotonya jadi.
+- Perubahan sampai ke WhatsApp tidak langsung: feed dibuat ulang tiap 10 menit (kalau sebagian besar foto bermasalah, file lama tetap dipakai supaya katalog tidak kosong), Meta mengambil tiap jam, WhatsApp bisa butuh sampai sekitar 24 jam.
+
+Keputusan: [ADR-070](../architecture/decisions/ADR-070-whatsapp-catalog-from-meta-feed.md); cara pasang: [runbook](../runbooks/META_WHATSAPP_CATALOG.md).
+
 ## Produk habis: Kabari saya (WAIT-01)
 
 - Produk Habis tetap tampil dan bisa ditemukan. Titik statusnya merah.

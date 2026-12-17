@@ -31,6 +31,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
         then: function () {
             Route::middleware([])->group(__DIR__.'/../routes/sitemap.php');
+            Route::middleware([])->group(__DIR__.'/../routes/feeds.php');
             Route::middleware([])->group(__DIR__.'/../routes/integrations.php');
             Route::middleware([])->group(__DIR__.'/../routes/admin-pwa.php');
             Route::middleware([])->group(__DIR__.'/../routes/public-pwa.php');
