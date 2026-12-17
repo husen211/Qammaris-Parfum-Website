@@ -108,17 +108,59 @@ class MetaCatalogFeedTest extends TestCase
         $this->assertNotContains('product-catalog/draft-product.webp.jpg', $files);
     }
 
-    public function test_a_product_waits_for_its_catalog_photo_and_the_feed_is_rebuilt_every_ten_minutes(): void
+    public function test_feed_is_refused_not_emptied_while_most_catalog_photos_are_missing_and_rebuilt_every_ten_minutes(): void
     {
         $this->product('Pink Drops 50ml');
 
-        $this->assertSame([], $this->parse($this->get('/feeds/meta-catalog.csv')->getContent()));
+        // Meta replaces the catalog with every fetch: a refused fetch keeps WhatsApp as it was, and nothing is cached.
+        $this->get('/feeds/meta-catalog.csv')->assertStatus(503)->assertHeader('Retry-After', '600');
+        $this->assertFalse(Cache::has(MetaCatalogFeedController::CACHE_KEY));
         $this->artisan('qammaris:catalog-images')->assertSuccessful();
-        $this->assertSame([], $this->parse($this->get('/feeds/meta-catalog.csv')->getContent()), 'cached for 10 minutes');
+        $this->assertCount(1, $this->parse($this->get('/feeds/meta-catalog.csv')->assertOk()->getContent()));
 
-        $this->travel(11)->minutes();
+        // A new product whose photo is not converted yet: the cached file stays for 10 minutes, then it waits outside.
+        $this->product('Reflection 100ml');
         $this->assertCount(1, $this->parse($this->get('/feeds/meta-catalog.csv')->getContent()));
-        $this->assertTrue(Cache::has(MetaCatalogFeedController::CACHE_KEY));
+        $this->product('Mayfair 50 ml');
+        $this->travel(11)->minutes();
+        $this->get('/feeds/meta-catalog.csv')->assertStatus(503);
+        $this->artisan('qammaris:catalog-images')->assertSuccessful();
+        $this->assertCount(3, $this->parse($this->get('/feeds/meta-catalog.csv')->assertOk()->getContent()));
+    }
+
+    public function test_a_storage_failure_refuses_the_feed_instead_of_dropping_photos(): void
+    {
+        $this->product('Pink Drops 50ml');
+        $this->artisan('qammaris:catalog-images')->assertSuccessful();
+        config(['media.product_catalog_image_directory' => '../outside']);
+
+        $this->get('/feeds/meta-catalog.csv')->assertStatus(503);
+        $this->assertFalse(Cache::has(MetaCatalogFeedController::CACHE_KEY));
+    }
+
+    public function test_a_jpeg_original_stands_in_until_its_copy_exists(): void
+    {
+        $product = $this->product('Pink Drops 50ml', photo: false);
+        Storage::disk(self::DISK)->put('products/pink.jpg', $this->image(800, 800, 'png'));
+        ProductImage::create(['product_id' => $product->id, 'image_path' => 'products/pink.jpg', 'is_primary' => true, 'sort_order' => 0]);
+
+        $rows = $this->parse($this->get('/feeds/meta-catalog.csv')->assertOk()->getContent());
+
+        $this->assertStringEndsWith('/products/pink.jpg', $rows[0]['image_link']);
+    }
+
+    public function test_links_use_the_configured_site_address_and_text_cannot_start_a_formula(): void
+    {
+        config(['app.url' => 'https://qammarisparfum.test']);
+        $product = $this->product('= =HYPERLINK("http://x","Klik")', ['description' => "-\t+cmd"]);
+        $this->artisan('qammaris:catalog-images')->assertSuccessful();
+
+        $rows = $this->parse($this->get('http://evil.example/feeds/meta-catalog.csv')->assertOk()->getContent());
+
+        $this->assertSame('https://qammarisparfum.test/products/'.$product->slug, $rows[0]['link']);
+        $this->assertSame('HYPERLINK("http://x","Klik")', $rows[0]['title']);
+        // The cell starts with the brand line; the description text loses its own leading formula characters too.
+        $this->assertSame("Mykonos, 100 ml.\n\ncmd", $rows[0]['description']);
     }
 
     public function test_catalog_photo_is_a_square_white_jpeg_between_500_and_1024_px(): void

@@ -5,6 +5,8 @@ namespace App\Support;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\ProductCatalogImages;
+use App\Services\ProductMediaStorage;
+use RuntimeException;
 
 /**
  * CAT-META-01 (Owner 2026-12-17): the WhatsApp Business catalog, filled from the Website without a second place to edit.
@@ -33,7 +35,13 @@ final class MetaCatalogFeed
 
     private const NOTE_LABELS = ['top' => 'Top notes', 'middle' => 'Middle notes', 'base' => 'Base notes'];
 
-    public function __construct(private ProductCatalogImages $images) {}
+    /** Below this share of photo-ready products the feed is refused rather than served (see rows()). */
+    private const MIN_PHOTO_SHARE = 0.5;
+
+    /** Products of the current rows() call left out only for want of a usable photo. */
+    private int $photoMisses = 0;
+
+    public function __construct(private ProductCatalogImages $images, private ProductMediaStorage $media) {}
 
     /** Testers are opened bottles; the Website only knows the main department, so the product name decides. */
     public static function isTester(string $name): bool
@@ -41,10 +49,17 @@ final class MetaCatalogFeed
         return preg_match('/\btesters?\b/iu', $name) === 1;
     }
 
-    /** @return list<array<string, string>> rows keyed by COLUMNS */
+    /**
+     * @return list<array<string, string>> rows keyed by COLUMNS
+     *
+     * @throws RuntimeException when most otherwise listable products have no usable catalog photo (copies missing after a
+     *                          storage move, storage errors): Meta replaces the catalog with each fetch, so a refused
+     *                          fetch keeps the WhatsApp catalog as it was instead of emptying it.
+     */
     public function rows(): array
     {
-        return Product::published()
+        $this->photoMisses = 0;
+        $rows = Product::published()
             ->with(['brand:id,name,slug', 'category:id,name', 'activeOffer', 'primaryImage:id,product_id,image_path'])
             ->orderBy('id')
             ->get()
@@ -53,6 +68,12 @@ final class MetaCatalogFeed
             ->filter()
             ->values()
             ->all();
+        $candidates = count($rows) + $this->photoMisses;
+        if ($candidates > 0 && count($rows) < $candidates * self::MIN_PHOTO_SHARE) {
+            throw new RuntimeException(sprintf('Meta catalog feed: only %d of %d products have a catalog photo.', count($rows), $candidates));
+        }
+
+        return $rows;
     }
 
     public function csv(): string
@@ -76,8 +97,13 @@ final class MetaCatalogFeed
         $price = $offer ? (int) round((float) $offer->price) : 0;
         $brand = $this->brandName($product);
         $title = $this->text((string) $product->name, self::TITLE_MAX);
-        $image = $this->images->url($product->primaryImage?->image_path);
-        if ($price <= 0 || $brand === '' || $title === '' || $image === null) {
+        if ($price <= 0 || $brand === '' || $title === '' || $product->primaryImage === null) {
+            return null;
+        }
+        $image = $this->photoUrl($product->primaryImage->image_path);
+        if ($image === null) {
+            $this->photoMisses++;
+
             return null;
         }
         // Same rule as the product page: the compare price is shown struck through only when it is above the price.
@@ -92,7 +118,8 @@ final class MetaCatalogFeed
             'condition' => 'new',
             'price' => ($onSale ? $compare : $price).' IDR',
             'sale_price' => $onSale ? $price.' IDR' : '',
-            'link' => route('products.show', $product->slug),
+            // From APP_URL, not the request host: the cached file must not carry whatever Host the rebuilding request sent.
+            'link' => rtrim((string) config('app.url'), '/').route('products.show', $product->slug, false),
             'image_link' => $image,
             'brand' => $brand,
             'gender' => match ($product->gender) {
@@ -102,6 +129,20 @@ final class MetaCatalogFeed
             'product_type' => $this->text((string) $product->category?->name, 750),
             'google_product_category' => self::GOOGLE_CATEGORY,
         ];
+    }
+
+    /**
+     * The square JPEG copy; until it exists (new photo, not generated yet) an original that is already JPEG or PNG.
+     * Storage failures throw, so they never read as "no photo".
+     */
+    private function photoUrl(string $path): ?string
+    {
+        $copy = $this->images->existingUrl($path);
+        if ($copy !== null || preg_match('/\.(jpe?g|png)$/i', $path) !== 1) {
+            return $copy;
+        }
+
+        return $this->media->url($path);
     }
 
     /** The display name of the brand page where there is one ("mykonos" is stored, "Mykonos" is shown). */
@@ -145,7 +186,7 @@ final class MetaCatalogFeed
 
     /**
      * Stored text as plain feed text: no markup or control characters, one line unless $keepLines (then at most one
-     * empty line in a row), and no leading = + @ that a spreadsheet would read as a formula.
+     * empty line in a row), and no leading = + - @ that a spreadsheet would read as a formula.
      */
     private function text(string $value, int $max, bool $keepLines = false): string
     {
@@ -156,8 +197,8 @@ final class MetaCatalogFeed
         } else {
             $value = (string) preg_replace('/\s+/u', ' ', $value);
         }
-        $value = ltrim(trim($value), '=+@');
+        $value = (string) preg_replace('/^[\s=+\-@]+/u', '', $value);
 
-        return trim(mb_substr($value, 0, $max));
+        return rtrim(mb_substr($value, 0, $max));
     }
 }

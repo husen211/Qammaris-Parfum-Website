@@ -58,14 +58,20 @@ abstract class ProductPhotoCopies
     {
         // A bad copy setting only drops the copy; whatever is built around it stays intact.
         try {
-            $target = $this->pathFor($imagePath);
-
-            return $target !== null && $this->disk()->exists($target) ? $this->disk()->url($target) : null;
+            return $this->existingUrl($imagePath);
         } catch (Throwable $error) {
             report($error);
 
             return null;
         }
+    }
+
+    /** Like url(), but a storage or setting failure throws instead of reading as "no copy". */
+    public function existingUrl(?string $imagePath): ?string
+    {
+        $target = $this->pathFor($imagePath);
+
+        return $target !== null && $this->disk()->exists($target) ? $this->disk()->url($target) : null;
     }
 
     public function pathFor(?string $imagePath): ?string

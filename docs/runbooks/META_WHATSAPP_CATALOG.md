@@ -14,6 +14,7 @@ The store WhatsApp Business catalog is filled from `https://qammarisparfum.id/fe
 
 - Feed rows: published, not tester, offer price above zero, brand, catalog photo. A product missing from the feed usually has no photo yet or no brand.
 - Price and Habis follow the Website page; WhatsApp can lag up to about 24 hours.
+- 503 "Katalog sedang disiapkan": most catalog photos are missing (right after the first deploy, or after moving the product disk without `product-catalog/`) or storage failed. Meta keeps the previous catalog; wait for `qammaris:catalog-images` to catch up (100 per minute) or copy `product-catalog/` along with the originals.
 - Clearing the feed cache is never needed for correctness; it rebuilds after 10 minutes (`meta-catalog-feed.csv`).
 
 ## Rollback
