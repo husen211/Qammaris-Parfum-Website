@@ -14,7 +14,7 @@ The store WhatsApp Business catalog is filled from `https://qammarisparfum.id/fe
 
 - Feed rows: published, not tester, offer price above zero, brand, catalog photo. A product missing from the feed usually has no photo yet or no brand.
 - Price and Habis follow the Website page; WhatsApp can lag up to about 24 hours.
-- 503 "Katalog sedang disiapkan": no file has been written yet. The feed stops changing (old file served) when a build fails or most catalog photos are missing (after moving the product disk without `product-catalog/`, a storage outage); the scheduler output says `Catalog feed not written`. Meta keeps the catalog it has. Run `php artisan qammaris:catalog-images` / `qammaris:catalog-feed` by hand to see the counts.
+- 503 "Katalog sedang disiapkan": no file has been written yet. The feed stops changing (old file served) when a build fails or most catalog photos are missing (after moving the product disk without `product-catalog/`, a storage outage); the scheduler output says `Catalog feed not written`. Meta keeps the catalog it has. Run `php artisan qammaris:catalog-images` / `qammaris:catalog-feed` by hand to see the counts. After a real, large change (many products archived at once) run `php artisan qammaris:catalog-feed --force` once; an empty feed is never written.
 
 ## Rollback
 

@@ -131,6 +131,24 @@ class MetaCatalogFeedTest extends TestCase
         $this->assertCount(3, $this->parse($this->get('/feeds/meta-catalog.csv')->getContent()));
     }
 
+    public function test_a_feed_that_suddenly_lists_far_fewer_products_needs_force(): void
+    {
+        foreach (['One 50ml', 'Two 50ml', 'Three 50ml'] as $name) {
+            $this->product($name);
+        }
+        $this->artisan('qammaris:catalog-images')->assertSuccessful();
+        $this->artisan('qammaris:catalog-feed')->expectsOutput('Catalog feed: 3 products.')->assertSuccessful();
+
+        Product::where('name', '!=', 'One 50ml')->update(['qammaris_app_hidden' => true]);
+        $this->artisan('qammaris:catalog-feed')->assertFailed();
+        $this->assertCount(3, $this->parse($this->get('/feeds/meta-catalog.csv')->getContent()));
+        $this->artisan('qammaris:catalog-feed', ['--force' => true])->expectsOutput('Catalog feed: 1 products.')->assertSuccessful();
+
+        Product::query()->update(['qammaris_app_hidden' => true]);
+        $this->artisan('qammaris:catalog-feed', ['--force' => true])->assertFailed();
+        $this->assertCount(1, $this->parse($this->get('/feeds/meta-catalog.csv')->getContent()), 'an empty feed is never written');
+    }
+
     public function test_legacy_remote_photo_urls_do_not_count_against_the_photo_share(): void
     {
         $this->product('Pink Drops 50ml');
