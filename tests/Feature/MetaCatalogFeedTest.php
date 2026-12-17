@@ -116,6 +116,9 @@ class MetaCatalogFeedTest extends TestCase
         $this->get('/feeds/meta-catalog.csv')->assertStatus(503)->assertHeader('Retry-After', '600');
         $this->assertFalse(Cache::has(MetaCatalogFeedController::CACHE_KEY));
         $this->artisan('qammaris:catalog-images')->assertSuccessful();
+        // A refusal is rebuilt at most once a minute, however often the URL is asked.
+        $this->get('/feeds/meta-catalog.csv')->assertStatus(503);
+        $this->travel(61)->seconds();
         $this->assertCount(1, $this->parse($this->get('/feeds/meta-catalog.csv')->assertOk()->getContent()));
 
         // A new product whose photo is not converted yet: the cached file stays for 10 minutes, then it waits outside.
@@ -125,7 +128,37 @@ class MetaCatalogFeedTest extends TestCase
         $this->travel(11)->minutes();
         $this->get('/feeds/meta-catalog.csv')->assertStatus(503);
         $this->artisan('qammaris:catalog-images')->assertSuccessful();
+        $this->travel(61)->seconds();
         $this->assertCount(3, $this->parse($this->get('/feeds/meta-catalog.csv')->assertOk()->getContent()));
+    }
+
+    public function test_photos_that_can_never_be_converted_do_not_hold_the_feed_back(): void
+    {
+        $this->product('Pink Drops 50ml');
+        $this->product('Broken one', photo: 'not an image');
+        $this->product('Broken two', photo: 'not an image');
+        $remote = $this->product('Remote photo', photo: false);
+        ProductImage::create(['product_id' => $remote->id, 'image_path' => 'https://cdn.example.test/a.webp', 'is_primary' => true, 'sort_order' => 0]);
+        $lost = $this->product('Lost original', photo: false);
+        ProductImage::create(['product_id' => $lost->id, 'image_path' => 'products/lost.webp', 'is_primary' => true, 'sort_order' => 0]);
+
+        $this->artisan('qammaris:catalog-images')->assertSuccessful();
+
+        $this->assertSame(['Pink Drops 50ml'], array_column($this->parse($this->get('/feeds/meta-catalog.csv')->assertOk()->getContent()), 'title'));
+    }
+
+    public function test_each_run_continues_after_the_last_checked_photo(): void
+    {
+        foreach (['One 50ml', 'Two 50ml', 'Three 50ml'] as $name) {
+            $this->product($name);
+        }
+
+        $this->artisan('qammaris:catalog-images', ['--limit' => 1])->expectsOutput('Catalog photos: 1 created, 0 already there, 0 skipped, 0 failed.');
+        $this->artisan('qammaris:catalog-images', ['--limit' => 1])->expectsOutput('Catalog photos: 1 created, 0 already there, 0 skipped, 0 failed.');
+        // The third run starts at the third photo instead of checking the first two again, then wraps around.
+        $this->artisan('qammaris:catalog-images', ['--limit' => 1])->expectsOutput('Catalog photos: 1 created, 0 already there, 0 skipped, 0 failed.');
+        $this->artisan('qammaris:catalog-images')->expectsOutput('Catalog photos: 0 created, 3 already there, 0 skipped, 0 failed.');
+        $this->assertCount(3, Storage::disk(self::DISK)->allFiles('product-catalog'));
     }
 
     public function test_a_storage_failure_refuses_the_feed_instead_of_dropping_photos(): void

@@ -38,7 +38,7 @@ final class MetaCatalogFeed
     /** Below this share of photo-ready products the feed is refused rather than served (see rows()). */
     private const MIN_PHOTO_SHARE = 0.5;
 
-    /** Products of the current rows() call left out only for want of a usable photo. */
+    /** Products of the current rows() call left out only because their catalog photo is still to be made. */
     private int $photoMisses = 0;
 
     public function __construct(private ProductCatalogImages $images, private ProductMediaStorage $media) {}
@@ -52,8 +52,8 @@ final class MetaCatalogFeed
     /**
      * @return list<array<string, string>> rows keyed by COLUMNS
      *
-     * @throws RuntimeException when most otherwise listable products have no usable catalog photo (copies missing after a
-     *                          storage move, storage errors): Meta replaces the catalog with each fetch, so a refused
+     * @throws RuntimeException when most otherwise listable products still wait for a catalog photo that can be made
+     *                          (copies missing after a storage move or right after release): Meta replaces the catalog with each fetch, so a refused
      *                          fetch keeps the WhatsApp catalog as it was instead of emptying it.
      */
     public function rows(): array
@@ -100,9 +100,13 @@ final class MetaCatalogFeed
         if ($price <= 0 || $brand === '' || $title === '' || $product->primaryImage === null) {
             return null;
         }
-        $image = $this->photoUrl($product->primaryImage->image_path);
+        $path = (string) $product->primaryImage->image_path;
+        $image = $this->photoUrl($path);
         if ($image === null) {
-            $this->photoMisses++;
+            // A remote, missing or undecodable photo never gets a copy and must not hold the whole feed back.
+            if ($this->images->pending($path)) {
+                $this->photoMisses++;
+            }
 
             return null;
         }
@@ -137,6 +141,9 @@ final class MetaCatalogFeed
      */
     private function photoUrl(string $path): ?string
     {
+        if ($path === '') {
+            return null;
+        }
         $copy = $this->images->existingUrl($path);
         if ($copy !== null || preg_match('/\.(jpe?g|png)$/i', $path) !== 1) {
             return $copy;

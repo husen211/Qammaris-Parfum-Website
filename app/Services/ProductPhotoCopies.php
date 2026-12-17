@@ -91,6 +91,20 @@ abstract class ProductPhotoCopies
         return $this->directory().'/'.$name.'.'.$this->extension();
     }
 
+    /**
+     * Whether a copy that does not exist yet can still be made: a local product photo whose original is stored and
+     * whose last attempt did not fail. Storage failures throw.
+     */
+    public function pending(string $imagePath): bool
+    {
+        $source = $this->media->normalizeProductPath($imagePath);
+        if ($source === null || $this->pathFor($source) === null || Cache::has($this->attemptPrefix().sha1($source))) {
+            return false;
+        }
+
+        return $this->disk()->exists($source);
+    }
+
     /** Creates the copy when it is missing. Returns one of the status constants; never throws for a bad photo. */
     public function generate(string $imagePath): string
     {

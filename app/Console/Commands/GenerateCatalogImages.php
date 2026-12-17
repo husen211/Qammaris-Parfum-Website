@@ -6,18 +6,22 @@ use App\Models\ProductImage;
 use App\Services\ProductCatalogImages;
 use App\Support\MetaCatalogFeed;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 /**
  * CAT-META-01: creates missing catalog JPEGs for the primary photo of every product the WhatsApp catalog feed lists
  * (published, not a tester). Runs every minute from the scheduler; existing copies cost one file check, so the first
- * runs do the backfill.
+ * runs do the backfill. Each run continues after the last photo the previous run checked (back to the start after the
+ * end), so slow storage cannot keep the later products from ever being reached.
  */
 class GenerateCatalogImages extends Command
 {
     protected $signature = 'qammaris:catalog-images {--limit=100 : Most photos to create in this run} {--seconds=20 : Stop starting new photos after this many seconds}';
 
     protected $description = 'Create missing JPEG catalog photos for the WhatsApp catalog feed';
+
+    public const CURSOR_KEY = 'catalog-images:after-id';
 
     public function handle(ProductCatalogImages $images): int
     {
@@ -38,18 +42,25 @@ class GenerateCatalogImages extends Command
             set_time_limit($seconds + 40);
         }
 
+        $after = (int) Cache::get(self::CURSOR_KEY, 0);
+        $last = $after;
+        $finished = true;
+
         try {
             $primaries = ProductImage::query()
                 ->select(['id', 'product_id', 'image_path'])
                 ->where('is_primary', true)
+                ->where('id', '>', $after)
                 ->whereHas('product', fn ($query) => $query->published())
                 ->with('product:id,name')
                 ->lazyById(200);
 
             foreach ($primaries as $image) {
                 if ($limit <= $counts[ProductCatalogImages::CREATED] + $counts[ProductCatalogImages::FAILED] || microtime(true) >= $deadline) {
+                    $finished = false;
                     break;
                 }
+                $last = $image->id;
                 if (MetaCatalogFeed::isTester((string) $image->product?->name)) {
                     continue;
                 }
@@ -63,6 +74,7 @@ class GenerateCatalogImages extends Command
             if ($canLimit) {
                 set_time_limit($previousLimit);
             }
+            Cache::forever(self::CURSOR_KEY, $finished ? 0 : $last);
         }
 
         $this->info(sprintf('Catalog photos: %d created, %d already there, %d skipped, %d failed.',

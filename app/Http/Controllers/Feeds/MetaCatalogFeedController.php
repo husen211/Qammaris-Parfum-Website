@@ -15,17 +15,26 @@ class MetaCatalogFeedController extends Controller
 {
     public const CACHE_KEY = 'meta-catalog-feed.csv';
 
+    public const REFUSED_KEY = 'meta-catalog-feed.refused';
+
     private const CACHE_SECONDS = 600;
+
+    /** A refused build is not retried (or reported) more than once a minute, whoever keeps asking. */
+    private const REFUSED_SECONDS = 60;
 
     public function __invoke(MetaCatalogFeed $feed): Response
     {
+        if (cache()->has(self::REFUSED_KEY) && ! cache()->has(self::CACHE_KEY)) {
+            return $this->refused();
+        }
         try {
             $csv = cache()->remember(self::CACHE_KEY, self::CACHE_SECONDS, fn () => $feed->csv());
         } catch (RuntimeException $error) {
-            // Nothing cached: a refused fetch leaves the WhatsApp catalog unchanged and the next fetch tries again.
+            // No feed cached: a refused fetch leaves the WhatsApp catalog unchanged and a later fetch tries again.
             report($error);
+            cache()->put(self::REFUSED_KEY, true, self::REFUSED_SECONDS);
 
-            return response('Katalog sedang disiapkan.', 503, ['Retry-After' => '600', 'Content-Type' => 'text/plain; charset=UTF-8']);
+            return $this->refused();
         }
 
         return response($csv, 200, [
@@ -33,5 +42,10 @@ class MetaCatalogFeedController extends Controller
             'Cache-Control' => 'public, max-age='.self::CACHE_SECONDS,
             'X-Robots-Tag' => 'noindex',
         ]);
+    }
+
+    private function refused(): Response
+    {
+        return response('Katalog sedang disiapkan.', 503, ['Retry-After' => '600', 'Content-Type' => 'text/plain; charset=UTF-8']);
     }
 }
