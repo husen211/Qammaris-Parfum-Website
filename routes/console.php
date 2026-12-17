@@ -15,6 +15,8 @@ Schedule::command('qammaris:orders:expire-unpaid')->everyFiveMinutes()->withoutO
 // POS-PHOTO-01: small product photos for the Qammaris POS grid; after the backfill a run only checks files.
 // The overlap lock expires after 10 minutes, so a run that died cannot block thumbnails for a day.
 Schedule::command('qammaris:product-thumbnails')->everyMinute()->withoutOverlapping(10);
+// CAT-META-01: JPEG catalog photos for the WhatsApp catalog feed; same backfill and lock rules as the thumbnails.
+Schedule::command('qammaris:catalog-images')->everyMinute()->withoutOverlapping(10);
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
