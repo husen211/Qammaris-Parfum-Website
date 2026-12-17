@@ -5,13 +5,12 @@ namespace App\Support;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\ProductCatalogImages;
-use App\Services\ProductMediaStorage;
 use RuntimeException;
 
 /**
  * CAT-META-01 (Owner 2026-12-17): the WhatsApp Business catalog, filled from the Website without a second place to edit.
  *
- * Meta Commerce Manager fetches this CSV on a schedule. One row per published product that is not a tester (Meta lists
+ * The scheduler writes this CSV (`qammaris:catalog-feed`) and Meta Commerce Manager fetches it on a schedule. One row per published product that is not a tester (Meta lists
  * only new, unopened cosmetics), with an active offer above zero, a brand and a catalog photo. Name, description,
  * notes, photo, gender and category come from the Website product; price and Tersedia/Habis are the values the
  * Website already shows (both follow Qammaris App for linked products). Anything else stays "out of stock": the
@@ -35,13 +34,13 @@ final class MetaCatalogFeed
 
     private const NOTE_LABELS = ['top' => 'Top notes', 'middle' => 'Middle notes', 'base' => 'Base notes'];
 
-    /** Below this share of photo-ready products the feed is refused rather than served (see rows()). */
+    /** Below this share of photo-ready products the new file is refused and the previous one stays (see rows()). */
     private const MIN_PHOTO_SHARE = 0.5;
 
-    /** Products of the current rows() call left out only because their catalog photo is still to be made. */
+    /** Otherwise listable products of the current rows() call left out for want of a usable photo. */
     private int $photoMisses = 0;
 
-    public function __construct(private ProductCatalogImages $images, private ProductMediaStorage $media) {}
+    public function __construct(private ProductCatalogImages $images) {}
 
     /** Testers are opened bottles; the Website only knows the main department, so the product name decides. */
     public static function isTester(string $name): bool
@@ -52,9 +51,10 @@ final class MetaCatalogFeed
     /**
      * @return list<array<string, string>> rows keyed by COLUMNS
      *
-     * @throws RuntimeException when most otherwise listable products still wait for a catalog photo that can be made
-     *                          (copies missing after a storage move or right after release): Meta replaces the catalog with each fetch, so a refused
-     *                          fetch keeps the WhatsApp catalog as it was instead of emptying it.
+     * @throws RuntimeException when fewer than half of the otherwise listable products with a stored photo have a usable
+     *                          catalog photo (copies missing after a storage move or right after release, a wrong disk).
+     *                          Meta replaces the catalog with each fetch, so the previous file must stay rather than an
+     *                          almost empty one. Storage errors throw as well.
      */
     public function rows(): array
     {
@@ -76,11 +76,12 @@ final class MetaCatalogFeed
         return $rows;
     }
 
-    public function csv(): string
+    /** @param  list<array<string, string>>|null  $rows  from rows(); built here when omitted */
+    public function csv(?array $rows = null): string
     {
         $handle = fopen('php://temp', 'r+b');
         fputcsv($handle, self::COLUMNS, ',', '"', '');
-        foreach ($this->rows() as $row) {
+        foreach ($rows ?? $this->rows() as $row) {
             fputcsv($handle, array_map(fn (string $column) => $row[$column], self::COLUMNS), ',', '"', '');
         }
         rewind($handle);
@@ -103,8 +104,8 @@ final class MetaCatalogFeed
         $path = (string) $product->primaryImage->image_path;
         $image = $this->photoUrl($path);
         if ($image === null) {
-            // A remote, missing or undecodable photo never gets a copy and must not hold the whole feed back.
-            if ($this->images->pending($path)) {
+            // Legacy remote photo URLs are not files of ours and never get a copy; anything else counts against the share.
+            if ($this->images->pathFor($path) !== null) {
                 $this->photoMisses++;
             }
 
@@ -149,7 +150,7 @@ final class MetaCatalogFeed
             return $copy;
         }
 
-        return $this->media->url($path);
+        return $this->images->originalUrl($path);
     }
 
     /** The display name of the brand page where there is one ("mykonos" is stored, "Mykonos" is shown). */
@@ -192,12 +193,13 @@ final class MetaCatalogFeed
     }
 
     /**
-     * Stored text as plain feed text: no markup or control characters, one line unless $keepLines (then at most one
-     * empty line in a row), and no leading = + - @ that a spreadsheet would read as a formula.
+     * Stored plain text (the product page shows it escaped, as written) as feed text: no control characters, one line
+     * unless $keepLines (then at most one empty line in a row), and no leading = + - @ that a spreadsheet would read as
+     * a formula.
      */
     private function text(string $value, int $max, bool $keepLines = false): string
     {
-        $value = html_entity_decode(strip_tags(str_replace(["\r\n", "\r"], "\n", $value)), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $value = str_replace(["\r\n", "\r"], "\n", $value);
         $value = (string) preg_replace('/[^\P{C}\n]+/u', ' ', $value);
         if ($keepLines) {
             $value = (string) preg_replace(['/[ \t]+/u', '/ *\n */u', '/\n{3,}/u'], [' ', "\n", "\n\n"], $value);

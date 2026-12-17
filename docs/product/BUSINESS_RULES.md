@@ -125,7 +125,7 @@ Keputusan: [ADR-020](../architecture/decisions/ADR-020-public-catalog-state-and-
 - Isinya semua produk tayang yang punya harga, brand, dan foto utama, **kecuali tester** (nama memuat kata "tester"; Meta tidak mengizinkan kosmetik yang sudah dibuka). Produk Habis tetap ada sebagai Habis; "Tanyakan ketersediaan" juga tidak diklaim ada stok.
 - Harga coret Website (lebih tinggi dari harga) menjadi harga normal dan harga Website menjadi harga promo.
 - Foto dikirim sebagai JPEG persegi berlatar putih (500 sampai 1.024 px) yang dibuat otomatis dari foto utama; foto asli tidak diubah. Produk baru masuk feed sekitar satu menit setelah fotonya jadi.
-- Perubahan sampai ke WhatsApp tidak langsung: feed dibuat ulang paling lama tiap 10 menit, Meta mengambil tiap jam, WhatsApp bisa butuh sampai sekitar 24 jam.
+- Perubahan sampai ke WhatsApp tidak langsung: feed dibuat ulang tiap 10 menit (kalau sebagian besar foto bermasalah, file lama tetap dipakai supaya katalog tidak kosong), Meta mengambil tiap jam, WhatsApp bisa butuh sampai sekitar 24 jam.
 
 Keputusan: [ADR-070](../architecture/decisions/ADR-070-whatsapp-catalog-from-meta-feed.md); cara pasang: [runbook](../runbooks/META_WHATSAPP_CATALOG.md).
 

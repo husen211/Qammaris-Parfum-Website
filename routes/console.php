@@ -17,6 +17,8 @@ Schedule::command('qammaris:orders:expire-unpaid')->everyFiveMinutes()->withoutO
 Schedule::command('qammaris:product-thumbnails')->everyMinute()->withoutOverlapping(10);
 // CAT-META-01: JPEG catalog photos for the WhatsApp catalog feed; same backfill and lock rules as the thumbnails.
 Schedule::command('qammaris:catalog-images')->everyMinute()->withoutOverlapping(10);
+// CAT-META-01: the catalog CSV itself; a failed or mostly photo-less build keeps the previous file.
+Schedule::command('qammaris:catalog-feed')->everyTenMinutes()->withoutOverlapping(10);
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());

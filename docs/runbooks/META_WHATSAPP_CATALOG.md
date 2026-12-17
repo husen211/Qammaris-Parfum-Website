@@ -4,7 +4,7 @@ The store WhatsApp Business catalog is filled from `https://qammarisparfum.id/fe
 
 ## One-time setup (Owner's Chrome, Meta account that manages the store Facebook Page)
 
-1. After the release, open the feed once: header row plus one row per product. The first catalog photos appear within a few minutes of the deploy (`qammaris:catalog-images`, 100 per minute).
+1. After the release, open the feed once: header row plus one row per product. The first catalog photos appear within a few minutes of the deploy (`qammaris:catalog-images`, 100 per minute) and the first file within about 10 minutes after most photos exist (`qammaris:catalog-feed`); until then the URL answers 503.
 2. Meta Commerce Manager → create a catalog (type E-commerce, upload product info), owned by the store's business portfolio.
 3. Catalog → Data sources → Add items → Data feed → scheduled feed from URL `https://qammarisparfum.id/feeds/meta-catalog.csv`, every hour, currency IDR, **replace** all items on each fetch (a product that leaves the file leaves the catalog).
 4. Wait for the first fetch; check Diagnostics for rejected items (usually a photo or policy issue).
@@ -14,8 +14,7 @@ The store WhatsApp Business catalog is filled from `https://qammarisparfum.id/fe
 
 - Feed rows: published, not tester, offer price above zero, brand, catalog photo. A product missing from the feed usually has no photo yet or no brand.
 - Price and Habis follow the Website page; WhatsApp can lag up to about 24 hours.
-- 503 "Katalog sedang disiapkan": most catalog photos are missing (right after the first deploy, or after moving the product disk without `product-catalog/`) or storage failed. Meta keeps the previous catalog; wait for `qammaris:catalog-images` to catch up (100 per minute) or copy `product-catalog/` along with the originals.
-- Clearing the feed cache is never needed for correctness; it rebuilds after 10 minutes (`meta-catalog-feed.csv`).
+- 503 "Katalog sedang disiapkan": no file has been written yet. The feed stops changing (old file served) when a build fails or most catalog photos are missing (after moving the product disk without `product-catalog/`, a storage outage); the scheduler output says `Catalog feed not written`. Meta keeps the catalog it has. Run `php artisan qammaris:catalog-images` / `qammaris:catalog-feed` by hand to see the counts.
 
 ## Rollback
 

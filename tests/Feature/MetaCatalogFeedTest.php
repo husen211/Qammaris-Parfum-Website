@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Http\Controllers\Feeds\MetaCatalogFeedController;
+use App\Console\Commands\GenerateMetaCatalogFeed;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Product;
@@ -12,7 +12,6 @@ use App\Services\ProductCatalogImages;
 use App\Support\MetaCatalogFeed;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -30,6 +29,7 @@ class MetaCatalogFeedTest extends TestCase
         parent::setUp();
         config(['media.product_disk' => self::DISK]);
         Storage::fake(self::DISK);
+        Storage::fake(GenerateMetaCatalogFeed::DISK);
         $this->brand = Brand::create(['name' => 'mykonos', 'slug' => 'mykonos', 'is_active' => true]);
     }
 
@@ -38,7 +38,7 @@ class MetaCatalogFeedTest extends TestCase
         $category = Category::create(['name' => 'Extrait de Parfum', 'is_active' => true]);
         $pink = $this->product('Pink Drops 50ml', [
             'category_id' => $category->id, 'gender' => 'Wanita',
-            'description' => "Strawberry milk.\r\n\r\n\r\n<b>No. BPOM</b> : NA18240605702",
+            'description' => "Strawberry milk.\r\n\r\n\r\nNo. BPOM : NA18240605702",
             'fragrance_notes' => ['top' => ['Strawberry', 'Almond'], 'middle' => ['Milk'], 'base' => []],
         ], price: 189000, volume: 50);
         $sale = $this->product('Reflection 100ml', ['compare_at_price' => 550000, 'gender' => 'Unisex'], price: 415000);
@@ -47,6 +47,7 @@ class MetaCatalogFeedTest extends TestCase
         $this->product('Mayfair 50 ml', ['compare_at_price' => 100000], price: 245000);
 
         $this->artisan('qammaris:catalog-images')->assertSuccessful();
+        $this->artisan('qammaris:catalog-feed')->expectsOutput('Catalog feed: 5 products.')->assertSuccessful();
         // Production headers (outside production every response is "noindex, nofollow").
         $this->app['env'] = 'production';
         $response = $this->get('/feeds/meta-catalog.csv')->assertOk()
@@ -101,6 +102,7 @@ class MetaCatalogFeedTest extends TestCase
         $this->artisan('qammaris:catalog-images')
             ->expectsOutput('Catalog photos: 5 created, 0 already there, 0 skipped, 1 failed.')->assertSuccessful();
 
+        $this->artisan('qammaris:catalog-feed')->assertSuccessful();
         $this->assertSame(['Pink Drops 50ml', 'Testerossa 50ml'], array_column($this->parse($this->get('/feeds/meta-catalog.csv')->getContent()), 'title'));
         // Tester and unpublished photos are never converted.
         $files = Storage::disk(self::DISK)->allFiles('product-catalog');
@@ -108,43 +110,37 @@ class MetaCatalogFeedTest extends TestCase
         $this->assertNotContains('product-catalog/draft-product.webp.jpg', $files);
     }
 
-    public function test_feed_is_refused_not_emptied_while_most_catalog_photos_are_missing_and_rebuilt_every_ten_minutes(): void
+    public function test_a_build_that_would_drop_most_products_keeps_the_previous_file(): void
     {
         $this->product('Pink Drops 50ml');
 
-        // Meta replaces the catalog with every fetch: a refused fetch keeps WhatsApp as it was, and nothing is cached.
+        // No file yet and no catalog photo yet: nothing is written and the URL asks Meta to come back later.
+        $this->artisan('qammaris:catalog-feed')->assertFailed();
         $this->get('/feeds/meta-catalog.csv')->assertStatus(503)->assertHeader('Retry-After', '600');
-        $this->assertFalse(Cache::has(MetaCatalogFeedController::CACHE_KEY));
         $this->artisan('qammaris:catalog-images')->assertSuccessful();
-        // A refusal is rebuilt at most once a minute, however often the URL is asked.
-        $this->get('/feeds/meta-catalog.csv')->assertStatus(503);
-        $this->travel(61)->seconds();
+        $this->artisan('qammaris:catalog-feed')->assertSuccessful();
         $this->assertCount(1, $this->parse($this->get('/feeds/meta-catalog.csv')->assertOk()->getContent()));
 
-        // A new product whose photo is not converted yet: the cached file stays for 10 minutes, then it waits outside.
+        // Two new products whose photos are not converted yet would leave 1 of 3: Meta keeps getting the old file.
         $this->product('Reflection 100ml');
-        $this->assertCount(1, $this->parse($this->get('/feeds/meta-catalog.csv')->getContent()));
         $this->product('Mayfair 50 ml');
-        $this->travel(11)->minutes();
-        $this->get('/feeds/meta-catalog.csv')->assertStatus(503);
+        $this->artisan('qammaris:catalog-feed')->assertFailed();
+        $this->assertCount(1, $this->parse($this->get('/feeds/meta-catalog.csv')->getContent()));
         $this->artisan('qammaris:catalog-images')->assertSuccessful();
-        $this->travel(61)->seconds();
-        $this->assertCount(3, $this->parse($this->get('/feeds/meta-catalog.csv')->assertOk()->getContent()));
+        $this->artisan('qammaris:catalog-feed')->assertSuccessful();
+        $this->assertCount(3, $this->parse($this->get('/feeds/meta-catalog.csv')->getContent()));
     }
 
-    public function test_photos_that_can_never_be_converted_do_not_hold_the_feed_back(): void
+    public function test_legacy_remote_photo_urls_do_not_count_against_the_photo_share(): void
     {
         $this->product('Pink Drops 50ml');
-        $this->product('Broken one', photo: 'not an image');
-        $this->product('Broken two', photo: 'not an image');
-        $remote = $this->product('Remote photo', photo: false);
-        ProductImage::create(['product_id' => $remote->id, 'image_path' => 'https://cdn.example.test/a.webp', 'is_primary' => true, 'sort_order' => 0]);
-        $lost = $this->product('Lost original', photo: false);
-        ProductImage::create(['product_id' => $lost->id, 'image_path' => 'products/lost.webp', 'is_primary' => true, 'sort_order' => 0]);
-
+        foreach (['Remote one', 'Remote two'] as $name) {
+            $remote = $this->product($name, photo: false);
+            ProductImage::create(['product_id' => $remote->id, 'image_path' => 'https://cdn.example.test/'.$remote->slug.'.webp', 'is_primary' => true, 'sort_order' => 0]);
+        }
         $this->artisan('qammaris:catalog-images')->assertSuccessful();
 
-        $this->assertSame(['Pink Drops 50ml'], array_column($this->parse($this->get('/feeds/meta-catalog.csv')->assertOk()->getContent()), 'title'));
+        $this->artisan('qammaris:catalog-feed')->expectsOutput('Catalog feed: 1 products.')->assertSuccessful();
     }
 
     public function test_each_run_continues_after_the_last_checked_photo(): void
@@ -165,10 +161,12 @@ class MetaCatalogFeedTest extends TestCase
     {
         $this->product('Pink Drops 50ml');
         $this->artisan('qammaris:catalog-images')->assertSuccessful();
+        $this->artisan('qammaris:catalog-feed')->assertSuccessful();
+        $before = $this->get('/feeds/meta-catalog.csv')->getContent();
         config(['media.product_catalog_image_directory' => '../outside']);
 
-        $this->get('/feeds/meta-catalog.csv')->assertStatus(503);
-        $this->assertFalse(Cache::has(MetaCatalogFeedController::CACHE_KEY));
+        $this->artisan('qammaris:catalog-feed')->assertFailed();
+        $this->assertSame($before, $this->get('/feeds/meta-catalog.csv')->assertOk()->getContent());
     }
 
     public function test_a_jpeg_original_stands_in_until_its_copy_exists(): void
@@ -177,6 +175,7 @@ class MetaCatalogFeedTest extends TestCase
         Storage::disk(self::DISK)->put('products/pink.jpg', $this->image(800, 800, 'png'));
         ProductImage::create(['product_id' => $product->id, 'image_path' => 'products/pink.jpg', 'is_primary' => true, 'sort_order' => 0]);
 
+        $this->artisan('qammaris:catalog-feed')->assertSuccessful();
         $rows = $this->parse($this->get('/feeds/meta-catalog.csv')->assertOk()->getContent());
 
         $this->assertStringEndsWith('/products/pink.jpg', $rows[0]['image_link']);
@@ -185,15 +184,17 @@ class MetaCatalogFeedTest extends TestCase
     public function test_links_use_the_configured_site_address_and_text_cannot_start_a_formula(): void
     {
         config(['app.url' => 'https://qammarisparfum.test']);
-        $product = $this->product('= =HYPERLINK("http://x","Klik")', ['description' => "-\t+cmd"]);
+        $product = $this->product('= =HYPERLINK("http://x","Klik")', ['description' => "-\t+cmd <6 jam> & lebih"]);
         $this->artisan('qammaris:catalog-images')->assertSuccessful();
+        $this->artisan('qammaris:catalog-feed')->assertSuccessful();
 
-        $rows = $this->parse($this->get('http://evil.example/feeds/meta-catalog.csv')->assertOk()->getContent());
+        $rows = $this->parse($this->get('/feeds/meta-catalog.csv')->assertOk()->getContent());
 
         $this->assertSame('https://qammarisparfum.test/products/'.$product->slug, $rows[0]['link']);
         $this->assertSame('HYPERLINK("http://x","Klik")', $rows[0]['title']);
         // The cell starts with the brand line; the description text loses its own leading formula characters too.
-        $this->assertSame("Mykonos, 100 ml.\n\ncmd", $rows[0]['description']);
+        // Plain text as the page shows it: "<" and "&" stay.
+        $this->assertSame("Mykonos, 100 ml.\n\ncmd <6 jam> & lebih", $rows[0]['description']);
     }
 
     public function test_catalog_photo_is_a_square_white_jpeg_between_500_and_1024_px(): void
@@ -219,15 +220,16 @@ class MetaCatalogFeedTest extends TestCase
         $this->assertSame(ProductCatalogImages::EXISTS, $images->generate('products/wide.png'));
     }
 
-    public function test_command_is_scheduled_every_minute_without_overlap(): void
+    public function test_photos_every_minute_and_the_feed_every_ten_minutes_without_overlap(): void
     {
-        $event = collect(app(Schedule::class)->events())
-            ->first(fn ($event) => str_contains((string) $event->command, 'qammaris:catalog-images'));
+        foreach (['qammaris:catalog-images' => '* * * * *', 'qammaris:catalog-feed' => '*/10 * * * *'] as $command => $expression) {
+            $event = collect(app(Schedule::class)->events())->first(fn ($event) => str_contains((string) $event->command, $command));
 
-        $this->assertNotNull($event);
-        $this->assertSame('* * * * *', $event->expression);
-        $this->assertTrue($event->withoutOverlapping);
-        $this->assertSame(10, $event->expiresAt);
+            $this->assertNotNull($event, $command);
+            $this->assertSame($expression, $event->expression);
+            $this->assertTrue($event->withoutOverlapping);
+            $this->assertSame(10, $event->expiresAt);
+        }
     }
 
     private function product(string $name, array $state = [], int $price = 150000, int $volume = 100, bool $offer = true, bool|string $photo = true): Product

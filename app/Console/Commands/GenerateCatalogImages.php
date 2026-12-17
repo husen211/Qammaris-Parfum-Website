@@ -44,7 +44,8 @@ class GenerateCatalogImages extends Command
 
         $after = (int) Cache::get(self::CURSOR_KEY, 0);
         $last = $after;
-        $finished = true;
+        // Only a pass that reaches the end starts over; a limit, deadline or error resumes after $last.
+        $finished = false;
 
         try {
             $primaries = ProductImage::query()
@@ -55,9 +56,10 @@ class GenerateCatalogImages extends Command
                 ->with('product:id,name')
                 ->lazyById(200);
 
+            $stopped = false;
             foreach ($primaries as $image) {
                 if ($limit <= $counts[ProductCatalogImages::CREATED] + $counts[ProductCatalogImages::FAILED] || microtime(true) >= $deadline) {
-                    $finished = false;
+                    $stopped = true;
                     break;
                 }
                 $last = $image->id;
@@ -70,6 +72,7 @@ class GenerateCatalogImages extends Command
                     Log::warning('product.catalog_image_failed', ['product_image_id' => $image->id]);
                 }
             }
+            $finished = ! $stopped;
         } finally {
             if ($canLimit) {
                 set_time_limit($previousLimit);
