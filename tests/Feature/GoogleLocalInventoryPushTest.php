@@ -24,6 +24,7 @@ class GoogleLocalInventoryPushTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->withoutVite();
         Storage::fake(GenerateMetaCatalogFeed::DISK);
         Cache::flush();
         $this->keyPath = tempnam(sys_get_temp_dir(), 'gmc');
