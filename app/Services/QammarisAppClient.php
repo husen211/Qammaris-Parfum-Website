@@ -109,6 +109,56 @@ class QammarisAppClient
     }
 
     /**
+     * STOCK-01 (Owner 2026-12-18): shelf stock per App product, to refuse a cart above it. Server to server only; the
+     * number is never shown to a customer. `null` = the App does not sell that product (unknown, inactive or merged).
+     *
+     * @param  list<string>  $ids  App product UUIDs (at most 50)
+     * @return array<string, ?int> UUID => stock
+     *
+     * @throws RuntimeException when the App is not configured, cannot answer, or answers something else
+     */
+    public function stock(array $ids): array
+    {
+        if (! $this->configured()) {
+            throw new RuntimeException('qammaris_app_not_configured');
+        }
+        $ids = array_values(array_unique($ids));
+        if ($ids === [] || count($ids) > 50) {
+            throw new RuntimeException('qammaris_app_invalid_stock_request');
+        }
+
+        try {
+            $response = Http::acceptJson()->asJson()
+                ->withHeaders(['X-Api-Key' => config('qammaris_app.api_key')])
+                ->connectTimeout(2)->timeout(4)
+                ->withOptions(['allow_redirects' => false])
+                ->post(rtrim(config('qammaris_app.base_url'), '/').'/products/stock', ['ids' => $ids]);
+            if (! $response->successful() || strlen($response->body()) > 16384) {
+                throw new RuntimeException('invalid_response');
+            }
+            $data = $response->json('data');
+        } catch (Throwable) {
+            // Do not retain HTTP exceptions: they can contain the key.
+            throw new RuntimeException('qammaris_app_stock_unavailable');
+        }
+
+        $stock = [];
+        foreach (is_array($data) ? $data : [] as $row) {
+            $id = is_array($row) ? ($row['id'] ?? null) : null;
+            $quantity = is_array($row) && array_key_exists('stock_qty', $row) ? $row['stock_qty'] : false;
+            if (! is_string($id) || ! in_array($id, $ids, true) || ! ($quantity === null || (is_int($quantity) && $quantity >= 0))) {
+                throw new RuntimeException('qammaris_app_invalid_stock');
+            }
+            $stock[$id] = $quantity;
+        }
+        if (count($stock) !== count($ids)) {
+            throw new RuntimeException('qammaris_app_invalid_stock');
+        }
+
+        return $stock;
+    }
+
+    /**
      * MEMBER-01: the member tier of a WhatsApp number and whether that tier has free local ongkir (contract:
      * docs/integrations/MEMBER_BENEFITS_V1_DRAFT.md). The number goes in the body, never in a URL. The App answers
      * `member: false` for a number it does not know; it never sends a name, points or spend.

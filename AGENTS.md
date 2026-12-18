@@ -56,7 +56,7 @@ Do not assume production facts that are marked unknown.
 - Different sizes are normally separate catalog products.
 - SKU is optional for human entry; internal IDs remain stable.
 - Publication and availability are separate concerns.
-- Connected availability follows Qammaris App without expiry or outage downgrade; it does not provide numeric inventory or reserve quantities.
+- Connected availability follows Qammaris App without expiry or outage downgrade; it does not reserve quantities. The numeric App stock is only read server-side to refuse a cart above it (STOCK-01) and is never shown.
 - Qammaris App UUIDs identify connected products. New visible UUIDs become drafts; accepted valid source prices update connected offers automatically. Human publication remains separate.
 - Shopee enriches descriptions/photos through reviewed imports; manual uploads use the configured persistent Laravel product disk.
 - Sold-out products remain discoverable unless separately archived.

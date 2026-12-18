@@ -1,0 +1,26 @@
+# ADR-071 — The cart refuses a quantity above Qammaris App stock
+
+Status: accepted within STOCK-01 (Owner 2026-12-18, project thread "Tolak checkout Website melebihi stok").
+
+## Context
+
+The Owner tested a checkout of 16 bottles of a product with far less on the shelf: the Website accepted it and only showed "Stok dicek admin dulu". He wants no one to be able to order (and pay) more than the store has, without showing the stock number: ordering 5 of 5 works, 6 of 5 does not. Since the POS cutover Qammaris App keeps the real shelf count in MySQL (`products.stock_qty`), but the feed only sends Tersedia/Habis, and the Website rule was "quantity is not a reservation or proof of stock".
+
+## Decision
+
+- **Live check, not a stored number.** A new App endpoint `POST /api/public/v1/products/stock` (same machine key as the feed) answers the shelf count per App UUID (negative = 0; unknown, inactive or merged = null; Mongo catalog = 503). The Website asks it when a product is added, a quantity raised, checkout opened and the order made. Nothing is stored on the Website, so a stale feed cannot let an order through.
+- **Free stock = shelf minus confirmed orders still on the shelf.** The App cuts stock for a Website order only when it is packed, handed over or its keep is set aside. An `active` order (confirmed by Staff Order) before that point still needs its goods, so the Website subtracts those quantities itself (it owns the order data). Draft checkouts are not counted: no reservation for orders nobody confirmed; Staff Order still checks stock at Konfirmasi, and unpaid orders expire after 48 hours.
+- **The customer sees only "Stok tidak cukup" / "Stok habis"**, never the number. Lowering a quantity is always allowed so a cart above stock can be fixed.
+- **Fail open.** If the App does not answer (or answers another shape), the switch `ORDERS_STOCK_CHECK` is off, or the product is not linked to the App, nothing is refused and the earlier flow (admin checks stock for 2 pcs or more) stays. Losing sales during an App outage was judged worse than a rare manual stock check.
+
+## Alternatives not taken
+
+- **Numeric stock in the product feed.** Feed delay (scheduler, safe delay) would leave minutes where the stored number is wrong; it also spreads a number the Owner does not want shown.
+- **Reserving stock at checkout.** Abandoned checkouts would block real buyers and the POS, and the App does not model website reservations.
+- **Refusing when the App is down.** Would stop all Website orders during an App outage.
+
+## Consequences
+
+- One small App call per cart change/checkout; the App sees only UUIDs.
+- The POS can still sell the last bottle while a confirmed Website order waits to be packed (the App does not know about the hold); that case is unchanged.
+- Orders of 2 pcs or more still wait for the admin stock check before payment. Letting a checked quantity pay directly is a separate Owner decision.

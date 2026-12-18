@@ -1,0 +1,212 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Brand;
+use App\Models\Category;
+use App\Models\OnlineOrder;
+use App\Models\Product;
+use App\Models\ProductExternalIdentity;
+use App\Models\ProductVariant;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\RateLimiter;
+use Tests\TestCase;
+
+/** STOCK-01 (Owner 2026-12-18): the cart and checkout refuse a quantity above Qammaris App stock. Synthetic data. */
+class CheckoutStockTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const BASE = 'https://api.qammarisapp.test/api/public/v1';
+
+    /** @var array<string, ?int> App UUID => shelf stock the fake App answers */
+    private array $shelf = [];
+
+    private bool $appDown = false;
+
+    private ?array $rawAnswer = null;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutVite();
+        Queue::fake();
+        RateLimiter::clear('checkout-min|127.0.0.1');
+        config([
+            'orders.v2_enabled' => true, 'orders.website_checkout' => true, 'orders.simple_ux' => true, 'orders.stock_check' => true,
+            'qammaris_app.base_url' => self::BASE, 'qammaris_app.api_key' => 'synthetic-website-key', 'qammaris_app.webhook_secret' => 'synthetic-webhook-secret',
+        ]);
+        Http::fake([self::BASE.'/products/stock' => function (Request $request) {
+            if ($this->appDown) {
+                return Http::response(['message' => 'down'], 500);
+            }
+            if ($this->rawAnswer !== null) {
+                return Http::response($this->rawAnswer);
+            }
+
+            return Http::response(['data' => array_map(fn ($id) => ['id' => $id, 'stock_qty' => $this->shelf[$id] ?? null], $request['ids'])]);
+        }]);
+    }
+
+    public function test_adding_above_stock_is_refused_without_showing_the_number(): void
+    {
+        $variant = $this->variant('Oud Sintetis', 5);
+
+        $this->postJson(route('cart.add'), ['variant_id' => $variant->id, 'quantity' => 5])->assertOk();
+        $refused = $this->postJson(route('cart.add'), ['variant_id' => $variant->id, 'quantity' => 1])
+            ->assertStatus(422)->assertJson(['success' => false, 'message' => 'Stok tidak cukup.']);
+        $this->assertStringNotContainsString('5', (string) $refused->json('message'));
+        $this->assertSame(5, session("cart.{$variant->id}.quantity"));
+        Http::assertSent(fn (Request $request) => $request->hasHeader('X-Api-Key', 'synthetic-website-key')
+            && $request['ids'] === [$this->uuid($variant)]);
+    }
+
+    public function test_stock_zero_says_sold_out(): void
+    {
+        $variant = $this->variant('Musk Sintetis', 0);
+
+        $this->postJson(route('cart.add'), ['variant_id' => $variant->id, 'quantity' => 1])
+            ->assertStatus(422)->assertJson(['message' => 'Stok habis.']);
+        $this->assertNull(session('cart'));
+    }
+
+    public function test_raising_above_stock_is_refused_and_lowering_is_always_allowed(): void
+    {
+        $variant = $this->variant('Amber Sintetis', 5);
+        $this->withSession(['cart' => [$variant->id => ['variant_id' => $variant->id, 'quantity' => 6]]]);
+
+        // Stock fell below what is already in the cart: the page marks it and checkout stays closed.
+        $this->get(route('cart.index'))->assertOk()->assertSee('Stok tidak cukup')->assertSee('Kurangi jumlah produk yang stoknya tidak cukup.')
+            ->assertDontSee(route('cart.checkout.show'));
+        $this->putJson(route('cart.update', $variant->id), ['quantity' => 7])->assertStatus(422)->assertJson(['message' => 'Stok tidak cukup.']);
+        $this->get(route('cart.checkout.show'))->assertRedirect(route('cart.index'))->assertSessionHas('error', 'Stok tidak cukup. Kurangi jumlah di keranjang.');
+
+        $this->putJson(route('cart.update', $variant->id), ['quantity' => 5])->assertOk();
+        $this->get(route('cart.index'))->assertOk()->assertDontSee('Stok tidak cukup')->assertSee(route('cart.checkout.show'));
+        $this->putJson(route('cart.update', $variant->id), ['quantity' => 6])->assertStatus(422);
+    }
+
+    public function test_the_order_is_refused_when_stock_falls_after_the_review(): void
+    {
+        $variant = $this->variant('Citrus Sintetis', 5);
+        $this->review([$variant->id => 5]);
+        $this->shelf[$this->uuid($variant)] = 4;
+
+        $this->post(route('cart.checkout'), $this->form())->assertRedirect(route('cart.index'))
+            ->assertSessionHas('error', 'Stok tidak cukup. Kurangi jumlah di keranjang.');
+        $this->assertSame(0, OnlineOrder::count());
+
+        $this->shelf[$this->uuid($variant)] = 5;
+        $this->post(route('cart.checkout'), $this->form())->assertRedirect();
+        $this->assertSame(5, OnlineOrder::sole()->items->sole()->quantity);
+    }
+
+    public function test_confirmed_orders_not_yet_packed_hold_their_quantity_drafts_and_packed_orders_do_not(): void
+    {
+        $variant = $this->variant('Rose Sintetis', 5);
+        $this->review([$variant->id => 3]);
+        $this->post(route('cart.checkout'), $this->form())->assertRedirect();
+        $order = OnlineOrder::sole();
+
+        // Draft (not confirmed by staff yet): no hold, the next customer may still take all 5.
+        $this->assertCanAdd($variant, 5);
+
+        // Confirmed by staff, still on the shelf: 3 held, 2 left.
+        $order->forceFill(['lifecycle' => 'active', 'preparation_status' => 'not_started', 'handover_status' => 'pending'])->save();
+        $this->assertCanAdd($variant, 2);
+        $this->postJson(route('cart.add'), ['variant_id' => $variant->id, 'quantity' => 3])->assertStatus(422);
+
+        // Keep with goods set aside: the App already took them off the shelf.
+        $order->forceFill(['keep_status' => 'active', 'keep_stock_confirmed_at' => now()])->save();
+        $this->assertCanAdd($variant, 5);
+
+        // Packed: the App already took them off the shelf, so the shelf count alone decides.
+        $order->forceFill(['keep_status' => null, 'keep_stock_confirmed_at' => null, 'preparation_status' => 'packed'])->save();
+        $this->assertCanAdd($variant, 5);
+    }
+
+    public function test_when_the_app_cannot_answer_or_the_switch_is_off_nothing_is_refused(): void
+    {
+        $variant = $this->variant('Vanilla Sintetis', 1);
+        $this->appDown = true;
+        $this->postJson(route('cart.add'), ['variant_id' => $variant->id, 'quantity' => 3])->assertOk();
+        $this->get(route('cart.checkout.show'))->assertOk();
+
+        $this->appDown = false;
+        config(['orders.stock_check' => false]);
+        $sent = count(Http::recorded());
+        $this->putJson(route('cart.update', $variant->id), ['quantity' => 4])->assertOk();
+        $this->get(route('cart.index'))->assertOk()->assertDontSee('Stok tidak cukup');
+        $this->assertCount($sent, Http::recorded(), 'switch off: the App is not asked');
+    }
+
+    public function test_products_not_linked_to_the_app_are_not_checked(): void
+    {
+        $variant = $this->variant('Manual Sintetis', null, linked: false);
+
+        $this->postJson(route('cart.add'), ['variant_id' => $variant->id, 'quantity' => 9])->assertOk();
+        Http::assertNothingSent();
+    }
+
+    public function test_an_app_answer_in_another_shape_is_not_trusted_and_refuses_nothing(): void
+    {
+        $variant = $this->variant('Kayu Sintetis', 1);
+        $this->rawAnswer = ['data' => [['id' => $this->uuid($variant), 'stock_qty' => -3]]];
+
+        $this->postJson(route('cart.add'), ['variant_id' => $variant->id, 'quantity' => 2])->assertOk();
+    }
+
+    private function assertCanAdd(ProductVariant $variant, int $quantity): void
+    {
+        session()->forget('cart');
+        $this->postJson(route('cart.add'), ['variant_id' => $variant->id, 'quantity' => $quantity])->assertOk();
+        session()->forget('cart');
+        $this->postJson(route('cart.add'), ['variant_id' => $variant->id, 'quantity' => $quantity + 1])->assertStatus(422);
+        session()->forget('cart');
+    }
+
+    private function review(array $lines): void
+    {
+        $cart = [];
+        foreach ($lines as $id => $quantity) {
+            $cart[$id] = ['variant_id' => $id, 'quantity' => $quantity];
+        }
+        $this->withSession(['cart' => $cart])->get(route('cart.checkout.show'))->assertOk();
+    }
+
+    private function form(): array
+    {
+        return [
+            'customer_name' => 'Pembeli Sintetis', 'customer_phone' => '080000000101', 'delivery' => 'pickup',
+            'customer_address' => 'Tidak dipakai', 'packaging' => 'paperbag', 'payment_preference' => 'qris',
+            'shipping_payment' => 'added_to_transfer', 'checkout_quote' => session('checkout_quote'), 'checkout_key' => session('checkout_key'),
+        ];
+    }
+
+    private function uuid(ProductVariant $variant): string
+    {
+        return sprintf('00000000-0000-4000-8000-%012d', $variant->product_id);
+    }
+
+    private function variant(string $name, ?int $shelf, bool $linked = true): ProductVariant
+    {
+        $brand = Brand::firstOrCreate(['name' => 'Brand Sintetis'], ['is_active' => true]);
+        $category = Category::firstOrCreate(['name' => 'EDP']);
+        $product = Product::create([
+            'brand_id' => $brand->id, 'category_id' => $category->id, 'name' => $name, 'description' => 'Sintetis.',
+            'base_price' => 100000, 'gender' => 'Unisex', 'is_active' => true, 'publication_status' => Product::PUBLICATION_PUBLISHED,
+            'availability_status' => 'available', 'availability_source' => $linked ? 'qammaris_app' : null,
+            'availability_checked_at' => now(),
+        ]);
+        $variant = ProductVariant::create(['product_id' => $product->id, 'volume' => 50, 'price' => 100000, 'sku' => 'STK-'.uniqid(), 'stock' => 5, 'is_active' => true]);
+        if ($linked) {
+            $product->externalIdentities()->create(['provider' => ProductExternalIdentity::PROVIDER_QAMMARIS_APP, 'external_product_id' => $this->uuid($variant)]);
+            $this->shelf[$this->uuid($variant)] = $shelf;
+        }
+
+        return $variant;
+    }
+}
