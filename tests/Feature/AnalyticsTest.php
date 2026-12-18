@@ -15,11 +15,13 @@ class AnalyticsTest extends TestCase
 
     private const VERIFICATION = 'aBcDeF0123456789_-xyz';
 
+    private const MERCHANT_VERIFICATION = 'MerchantCode0123456789_-';
+
     protected function setUp(): void
     {
         parent::setUp();
         $this->withoutVite();
-        config(['analytics.cloudflare_token' => self::TOKEN, 'analytics.google_site_verification' => self::VERIFICATION]);
+        config(['analytics.cloudflare_token' => self::TOKEN, 'analytics.google_site_verification' => self::VERIFICATION, 'analytics.google_merchant_verification' => self::MERCHANT_VERIFICATION]);
     }
 
     public function test_public_pages_carry_the_beacon_and_verification_tag_in_production(): void
@@ -28,8 +30,19 @@ class AnalyticsTest extends TestCase
         foreach (['/', '/products', '/blog', '/cart'] as $path) {
             $this->get($path)->assertOk()
                 ->assertSee('<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon=\'{"token": "'.self::TOKEN.'"}\'></script>', false)
-                ->assertSee('<meta name="google-site-verification" content="'.self::VERIFICATION.'">', false);
+                ->assertSee('<meta name="google-site-verification" content="'.self::VERIFICATION.'">', false)
+                ->assertSee('<meta name="google-site-verification" content="'.self::MERCHANT_VERIFICATION.'">', false);
         }
+    }
+
+    public function test_the_store_merchant_center_code_ships_by_default_and_is_not_repeated(): void
+    {
+        $this->app['env'] = 'production';
+        config(['analytics.google_merchant_verification' => (require config_path('analytics.php'))['google_merchant_verification']]);
+        $this->get('/store/retur')->assertSee('<meta name="google-site-verification" content="daUCE-LdLhXKg9V3JmWbUQEe8wkxyzlEE164qdkFhyw">', false);
+
+        config(['analytics.google_merchant_verification' => self::VERIFICATION]);
+        $this->assertSame(1, substr_count($this->get('/')->getContent(), 'google-site-verification'));
     }
 
     public function test_order_links_admin_and_other_environments_never_load_it(): void
@@ -50,10 +63,10 @@ class AnalyticsTest extends TestCase
     public function test_missing_or_malformed_values_render_nothing(): void
     {
         $this->app['env'] = 'production';
-        config(['analytics.cloudflare_token' => null, 'analytics.google_site_verification' => '']);
+        config(['analytics.cloudflare_token' => null, 'analytics.google_site_verification' => '', 'analytics.google_merchant_verification' => null]);
         $this->get('/')->assertDontSee('cloudflareinsights')->assertDontSee('google-site-verification');
 
-        config(['analytics.cloudflare_token' => 'x"><script>alert(1)</script>', 'analytics.google_site_verification' => '"><img src=x>']);
+        config(['analytics.cloudflare_token' => 'x"><script>alert(1)</script>', 'analytics.google_site_verification' => '"><img src=x>', 'analytics.google_merchant_verification' => '"><b>']);
         $this->get('/')->assertDontSee('cloudflareinsights')->assertDontSee('google-site-verification')->assertDontSee('alert(1)', false);
     }
 }
