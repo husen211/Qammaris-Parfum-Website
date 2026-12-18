@@ -123,6 +123,66 @@ class MetaCatalogFeedTest extends TestCase
         $this->assertStringStartsWith($google[2]['title'], $meta[2]['title']);
     }
 
+    public function test_local_inventory_file_lists_the_same_products_for_the_store(): void
+    {
+        config(['services.google_merchant.store_code' => '07106405677633959709']);
+        $this->product('Pink Drops 50ml', ['availability_source' => 'qammaris_app']);
+        $this->product('Inception 100ml', ['availability_status' => Product::AVAILABILITY_SOLD_OUT, 'availability_source' => 'qammaris_app']);
+        $this->product('Online only 50ml', ['availability_source' => 'manual', 'availability_checked_at' => now()]);
+        $this->product('Tester Khamrah 100ml', ['availability_source' => 'qammaris_app']);
+
+        $this->get('/feeds/google-local-inventory.txt')->assertStatus(503);
+        $this->artisan('qammaris:catalog-images')->assertSuccessful();
+        $this->artisan('qammaris:catalog-feed')->assertSuccessful();
+        $this->app['env'] = 'production';
+        $response = $this->get('/feeds/google-local-inventory.txt')->assertOk()
+            ->assertHeader('Content-Type', 'text/tab-separated-values; charset=UTF-8')
+            ->assertHeader('X-Robots-Tag', 'noindex')
+            ->assertCookieMissing(config('session.cookie'));
+        $this->app['env'] = 'testing';
+        $local = $this->parse($response->getContent(), "\t");
+        $google = $this->parse($this->get('/feeds/google-merchant.txt')->getContent(), "\t");
+
+        $this->assertSame(MetaCatalogFeed::GOOGLE_LOCAL_COLUMNS, array_keys($local[0]));
+        $this->assertCount(3, $google);
+        // Only App-linked products: their status is the store shelf; a manual Website product may not be in the store.
+        $this->assertSame(array_slice(array_column($google, 'id'), 0, 2), array_column($local, 'id'), 'testers stay out');
+        $this->assertSame(['in_stock', 'out_of_stock'], array_column($local, 'availability'));
+        $this->assertSame(['07106405677633959709', '07106405677633959709'], array_column($local, 'store_code'));
+    }
+
+    public function test_local_inventory_file_follows_the_build_even_when_it_shrinks(): void
+    {
+        config(['services.google_merchant.store_code' => 'S1']);
+        foreach (['One 50ml', 'Two 50ml', 'Three 50ml'] as $name) {
+            $this->product($name);
+        }
+        $this->artisan('qammaris:catalog-images')->assertSuccessful();
+        $this->artisan('qammaris:catalog-feed')->assertSuccessful();
+
+        // Fewer lines only means fewer products "in store"; keeping the old file would keep claiming stale stock.
+        Product::query()->update(['availability_source' => 'manual', 'availability_checked_at' => now()]);
+        $this->artisan('qammaris:catalog-feed')->assertSuccessful();
+        $this->assertSame("store_code\tid\tavailability\n", $this->get('/feeds/google-local-inventory.txt')->getContent());
+        $this->assertCount(3, $this->parse($this->get('/feeds/google-merchant.txt')->getContent(), "\t"));
+    }
+
+    public function test_no_store_code_writes_no_local_inventory_file(): void
+    {
+        config(['services.google_merchant.store_code' => 'S1']);
+        $this->product('Pink Drops 50ml', ['availability_source' => 'qammaris_app']);
+        $this->artisan('qammaris:catalog-images')->assertSuccessful();
+        $this->artisan('qammaris:catalog-feed')->assertSuccessful();
+        $this->get('/feeds/google-local-inventory.txt')->assertOk();
+
+        // Clearing the code removes the old file instead of serving stale store stock.
+        config(['services.google_merchant.store_code' => '']);
+        $this->artisan('qammaris:catalog-feed')->assertSuccessful();
+
+        $this->get('/feeds/google-merchant.txt')->assertOk();
+        $this->get('/feeds/google-local-inventory.txt')->assertStatus(503);
+    }
+
     public function test_testers_hidden_unpriced_unbranded_and_photo_less_products_stay_out(): void
     {
         $this->product('Pink Drops 50ml');
@@ -171,6 +231,7 @@ class MetaCatalogFeedTest extends TestCase
 
     public function test_a_feed_that_suddenly_lists_far_fewer_products_needs_force(): void
     {
+        config(['services.google_merchant.store_code' => 'S1']);
         foreach (['One 50ml', 'Two 50ml', 'Three 50ml'] as $name) {
             $this->product($name);
         }
@@ -181,6 +242,7 @@ class MetaCatalogFeedTest extends TestCase
         $this->artisan('qammaris:catalog-feed')->assertFailed();
         $this->assertCount(3, $this->parse($this->get('/feeds/meta-catalog.csv')->getContent()));
         $this->assertCount(3, $this->parse($this->get('/feeds/google-merchant.txt')->getContent(), "\t"));
+        $this->assertCount(3, $this->parse($this->get('/feeds/google-local-inventory.txt')->getContent(), "\t"));
         $this->artisan('qammaris:catalog-feed', ['--force' => true])->expectsOutput('Catalog feed: 1 products.')->assertSuccessful();
 
         Product::query()->update(['qammaris_app_hidden' => true]);

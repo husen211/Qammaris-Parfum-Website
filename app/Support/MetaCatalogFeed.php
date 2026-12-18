@@ -32,6 +32,13 @@ final class MetaCatalogFeed
      */
     public const GOOGLE_COLUMNS = [...self::COLUMNS, 'identifier_exists'];
 
+    /**
+     * CAT-GOOGLE-02: in-store availability for the one physical store (free local listings on Google Maps). Price and
+     * the rest come from the product file. Only App-linked products are listed: their Tersedia/Habis is the store's
+     * shelf stock, while a manual Website product's status is set by hand and may not be on the shelf.
+     */
+    public const GOOGLE_LOCAL_COLUMNS = ['store_code', 'id', 'availability'];
+
     private const GOOGLE_TITLE_MAX = 150;
 
     private const TITLE_MAX = 200;
@@ -57,7 +64,8 @@ final class MetaCatalogFeed
     }
 
     /**
-     * @return list<array<string, string>> rows keyed by COLUMNS
+     * @return list<array<string, string>> rows keyed by COLUMNS, plus `in_store` ("1" when availability follows the
+     *                                     store's Qammaris App stock) for the local inventory file
      *
      * @throws RuntimeException when fewer than half of the otherwise listable products with a stored photo have a usable
      *                          catalog photo (copies missing after a storage move or right after release, a wrong disk).
@@ -128,6 +136,24 @@ final class MetaCatalogFeed
         return implode("\n", $lines)."\n";
     }
 
+    /**
+     * CAT-GOOGLE-02: one line per product of the Google file for the given Business Profile store code.
+     *
+     * @param  list<array<string, string>>  $rows  from rows()
+     */
+    public function googleLocalTsv(array $rows, string $storeCode): string
+    {
+        $lines = [implode("\t", self::GOOGLE_LOCAL_COLUMNS)];
+        foreach ($rows as $row) {
+            if (($row['in_store'] ?? '') !== '1') {
+                continue;
+            }
+            $lines[] = implode("\t", [$storeCode, $row['id'], str_replace(' ', '_', $row['availability'])]);
+        }
+
+        return implode("\n", $lines)."\n";
+    }
+
     /** @return array<string, string>|null */
     private function row(Product $product): ?array
     {
@@ -170,6 +196,7 @@ final class MetaCatalogFeed
             'size' => $offer->volume > 0 ? $offer->volume.' ml' : '',
             'product_type' => $this->text((string) $product->category?->name, 750),
             'google_product_category' => self::GOOGLE_CATEGORY,
+            'in_store' => $product->availability_source === 'qammaris_app' ? '1' : '',
         ];
     }
 

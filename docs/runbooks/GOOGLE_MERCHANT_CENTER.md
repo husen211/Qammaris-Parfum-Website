@@ -13,6 +13,21 @@ Website products are listed free on Google (Shopping tab, Images, the store's Ma
 7. Link the Business Profile (Qammaris Perfumes) to show products on Maps.
 8. Wait for the review (usually a few days); check Products → Needs attention.
 
+## Store stock on Maps: free local listings (CAT-GOOGLE-02)
+
+State 2026-12-18: done in Merchant Center (account 5937255460, store Google account):
+
+- Add-ons → Listingan lokal gratis → Indonesia.
+- The Business Profile "Qammaris Perfumes" sits in the Business Manager group **Qammaris** (business.google.com/manager); Merchant Center was created under a second group "Qammaris Perfumes", so linking from Merchant Center said the profile belongs to another group. Fix used: in the group **Qammaris** → Aplikasi dan layanan → Tambahkan layanan → Google Merchant Center → account 5937255460. Merchant Center → Info bisnis → Toko then lists the store as verified (store sync can take up to 24 hours).
+- Product page type: "Halaman produk tanpa ketersediaan di toko" (Google shows in-store price and availability itself).
+- Store code (Business Profile Manager → Bisnis → Kode toko): `07106405677633959709`, shipped as the production default of `GOOGLE_MERCHANT_STORE_CODE` in `config/services.php` (other environments: unset = no local file).
+
+Still to do after the release:
+
+1. Open `https://qammarisparfum.id/feeds/google-local-inventory.txt`: header `store_code	id	availability`, one row per App-linked product of the product file (manual Website products stay out).
+2. Settings → Data sources → add local inventory (supplemental, Indonesia) → file → scheduled fetch from that URL, daily.
+3. Free local listings → Indonesia → "Tambahkan inventaris" turns done after the first fetch; Google may ask for an in-store inventory check (photos or a call).
+
 ## Checks
 
 - The file is tab-delimited, one line per product (description lines joined as sentences); only a value containing a double quote is quoted. Missing GTIN is expected (`identifier_exists` = no).
