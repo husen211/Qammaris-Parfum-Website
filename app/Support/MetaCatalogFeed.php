@@ -26,6 +26,14 @@ final class MetaCatalogFeed
 
     public const GOOGLE_CATEGORY = 'Health & Beauty > Personal Care > Cosmetics > Perfume & Cologne';
 
+    /**
+     * CAT-GOOGLE-01: the same rows for Google Merchant Center, which reads tab-delimited text (not comma CSV). Products
+     * carry no GTIN or MPN in the Website, so `identifier_exists` is "no".
+     */
+    public const GOOGLE_COLUMNS = [...self::COLUMNS, 'identifier_exists'];
+
+    private const GOOGLE_TITLE_MAX = 150;
+
     private const TITLE_MAX = 200;
 
     private const DESCRIPTION_MAX = 5000;
@@ -79,16 +87,42 @@ final class MetaCatalogFeed
     /** @param  list<array<string, string>>|null  $rows  from rows(); built here when omitted */
     public function csv(?array $rows = null): string
     {
+        return $this->delimited(self::COLUMNS, $rows ?? $this->rows(), ',');
+    }
+
+    /**
+     * Tab-delimited Google Merchant Center file from rows(): Google's availability values and a title of at most 150
+     * characters. Values with a tab, line break or quote are quoted with doubled quotes (Google's quoted attributes,
+     * on by default), so description lines stay.
+     *
+     * @param  list<array<string, string>>  $rows  from rows()
+     */
+    public function googleTsv(array $rows): string
+    {
+        return $this->delimited(self::GOOGLE_COLUMNS, array_map(fn (array $row) => [
+            ...$row,
+            'availability' => str_replace(' ', '_', $row['availability']),
+            'title' => rtrim(mb_substr($row['title'], 0, self::GOOGLE_TITLE_MAX)),
+            'identifier_exists' => 'no',
+        ], $rows), "\t");
+    }
+
+    /**
+     * @param  list<string>  $columns
+     * @param  list<array<string, string>>  $rows
+     */
+    private function delimited(array $columns, array $rows, string $separator): string
+    {
         $handle = fopen('php://temp', 'r+b');
-        fputcsv($handle, self::COLUMNS, ',', '"', '');
-        foreach ($rows ?? $this->rows() as $row) {
-            fputcsv($handle, array_map(fn (string $column) => $row[$column], self::COLUMNS), ',', '"', '');
+        fputcsv($handle, $columns, $separator, '"', '');
+        foreach ($rows as $row) {
+            fputcsv($handle, array_map(fn (string $column) => $row[$column], $columns), $separator, '"', '');
         }
         rewind($handle);
-        $csv = (string) stream_get_contents($handle);
+        $text = (string) stream_get_contents($handle);
         fclose($handle);
 
-        return $csv;
+        return $text;
     }
 
     /** @return array<string, string>|null */

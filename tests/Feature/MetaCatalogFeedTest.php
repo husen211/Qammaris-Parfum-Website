@@ -85,6 +85,41 @@ class MetaCatalogFeedTest extends TestCase
         $this->assertSame((string) $sale->id, $rows[1]['id']);
     }
 
+    public function test_google_merchant_file_lists_the_same_products_tab_delimited(): void
+    {
+        $this->product('Pink Drops 50ml', ['description' => "Strawberry \"milk\".\n\nNotes\there", 'compare_at_price' => 200000], price: 189000, volume: 50);
+        $this->product('Inception 100ml', ['availability_status' => Product::AVAILABILITY_SOLD_OUT]);
+        $this->product(str_repeat('Panjang ', 25).'100ml');
+        $this->product('Tester Khamrah 100ml');
+
+        $this->get('/feeds/google-merchant.txt')->assertStatus(503)->assertHeader('Retry-After', '600');
+        $this->artisan('qammaris:catalog-images')->assertSuccessful();
+        $this->artisan('qammaris:catalog-feed')->assertSuccessful();
+        $this->app['env'] = 'production';
+        $response = $this->get('/feeds/google-merchant.txt')->assertOk()
+            ->assertHeader('Content-Type', 'text/tab-separated-values; charset=UTF-8')
+            ->assertHeader('X-Robots-Tag', 'noindex')
+            ->assertCookieMissing(config('session.cookie'));
+        $this->app['env'] = 'testing';
+        $google = $this->parse($response->getContent(), "\t");
+        $meta = $this->parse($this->get('/feeds/meta-catalog.csv')->getContent());
+
+        $this->assertSame(MetaCatalogFeed::GOOGLE_COLUMNS, array_keys($google[0]));
+        $this->assertSame(array_column($meta, 'id'), array_column($google, 'id'));
+        $this->assertCount(3, $google, 'testers stay out of Google as well');
+        // Google's availability spelling, no GTIN/MPN, everything else as in the Meta file (quotes, tab and lines kept).
+        $this->assertSame(['in_stock', 'out_of_stock', 'in_stock'], array_column($google, 'availability'));
+        $this->assertSame(['no', 'no', 'no'], array_column($google, 'identifier_exists'));
+        $this->assertSame("Mykonos, 50 ml.\n\nStrawberry \"milk\".\n\nNotes here", $google[0]['description']);
+        foreach (['price', 'sale_price', 'link', 'image_link', 'brand', 'google_product_category'] as $column) {
+            $this->assertSame($meta[0][$column], $google[0][$column], $column);
+        }
+        // Google allows 150 characters in a title, Meta 200.
+        $this->assertSame(150, mb_strlen($google[2]['title']));
+        $this->assertGreaterThan(150, mb_strlen($meta[2]['title']));
+        $this->assertStringStartsWith($google[2]['title'], $meta[2]['title']);
+    }
+
     public function test_testers_hidden_unpriced_unbranded_and_photo_less_products_stay_out(): void
     {
         $this->product('Pink Drops 50ml');
@@ -142,6 +177,7 @@ class MetaCatalogFeedTest extends TestCase
         Product::where('name', '!=', 'One 50ml')->update(['qammaris_app_hidden' => true]);
         $this->artisan('qammaris:catalog-feed')->assertFailed();
         $this->assertCount(3, $this->parse($this->get('/feeds/meta-catalog.csv')->getContent()));
+        $this->assertCount(3, $this->parse($this->get('/feeds/google-merchant.txt')->getContent(), "\t"));
         $this->artisan('qammaris:catalog-feed', ['--force' => true])->expectsOutput('Catalog feed: 1 products.')->assertSuccessful();
 
         Product::query()->update(['qammaris_app_hidden' => true]);
@@ -271,14 +307,14 @@ class MetaCatalogFeedTest extends TestCase
     }
 
     /** @return list<array<string, string>> */
-    private function parse(string $csv): array
+    private function parse(string $csv, string $separator = ','): array
     {
         $handle = fopen('php://memory', 'r+b');
         fwrite($handle, $csv);
         rewind($handle);
-        $header = fgetcsv($handle, null, ',', '"', '');
+        $header = fgetcsv($handle, null, $separator, '"', '');
         $rows = [];
-        while (($line = fgetcsv($handle, null, ',', '"', '')) !== false) {
+        while (($line = fgetcsv($handle, null, $separator, '"', '')) !== false) {
             $rows[] = array_combine($header, $line);
         }
         fclose($handle);

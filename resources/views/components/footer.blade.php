@@ -81,6 +81,7 @@
             <nav aria-label="Informasi dan keranjang" class="order-1 md:order-2">
                 <ul class="flex flex-wrap gap-x-6">
                     <li><a href="{{ route('store.about') }}" class="footer-link">Tentang Qammaris</a></li>
+                    <li><a href="{{ route('store.returns') }}" class="footer-link">Retur &amp; Garansi</a></li>
                     <li><a href="{{ route('cart.index') }}" class="footer-link">Keranjang</a></li>
                     @include('partials.ga4')
                 </ul>

@@ -27,6 +27,7 @@ class SitemapController extends Controller
                 ['loc' => route('products.index'), 'lastmod' => $catalogUpdated],
                 ['loc' => route('blog.index'), 'lastmod' => $posts->map(fn ($post) => $post->content_updated_at ?? $post->published_at)->max()?->toAtomString()],
                 ['loc' => route('store.about')],
+                ['loc' => route('store.returns')],
                 ['loc' => route('store.location')],
             ];
 
