@@ -2,18 +2,20 @@
 
 namespace App\Actions\Orders;
 
+use App\Models\OnlineOrder;
 use App\Models\OnlineOrderItem;
 use App\Models\ProductExternalIdentity;
 use App\Services\QammarisAppClient;
+use App\Support\OnlineOrderMoney;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
 
 /**
  * STOCK-01 (Owner 2026-12-18): a customer cannot order more than the store has. Stock is Qammaris App's shelf count
  * minus what confirmed Website orders still need: an active order takes goods off the shelf in the App only when it is
- * packed, handed over or its keep is set aside, so until then its quantity is counted here. STOCK-02: a draft checkout
- * whose line the App confirmed may be paid before Konfirmasi, so that line is counted too until the draft is confirmed or
- * cancelled (unpaid ones expire, ORD-15); other drafts are not counted. The count is never shown to the customer.
+ * packed, handed over or its keep is set aside, so until then its quantity is counted here. STOCK-02: a draft the
+ * customer may pay before Konfirmasi (or already paid toward) is counted too; other drafts are not. The count is never
+ * shown to the customer.
  *
  * Only products linked to the App are checked. When the switch is off or the App cannot answer, nothing is refused
  * and the order flow stays as before.
@@ -104,22 +106,20 @@ class CheckoutStock
     }
 
     /**
-     * Quantities of confirmed orders whose goods are still on the App shelf, plus App-confirmed lines of draft checkouts
-     * (payable before Konfirmasi, STOCK-02), per App UUID. An unpaid draft holds only within the ORD-15 payment window
-     * from its creation (48 hours if that is off), so one nobody pays or confirms cannot block the product forever.
+     * Quantities of confirmed orders whose goods are still on the App shelf, per App UUID, plus STOCK-02 drafts the
+     * customer can pay now (within the ORD-15 deadline) or has already paid toward: those may be paid before Konfirmasi,
+     * so a second customer must not be offered the same bottles. Other drafts hold nothing (Konfirmasi checks them).
      *
      * @param  array<int, string>  $uuidOf  Website product ID => App UUID
      * @return array<string, int>
      */
     private function heldByOrders(array $uuidOf): array
     {
+        $productIds = array_keys($uuidOf);
         $rows = OnlineOrderItem::query()
             ->join('online_orders', 'online_orders.id', '=', 'online_order_items.online_order_id')
-            ->whereIn('online_order_items.product_id', array_keys($uuidOf))
-            ->where(fn ($query) => $query->where('online_orders.lifecycle', 'active')
-                ->orWhere(fn ($draft) => $draft->where('online_orders.lifecycle', 'draft')->where('online_order_items.stock_checked', true)
-                    ->where(fn ($window) => $window->where('online_orders.payment_status', '!=', 'unpaid')
-                        ->orWhere('online_orders.created_at', '>=', now()->subHours((int) config('orders.unpaid_cancel_hours') ?: 48)))))
+            ->whereIn('online_order_items.product_id', $productIds)
+            ->where('online_orders.lifecycle', 'active')
             ->where(fn ($query) => $query->whereNull('online_orders.preparation_status')->orWhere('online_orders.preparation_status', '!=', 'packed'))
             ->where(fn ($query) => $query->whereNull('online_orders.handover_status')->orWhere('online_orders.handover_status', '!=', 'handed_over'))
             // A keep whose goods staff set aside is already off the App shelf (App rule websiteKeepSetAside).
@@ -128,14 +128,40 @@ class CheckoutStock
                 ->orWhereNull('online_orders.keep_status'))
             ->groupBy('online_order_items.product_id')
             ->selectRaw('online_order_items.product_id, SUM(online_order_items.quantity) as quantity')
-            ->pluck('quantity', 'online_order_items.product_id');
+            ->pluck('quantity', 'online_order_items.product_id')
+            ->map(fn ($quantity) => (int) $quantity)
+            ->all();
+
+        $drafts = OnlineOrder::query()->where('state_model', OnlineOrder::STATE_V2)->where('source', 'website')
+            ->where('lifecycle', 'draft')->whereHas('items', fn ($items) => $items->whereIn('product_id', $productIds))
+            ->with('items')->get();
+        foreach ($drafts as $draft) {
+            if (! self::draftHolds($draft)) {
+                continue;
+            }
+            foreach ($draft->items as $item) {
+                if (isset($uuidOf[(int) $item->product_id])) {
+                    $rows[(int) $item->product_id] = ($rows[(int) $item->product_id] ?? 0) + (int) $item->quantity;
+                }
+            }
+        }
 
         $held = [];
         foreach ($rows as $productId => $quantity) {
             $uuid = $uuidOf[(int) $productId];
-            $held[$uuid] = ($held[$uuid] ?? 0) + (int) $quantity;
+            $held[$uuid] = ($held[$uuid] ?? 0) + $quantity;
         }
 
         return $held;
+    }
+
+    /** A draft holds its goods while money came in, or while the customer may pay it and its ORD-15 deadline has not passed. */
+    private static function draftHolds(OnlineOrder $draft): bool
+    {
+        if ($draft->payment_status !== 'unpaid' || OnlineOrderMoney::totals($draft)['received'] > 0) {
+            return true;
+        }
+
+        return $draft->customerCanPay() && ($draft->payment_due_at === null || $draft->payment_due_at->isFuture());
     }
 }

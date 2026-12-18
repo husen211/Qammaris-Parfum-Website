@@ -107,25 +107,28 @@ class CheckoutStockTest extends TestCase
         $this->assertSame(5, OnlineOrder::sole()->items->sole()->quantity);
     }
 
-    public function test_confirmed_orders_and_checked_drafts_hold_their_quantity_unchecked_drafts_and_packed_orders_do_not(): void
+    public function test_confirmed_orders_and_payable_drafts_hold_their_quantity_other_drafts_and_packed_orders_do_not(): void
     {
+        $this->payNow();
         $variant = $this->variant('Rose Sintetis', 5);
         $this->review([$variant->id => 3]);
-        $this->post(route('cart.checkout'), $this->form())->assertRedirect();
+        $this->post(route('cart.checkout'), $this->payForm())->assertRedirect();
         $order = OnlineOrder::sole();
         $this->assertTrue($order->items->sole()->stock_checked);
 
-        // STOCK-02: a draft whose quantity the App confirmed may be paid before Konfirmasi, so it holds 3: 2 left.
+        // STOCK-02: a draft the customer may pay before Konfirmasi holds 3: 2 left.
         $this->assertCanAdd($variant, 2);
 
-        // An unpaid draft stops holding after the payment window (it may not be payable, so ORD-15 may never cancel it).
-        $order->forceFill(['created_at' => now()->subHours(49)])->save();
+        // Its ORD-15 deadline passed (the sweep cancels it next): no longer held.
+        $order->forceFill(['payment_due_at' => now()->subMinute()])->save();
         $this->assertCanAdd($variant, 5);
+
+        // Money came in (paid, or part of it): held until staff confirm.
         $order->forceFill(['payment_status' => 'paid'])->save();
         $this->assertCanAdd($variant, 2);
-        $order->forceFill(['created_at' => now(), 'payment_status' => 'unpaid'])->save();
 
-        // A draft line nobody checked (App down, or placed before STOCK-02) holds nothing; Konfirmasi checks it.
+        // A draft that cannot be paid yet (its line was never checked) holds nothing; Konfirmasi checks it.
+        $order->forceFill(['payment_status' => 'unpaid', 'payment_due_at' => null])->save();
         $order->items()->update(['stock_checked' => false]);
         $this->assertCanAdd($variant, 5);
 
