@@ -119,10 +119,12 @@ class CheckoutStockTest extends TestCase
         // STOCK-02: a draft the customer may pay before Konfirmasi holds 3: 2 left.
         $this->assertCanAdd($variant, 2);
 
-        // Held while the ORD-15 deadline is set, even just past it, until the sweep really cancels the order.
-        $order->forceFill(['payment_due_at' => now()->subMinute()])->save();
+        // Held a little past the ORD-15 deadline (the sweep runs every 5 minutes), then no longer, even if never cancelled.
+        $order->forceFill(['created_at' => now()->subHours(49), 'payment_due_at' => now()->subMinute()])->save();
         $this->assertCanAdd($variant, 2);
-        $order->forceFill(['lifecycle' => 'cancelled'])->save();
+        $order->forceFill(['payment_due_at' => now()->subMinutes(20)])->save();
+        $this->assertCanAdd($variant, 5);
+        $order->forceFill(['created_at' => now(), 'lifecycle' => 'cancelled'])->save();
         $this->assertCanAdd($variant, 5);
 
         // Without a deadline (sweep off, or ongkir still open) a checked draft holds for 48 hours from its creation.

@@ -7,6 +7,7 @@ use App\Models\OnlineOrderItem;
 use App\Models\ProductExternalIdentity;
 use App\Services\QammarisAppClient;
 use App\Support\OnlineOrderMoney;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
 
@@ -131,8 +132,12 @@ class CheckoutStock
             ->map(fn ($quantity) => (int) $quantity)
             ->all();
 
+        // Only drafts that can still hold: money came in, or inside the hold window (see draftHolds).
+        [$since, $dueSince] = self::holdWindow();
         $drafts = OnlineOrder::query()->where('state_model', OnlineOrder::STATE_V2)->where('source', 'website')
             ->where('lifecycle', 'draft')->whereHas('items', fn ($items) => $items->whereIn('product_id', $productIds))
+            ->where(fn ($query) => $query->where('payment_status', '!=', 'unpaid')->orWhereHas('payments')
+                ->orWhere('created_at', '>=', $since)->orWhere('payment_due_at', '>=', $dueSince))
             ->with('items')->get();
         foreach ($drafts as $draft) {
             if (! self::draftHolds($draft)) {
@@ -155,10 +160,10 @@ class CheckoutStock
     }
 
     /**
-     * A draft holds its goods once money came in, or while it has an App-checked line or may be paid, until the ORD-15
-     * sweep cancels it (it holds while a deadline is set, even just past it) or, without a deadline, for the ORD-15 window
-     * from its creation (48 hours if that is off). So a checked draft still waiting for ongkir keeps its bottles, and
-     * a draft nobody pays or confirms cannot block the product forever.
+     * A draft holds its goods once money came in (until confirmed), or while it has an App-checked line or may be paid:
+     * for the ORD-15 window from its creation (48 hours if that is off), or until its ORD-15 deadline plus a margin for
+     * the 5-minute sweep that cancels it. So a checked draft still waiting for ongkir keeps its bottles, and a draft
+     * nobody pays or confirms cannot block the product for longer than that, even with the sweep off.
      */
     private static function draftHolds(OnlineOrder $draft): bool
     {
@@ -168,8 +173,16 @@ class CheckoutStock
         if (! $draft->items->contains(fn (OnlineOrderItem $item) => $item->stock_checked) && ! $draft->customerCanPay()) {
             return false;
         }
+        [$since, $dueSince] = self::holdWindow();
+
+        return $draft->created_at->gte($since) || ($draft->payment_due_at !== null && $draft->payment_due_at->gte($dueSince));
+    }
+
+    /** @return array{0: Carbon, 1: Carbon} created since, deadline since */
+    private static function holdWindow(): array
+    {
         $hours = (int) config('orders.unpaid_cancel_hours');
 
-        return $draft->payment_due_at !== null || $draft->created_at->gte(now()->subHours($hours > 0 ? $hours : 48));
+        return [now()->subHours($hours > 0 ? $hours : 48), now()->subMinutes(15)];
     }
 }
