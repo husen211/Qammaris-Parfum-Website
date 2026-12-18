@@ -13,9 +13,9 @@ use RuntimeException;
 /**
  * STOCK-01 (Owner 2026-12-18): a customer cannot order more than the store has. Stock is Qammaris App's shelf count
  * minus what confirmed Website orders still need: an active order takes goods off the shelf in the App only when it is
- * packed, handed over or its keep is set aside, so until then its quantity is counted here. STOCK-02: a draft the
- * customer may pay before Konfirmasi (or already paid toward) is counted too; other drafts are not. The count is never
- * shown to the customer.
+ * packed, handed over or its keep is set aside, so until then its quantity is counted here. STOCK-02: a draft with an
+ * App-checked line, or one the customer may pay before Konfirmasi, is counted too until it expires; drafts nobody
+ * checked are not. The count is never shown to the customer.
  *
  * Only products linked to the App are checked. When the switch is off or the App cannot answer, nothing is refused
  * and the order flow stays as before.
@@ -106,9 +106,8 @@ class CheckoutStock
     }
 
     /**
-     * Quantities of confirmed orders whose goods are still on the App shelf, per App UUID, plus STOCK-02 drafts the
-     * customer can pay now (within the ORD-15 deadline) or has already paid toward: those may be paid before Konfirmasi,
-     * so a second customer must not be offered the same bottles. Other drafts hold nothing (Konfirmasi checks them).
+     * Quantities of confirmed orders whose goods are still on the App shelf, per App UUID, plus STOCK-02 drafts that may
+     * be paid before Konfirmasi (see draftHolds), so a second customer is not offered the same bottles.
      *
      * @param  array<int, string>  $uuidOf  Website product ID => App UUID
      * @return array<string, int>
@@ -155,13 +154,22 @@ class CheckoutStock
         return $held;
     }
 
-    /** A draft holds its goods while money came in, or while the customer may pay it and its ORD-15 deadline has not passed. */
+    /**
+     * A draft holds its goods once money came in, or while it has an App-checked line or may be paid, until the ORD-15
+     * sweep cancels it (it holds while a deadline is set, even just past it) or, without a deadline, for the ORD-15 window
+     * from its creation (48 hours if that is off). So a checked draft still waiting for ongkir keeps its bottles, and
+     * a draft nobody pays or confirms cannot block the product forever.
+     */
     private static function draftHolds(OnlineOrder $draft): bool
     {
         if ($draft->payment_status !== 'unpaid' || OnlineOrderMoney::totals($draft)['received'] > 0) {
             return true;
         }
+        if (! $draft->items->contains(fn (OnlineOrderItem $item) => $item->stock_checked) && ! $draft->customerCanPay()) {
+            return false;
+        }
+        $hours = (int) config('orders.unpaid_cancel_hours');
 
-        return $draft->customerCanPay() && ($draft->payment_due_at === null || $draft->payment_due_at->isFuture());
+        return $draft->payment_due_at !== null || $draft->created_at->gte(now()->subHours($hours > 0 ? $hours : 48));
     }
 }

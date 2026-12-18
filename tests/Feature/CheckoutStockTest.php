@@ -107,7 +107,7 @@ class CheckoutStockTest extends TestCase
         $this->assertSame(5, OnlineOrder::sole()->items->sole()->quantity);
     }
 
-    public function test_confirmed_orders_and_payable_drafts_hold_their_quantity_other_drafts_and_packed_orders_do_not(): void
+    public function test_confirmed_orders_and_checked_drafts_hold_their_quantity_unchecked_drafts_and_packed_orders_do_not(): void
     {
         $this->payNow();
         $variant = $this->variant('Rose Sintetis', 5);
@@ -119,17 +119,26 @@ class CheckoutStockTest extends TestCase
         // STOCK-02: a draft the customer may pay before Konfirmasi holds 3: 2 left.
         $this->assertCanAdd($variant, 2);
 
-        // Its ORD-15 deadline passed (the sweep cancels it next): no longer held.
+        // Held while the ORD-15 deadline is set, even just past it, until the sweep really cancels the order.
         $order->forceFill(['payment_due_at' => now()->subMinute()])->save();
+        $this->assertCanAdd($variant, 2);
+        $order->forceFill(['lifecycle' => 'cancelled'])->save();
+        $this->assertCanAdd($variant, 5);
+
+        // Without a deadline (sweep off, or ongkir still open) a checked draft holds for 48 hours from its creation.
+        $order->forceFill(['lifecycle' => 'draft', 'payment_due_at' => null, 'shipping_fee' => null])->save();
+        $this->assertCanAdd($variant, 2);
+        $order->forceFill(['created_at' => now()->subHours(49)])->save();
         $this->assertCanAdd($variant, 5);
 
         // Money came in (paid, or part of it): held until staff confirm.
         $order->forceFill(['payment_status' => 'paid'])->save();
         $this->assertCanAdd($variant, 2);
 
-        // A draft that cannot be paid yet (its line was never checked) holds nothing; Konfirmasi checks it.
-        $order->forceFill(['payment_status' => 'unpaid', 'payment_due_at' => null])->save();
-        $order->items()->update(['stock_checked' => false]);
+        // A draft nobody checked that cannot be paid yet holds nothing; Konfirmasi checks it.
+        $order->forceFill(['payment_status' => 'unpaid', 'created_at' => now()])->save();
+        $order->items()->update(['stock_checked' => false, 'quantity' => 3]);
+        $this->assertFalse($order->fresh()->customerCanPay());
         $this->assertCanAdd($variant, 5);
 
         // Confirmed by staff, still on the shelf: 3 held, 2 left.
