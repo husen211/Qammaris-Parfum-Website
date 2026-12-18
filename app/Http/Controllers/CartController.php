@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\Orders\CheckoutStock;
 use App\Actions\Orders\CreateOnlineOrder;
 use App\Actions\Orders\MemberBenefits;
 use App\Actions\Orders\ShippingQuotes;
@@ -33,8 +34,10 @@ use RuntimeException;
 
 class CartController extends Controller
 {
+    private const STOCK_SHORT_MESSAGE = 'Stok tidak cukup. Kurangi jumlah di keranjang.';
+
     /** ORD-13: Biteship areas this session searched (id => label), so a J&T quote uses Biteship's own label. */
-    public function __construct(private readonly InquiryWhatsApp $inquiryWhatsApp) {}
+    public function __construct(private readonly InquiryWhatsApp $inquiryWhatsApp, private readonly CheckoutStock $stock) {}
 
     public function index()
     {
@@ -44,8 +47,10 @@ class CartController extends Controller
         $items = $resolvedItems ?? [];
         $estimateTotal = Rupiah::sum(array_column($items, 'line_total'));
         $whatsappAvailable = $this->inquiryWhatsApp->hasValidNumber($this->whatsappNumber());
+        // STOCK-01: a line above stock is marked and blocks checkout until the customer lowers it.
+        $stockShort = $items === [] ? [] : $this->stock->shortages($items);
         // ORD-04: a saved order does not need WhatsApp to exist; without a number the customer copies the message.
-        $canCheckout = $items !== [] && $this->canOrder($items) && ($whatsappAvailable || CheckoutRequest::savesOrder());
+        $canCheckout = $items !== [] && $this->canOrder($items) && $stockShort === [] && ($whatsappAvailable || CheckoutRequest::savesOrder());
 
         return view('cart.index', compact(
             'items',
@@ -53,6 +58,7 @@ class CartController extends Controller
             'hasUnavailableItems',
             'whatsappAvailable',
             'canCheckout',
+            'stockShort',
         ));
     }
 
@@ -80,6 +86,9 @@ class CartController extends Controller
                 'message' => 'Jumlah maksimum dalam keranjang adalah 99.',
             ], 422);
         }
+        if ($short = $this->stockRefusal($variant, $nextQuantity)) {
+            return $short;
+        }
 
         $cart[$variant->id] = CartBackup::entry($variant, $nextQuantity);
 
@@ -101,11 +110,17 @@ class CartController extends Controller
             return response()->json(['success' => false, 'message' => 'Produk tidak ditemukan di keranjang.'], 404);
         }
 
-        ProductVariant::active()
+        $variant = ProductVariant::active()
             ->whereHas('product', fn ($query) => $query->published())
             ->findOrFail($id);
 
-        $cart[$id]['quantity'] = (int) $request->quantity;
+        // STOCK-01: lowering is always allowed, so a cart above stock can be fixed one step at a time.
+        $quantity = (int) $request->quantity;
+        if ($quantity > (int) ($cart[$id]['quantity'] ?? 0) && ($short = $this->stockRefusal($variant, $quantity))) {
+            return $short;
+        }
+
+        $cart[$id]['quantity'] = $quantity;
         session(['cart' => $cart]);
 
         return response()->json([
@@ -145,6 +160,9 @@ class CartController extends Controller
         $items = $this->resolveCartItems(session('cart', []));
         if (! $items || ! $this->canOrder($items)) {
             return redirect()->route('cart.index')->with('error', 'Tinjau keranjang: hanya produk Tersedia yang dapat dipesan.');
+        }
+        if ($this->stock->shortages($items) !== []) {
+            return redirect()->route('cart.index')->with('error', self::STOCK_SHORT_MESSAGE);
         }
         $checkoutQuote = $this->quote($items);
         session(['checkout_quote' => $checkoutQuote]);
@@ -194,6 +212,9 @@ class CartController extends Controller
         if (! $items || ! $this->canOrder($items)) {
             return redirect()->route('cart.index')->with('error', 'Tinjau keranjang: hanya produk Tersedia yang dapat dipesan.');
         }
+        if ($this->stock->shortages($items) !== []) {
+            return redirect()->route('cart.index')->with('error', self::STOCK_SHORT_MESSAGE);
+        }
         $quote = $request->validated('checkout_quote');
         if (! hash_equals((string) session('checkout_quote', ''), $quote) || ! hash_equals($this->quote($items), $quote)) {
             return redirect()->route('cart.checkout.show')->withInput($request->safe()->except('checkout_quote'))
@@ -234,6 +255,10 @@ class CartController extends Controller
         $items = $this->resolveCartItems(session('cart', []));
         if (! $items || ! $this->canOrder($items)) {
             return redirect()->route('cart.index')->with('error', 'Tinjau keranjang: hanya produk Tersedia yang dapat dipesan.');
+        }
+        // STOCK-01: checked again at the moment the order is made; the review page may be minutes old.
+        if ($this->stock->shortages($items) !== []) {
+            return $this->privateResponse(redirect()->route('cart.index')->with('error', self::STOCK_SHORT_MESSAGE));
         }
         $quote = $request->validated('checkout_quote');
         if (! hash_equals((string) session('checkout_quote', ''), $quote) || ! hash_equals($this->quote($items), $quote)) {
@@ -436,6 +461,20 @@ class CartController extends Controller
     private function privateResponse($response)
     {
         return $response->header('Cache-Control', 'no-store, private')->header('Referrer-Policy', 'no-referrer');
+    }
+
+    /** STOCK-01: a JSON refusal when this variant at this quantity is above stock, otherwise null. */
+    private function stockRefusal(ProductVariant $variant, int $quantity): ?JsonResponse
+    {
+        $short = $this->stock->shortages([['id' => $variant->id, 'product_id' => $variant->product_id, 'quantity' => $quantity]]);
+        if ($short === []) {
+            return null;
+        }
+
+        return response()->json([
+            'success' => false,
+            'message' => $short[$variant->id] === CheckoutStock::SOLD_OUT ? 'Stok habis.' : 'Stok tidak cukup.',
+        ], 422);
     }
 
     private function canOrder(array $items): bool

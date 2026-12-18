@@ -4,6 +4,8 @@ const rows = document.querySelectorAll('[data-inquiry-row]');
 const feedback = document.querySelector('[data-inquiry-feedback]');
 let pending = false;
 
+class ServerRefusal extends Error {}
+
 function setFeedback(message, isError = false) {
   if (!feedback) return;
   feedback.textContent = message;
@@ -40,14 +42,15 @@ rows.forEach(row => row.querySelectorAll('[data-cart-quantity-change], [data-car
         ...(removing ? {} : { body: JSON.stringify({ quantity }) }),
       });
       const data = await response.json();
-      if (!response.ok || !data.success) throw new Error(data.message || 'Keranjang belum dapat diperbarui. Coba lagi.');
+      if (!response.ok || !data.success) throw data.success === false && data.message ? new ServerRefusal(data.message) : new Error('refused');
       window.dispatchEvent(new CustomEvent('qammaris:page-reload'));
       window.location.reload();
-    } catch {
+    } catch (error) {
       input.value = previous;
       pending = false;
       refreshControls();
-      setFeedback('Keranjang belum dapat diperbarui. Muat ulang halaman atau coba lagi.', true);
+      // STOCK-01: the server's own reason (e.g. "Stok tidak cukup.") when it gave one.
+      setFeedback(error instanceof ServerRefusal ? error.message : 'Keranjang belum dapat diperbarui. Muat ulang halaman atau coba lagi.', true);
     }
   });
 }));

@@ -73,7 +73,11 @@
                                             <a href="{{ $item['product_url'] }}" class="hover:text-brand-gold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black">{{ $item['product_name'] }}</a>
                                         </h3>
                                         <p class="mt-2 text-sm text-gray-500">{{ $item['volume'] }} ml · {{ $item['formatted_unit_price'] }} per item</p>
-                                        <p class="mt-2 text-xs font-semibold {{ $availabilityClass }}">{{ $item['availability_label'] }}</p>
+                                        @if (isset($stockShort[$item['id']]))
+                                            <p class="mt-2 text-xs font-semibold text-red-700" data-stock-short>{{ $stockShort[$item['id']] === \App\Actions\Orders\CheckoutStock::SOLD_OUT ? 'Stok habis' : 'Stok tidak cukup' }}</p>
+                                        @else
+                                            <p class="mt-2 text-xs font-semibold {{ $availabilityClass }}">{{ $item['availability_label'] }}</p>
+                                        @endif
                                         <button type="button" data-cart-remove
                                             class="mt-4 min-h-11 text-xs font-semibold uppercase tracking-widest text-gray-500 underline decoration-gray-300 underline-offset-4 hover:text-red-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black">
                                             Hapus produk
@@ -126,7 +130,7 @@
                             </a>
                         @else
                             <button type="button" disabled class="mt-6 min-h-14 w-full bg-gray-200 px-5 text-sm text-gray-600">Checkout belum tersedia</button>
-                            <p class="mt-3 text-sm leading-6 text-gray-600" role="status">{{ $whatsappAvailable ? 'Hapus produk Habis atau yang belum tersedia dari keranjang untuk melanjutkan.' : 'Kontak WhatsApp belum tersedia. Silakan coba lagi nanti.' }}</p>
+                            <p class="mt-3 text-sm leading-6 text-gray-600" role="status">{{ $stockShort !== [] ? 'Kurangi jumlah produk yang stoknya tidak cukup.' : ($whatsappAvailable ? 'Hapus produk Habis atau yang belum tersedia dari keranjang untuk melanjutkan.' : 'Kontak WhatsApp belum tersedia. Silakan coba lagi nanti.') }}</p>
                         @endif
                     </aside>
                 </div>
