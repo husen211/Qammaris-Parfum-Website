@@ -9,3 +9,5 @@ Route::get('/feeds/meta-catalog.csv', [CatalogFeedController::class, 'meta'])->n
 Route::get('/feeds/google-merchant.txt', [CatalogFeedController::class, 'google'])->name('feeds.google-merchant');
 // CAT-GOOGLE-02: in-store availability of the same products for free local listings (Google Maps).
 Route::get('/feeds/google-local-inventory.txt', [CatalogFeedController::class, 'googleLocal'])->name('feeds.google-local-inventory');
+// CAT-GOOGLE-02: public certificate of the server-made Merchant API key (the private key never leaves the server).
+Route::get('/feeds/google-merchant-certificate.pem', [CatalogFeedController::class, 'googleMerchantCertificate'])->name('feeds.google-merchant-certificate');

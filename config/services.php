@@ -40,6 +40,14 @@ return [
     // Merchant Center verification code; other environments write no local file unless they set it. Empty = no file.
     'google_merchant' => [
         'store_code' => env('GOOGLE_MERCHANT_STORE_CODE', env('APP_ENV') === 'production' ? '07106405677633959709' : ''),
+        // Step 2: Merchant API pushes of availability changes (free). The account id is not a secret; the service account
+        // key is a JSON file in shared storage outside the web root and Git (no key file = no pushes).
+        'account_id' => env('GOOGLE_MERCHANT_ACCOUNT_ID', env('APP_ENV') === 'production' ? '5937255460' : ''),
+        'credentials' => env('GOOGLE_MERCHANT_CREDENTIALS', storage_path('app/google-merchant/service-account.json')),
+        // With an email and no key file, the server makes the key itself (GoogleMerchantClient::ensureKey).
+        'client_email' => env('GOOGLE_MERCHANT_CLIENT_EMAIL', env('APP_ENV') === 'production' ? 'website-merchant@qammaris-app.iam.gserviceaccount.com' : ''),
+        'content_language' => 'id',
+        'feed_label' => 'ID',
     ],
 
     'biteship' => [

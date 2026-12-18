@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Feeds;
 
 use App\Console\Commands\GenerateMetaCatalogFeed;
 use App\Http\Controllers\Controller;
+use App\Services\GoogleMerchantClient;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Storage;
 
@@ -28,6 +29,18 @@ class CatalogFeedController extends Controller
     public function googleLocal(): Response
     {
         return $this->serve(GenerateMetaCatalogFeed::GOOGLE_LOCAL_PATH, 'text/tab-separated-values; charset=UTF-8');
+    }
+
+    /** CAT-GOOGLE-02: the public half of the server's Merchant API key, for uploading to the service account. */
+    public function googleMerchantCertificate(): Response
+    {
+        $path = GoogleMerchantClient::certificatePath();
+        $certificate = is_file($path) ? file_get_contents($path) : false;
+        if (! is_string($certificate) || $certificate === '') {
+            abort(404);
+        }
+
+        return response($certificate, 200, ['Content-Type' => 'text/plain; charset=UTF-8', 'X-Robots-Tag' => 'noindex']);
     }
 
     private function serve(string $path, string $type): Response
