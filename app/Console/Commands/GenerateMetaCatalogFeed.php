@@ -50,8 +50,8 @@ class GenerateMetaCatalogFeed extends Command
 
             return self::FAILURE;
         }
-        if (! $this->store($disk, self::PATH, $csv) || ! $this->store($disk, self::GOOGLE_PATH, $tsv)) {
-            $this->error('Catalog feed could not be stored; the previous file stays.');
+        if (! $this->store($disk, [self::PATH => $csv, self::GOOGLE_PATH => $tsv])) {
+            $this->error('Catalog feed could not be stored; the previous files stay.');
 
             return self::FAILURE;
         }
@@ -60,16 +60,33 @@ class GenerateMetaCatalogFeed extends Command
         return self::SUCCESS;
     }
 
-    /** Written aside, verified, then renamed: Meta and Google never fetch a half-written file. */
-    private function store(FilesystemAdapter $disk, string $path, string $contents): bool
+    /**
+     * Every file is written aside and verified before any is renamed, so Meta and Google never fetch a half-written
+     * file and a failed write leaves both previous files. Only a failing rename itself (after all checks) can leave
+     * the first file new and the second old.
+     *
+     * @param  array<string, string>  $files  path => contents
+     */
+    private function store(FilesystemAdapter $disk, array $files): bool
     {
-        $temporary = $path.'.tmp-'.Str::random(8);
-        if ($disk->put($temporary, $contents) && $disk->get($temporary) === $contents && $disk->move($temporary, $path)) {
-            return true;
-        }
-        $disk->delete($temporary);
+        $temporary = [];
+        foreach ($files as $path => $contents) {
+            $temporary[$path] = $path.'.tmp-'.Str::random(8);
+            if (! $disk->put($temporary[$path], $contents) || $disk->get($temporary[$path]) !== $contents) {
+                $disk->delete(array_values($temporary));
 
-        return false;
+                return false;
+            }
+        }
+        foreach ($temporary as $path => $aside) {
+            if (! $disk->move($aside, $path)) {
+                $disk->delete(array_values($temporary));
+
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** Products in the file served now (0 when there is none). */

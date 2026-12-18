@@ -9,13 +9,13 @@ Website products are listed free on Google (Shopping tab, Images, the store's Ma
 3. Business info → website → verify and claim; Search Console on the same Google account verifies it.
 4. Shipping: Indonesia, IDR. Palu: instant couriers (GoSend/Grab), same or next day; outside Palu: regular couriers. Costs as the checkout quotes them (Merchant Center needs an estimate; use carrier-calculated or a flat estimate the Owner approves).
 5. Returns: 7 days, free return, new item or refund, policy URL `https://qammarisparfum.id/store/retur`.
-6. Products → Add products → file → scheduled fetch from `https://qammarisparfum.id/feeds/google-merchant.txt`, daily, Indonesia / Indonesian, IDR. Quoted fields stay on (default).
+6. Products → Add products → file → scheduled fetch from `https://qammarisparfum.id/feeds/google-merchant.txt`, daily, Indonesia / Indonesian, IDR. Leave quoted fields on (default).
 7. Link the Business Profile (Qammaris Perfumes) to show products on Maps.
 8. Wait for the review (usually a few days); check Products → Needs attention.
 
 ## Checks
 
-- The file is tab-delimited; descriptions keep their lines inside quotes. Missing GTIN is expected (`identifier_exists` = no).
+- The file is tab-delimited, one line per product (description lines joined as sentences); only a value containing a double quote is quoted. Missing GTIN is expected (`identifier_exists` = no).
 - Rows, testers and stale-file behavior are those of the Meta feed: when its build is refused, both files stay as they were.
 
 ## Rollback

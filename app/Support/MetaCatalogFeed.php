@@ -87,42 +87,45 @@ final class MetaCatalogFeed
     /** @param  list<array<string, string>>|null  $rows  from rows(); built here when omitted */
     public function csv(?array $rows = null): string
     {
-        return $this->delimited(self::COLUMNS, $rows ?? $this->rows(), ',');
+        $handle = fopen('php://temp', 'r+b');
+        fputcsv($handle, self::COLUMNS, ',', '"', '');
+        foreach ($rows ?? $this->rows() as $row) {
+            fputcsv($handle, array_map(fn (string $column) => $row[$column], self::COLUMNS), ',', '"', '');
+        }
+        rewind($handle);
+        $csv = (string) stream_get_contents($handle);
+        fclose($handle);
+
+        return $csv;
     }
 
     /**
-     * Tab-delimited Google Merchant Center file from rows(): Google's availability values and a title of at most 150
-     * characters. Values with a tab, line break or quote are quoted with doubled quotes (Google's quoted attributes,
-     * on by default), so description lines stay.
+     * Tab-delimited Google Merchant Center file from rows(): Google's availability values, a title of at most 150
+     * characters, every value on one line (description lines become sentences, tabs become spaces). Only a value with a
+     * double quote is quoted, with the quote doubled (Google's quoted attributes), so the file reads the same whether
+     * quoted fields are on or off for everything else.
      *
      * @param  list<array<string, string>>  $rows  from rows()
      */
     public function googleTsv(array $rows): string
     {
-        return $this->delimited(self::GOOGLE_COLUMNS, array_map(fn (array $row) => [
-            ...$row,
-            'availability' => str_replace(' ', '_', $row['availability']),
-            'title' => rtrim(mb_substr($row['title'], 0, self::GOOGLE_TITLE_MAX)),
-            'identifier_exists' => 'no',
-        ], $rows), "\t");
-    }
-
-    /**
-     * @param  list<string>  $columns
-     * @param  list<array<string, string>>  $rows
-     */
-    private function delimited(array $columns, array $rows, string $separator): string
-    {
-        $handle = fopen('php://temp', 'r+b');
-        fputcsv($handle, $columns, $separator, '"', '');
+        $lines = [implode("\t", self::GOOGLE_COLUMNS)];
         foreach ($rows as $row) {
-            fputcsv($handle, array_map(fn (string $column) => $row[$column], $columns), $separator, '"', '');
-        }
-        rewind($handle);
-        $text = (string) stream_get_contents($handle);
-        fclose($handle);
+            $row['availability'] = str_replace(' ', '_', $row['availability']);
+            $row['title'] = rtrim(mb_substr($row['title'], 0, self::GOOGLE_TITLE_MAX));
+            $row['description'] = implode(' ', array_map(
+                fn (string $line) => preg_match('/[.!?:;,]$/u', $line) === 1 ? $line : $line.'.',
+                preg_split('/\s*\n\s*/u', trim($row['description']), -1, PREG_SPLIT_NO_EMPTY) ?: [],
+            ));
+            $row['identifier_exists'] = 'no';
+            $lines[] = implode("\t", array_map(function (string $column) use ($row) {
+                $value = trim((string) preg_replace('/\s+/u', ' ', $row[$column]));
 
-        return $text;
+                return str_contains($value, '"') ? '"'.str_replace('"', '""', $value).'"' : $value;
+            }, self::GOOGLE_COLUMNS));
+        }
+
+        return implode("\n", $lines)."\n";
     }
 
     /** @return array<string, string>|null */

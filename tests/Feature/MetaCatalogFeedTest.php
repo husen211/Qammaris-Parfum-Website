@@ -107,10 +107,13 @@ class MetaCatalogFeedTest extends TestCase
         $this->assertSame(MetaCatalogFeed::GOOGLE_COLUMNS, array_keys($google[0]));
         $this->assertSame(array_column($meta, 'id'), array_column($google, 'id'));
         $this->assertCount(3, $google, 'testers stay out of Google as well');
-        // Google's availability spelling, no GTIN/MPN, everything else as in the Meta file (quotes, tab and lines kept).
+        // Google's availability spelling, no GTIN/MPN; one line per product, only a value with a quote is quoted.
         $this->assertSame(['in_stock', 'out_of_stock', 'in_stock'], array_column($google, 'availability'));
         $this->assertSame(['no', 'no', 'no'], array_column($google, 'identifier_exists'));
-        $this->assertSame("Mykonos, 50 ml.\n\nStrawberry \"milk\".\n\nNotes here", $google[0]['description']);
+        $this->assertSame('Mykonos, 50 ml. Strawberry "milk". Notes here.', $google[0]['description']);
+        $this->assertCount(4, explode("\n", trim($response->getContent())));
+        $this->assertStringContainsString("\tPink Drops 50ml\t", $response->getContent());
+        $this->assertStringContainsString("\t\"Mykonos, 50 ml. Strawberry \"\"milk\"\". Notes here.\"\t", $response->getContent());
         foreach (['price', 'sale_price', 'link', 'image_link', 'brand', 'google_product_category'] as $column) {
             $this->assertSame($meta[0][$column], $google[0][$column], $column);
         }
