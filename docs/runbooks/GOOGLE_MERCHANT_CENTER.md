@@ -28,6 +28,22 @@ Still to do after the release:
 2. Settings → Data sources → add local inventory (supplemental, Indonesia) → file → scheduled fetch from that URL, daily.
 3. Free local listings → Indonesia → "Tambahkan inventaris" turns done after the first fetch; Google may ask for an in-store inventory check (photos or a call).
 
+### Step 2: changes within minutes through the Merchant API
+
+Done 2026-12-18: Cloud project **Qammaris App** (`qammaris-app`, store Google account) → Merchant API enabled; service account `website-merchant@qammaris-app.iam.gserviceaccount.com` (no Cloud role); added in Merchant Center → Akses dan layanan as Admin (Owner's card).
+
+The key is made on the server, so the private key never leaves it:
+
+1. After the release the scheduler (`qammaris:google-local-push`, every minute) sees `services.google_merchant.client_email` (production default `website-merchant@qammaris-app.iam.gserviceaccount.com`) and no key file, and writes `storage/app/google-merchant/service-account.json` (mode 600, shared storage, not in Git, not public) plus `public-certificate.pem` beside it.
+2. Open `https://qammarisparfum.id/feeds/google-merchant-certificate.pem` (public half only; 404 before step 1), copy it.
+3. Cloud console → IAM → Service accounts → website-merchant → Keys → Add key → Upload existing key → paste → Upload.
+4. Registration (`registerGcp`; "already registered" counts) is tried every ten minutes until Google accepts the key (failures before that are reported at most once a day), then sending starts. Merchant Center → Akses dan layanan → Qammaris (store account) → Kelola → tick **Developer API** (Google needs one human user with that role), then lower website-merchant to Standard.
+5. Check: Merchant Center product → in-store availability, or the scheduler output "Google local inventory: N sent".
+
+`php artisan qammaris:google-merchant-register --email=<store account>` does the registration by hand if ever needed.
+
+Rotate: delete the key file and its certificate on the server (a new pair is made the next minute), upload the new certificate, delete the old key in the Cloud console. A key file missing while its certificate stays is reported, never replaced. If both the key and its certificate are lost (storage restored without `google-merchant/`), a new pair is made and must be uploaded again. Stop: delete the key in the Cloud console (pushes then fail and are reported hourly) or set `GOOGLE_MERCHANT_CLIENT_EMAIL=` and delete the file; the daily file fetch keeps working.
+
 ## Checks
 
 - The file is tab-delimited, one line per product (description lines joined as sentences); only a value containing a double quote is quoted. Missing GTIN is expected (`identifier_exists` = no).

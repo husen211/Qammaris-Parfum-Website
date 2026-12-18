@@ -19,6 +19,9 @@ Schedule::command('qammaris:product-thumbnails')->everyMinute()->withoutOverlapp
 Schedule::command('qammaris:catalog-images')->everyMinute()->withoutOverlapping(10);
 // CAT-META-01: the catalog CSV itself; a failed or mostly photo-less build keeps the previous file.
 Schedule::command('qammaris:catalog-feed')->everyTenMinutes()->withoutOverlapping(10);
+// CAT-GOOGLE-02: in-store availability changes to Google within minutes (no key file = nothing sent).
+// In the background: a slow Google must not hold up the other every-minute tasks.
+Schedule::command('qammaris:google-local-push')->everyMinute()->withoutOverlapping(10)->runInBackground();
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
