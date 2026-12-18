@@ -63,6 +63,12 @@ class StoreController extends Controller
         ));
     }
 
+    /** CAT-GOOGLE-01: the return rule page (footer and Google Merchant Center return policy URL). */
+    public function returns()
+    {
+        return view('store.returns');
+    }
+
     public function about()
     {
         $storeInfo = cache()->remember('store_info', 3600, function () {

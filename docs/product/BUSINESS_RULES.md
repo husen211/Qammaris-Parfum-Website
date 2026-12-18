@@ -129,6 +129,14 @@ Keputusan: [ADR-020](../architecture/decisions/ADR-020-public-catalog-state-and-
 
 Keputusan: [ADR-070](../architecture/decisions/ADR-070-whatsapp-catalog-from-meta-feed.md); cara pasang: [runbook](../runbooks/META_WHATSAPP_CATALOG.md).
 
+## Google Merchant Center dan retur (CAT-GOOGLE-01, Owner 2026-12-18)
+
+- Produk Website tampil gratis di Google (tab Shopping, Gambar, profil Maps) lewat Google Merchant Center. Isinya sama dengan katalog WhatsApp (produk tayang berharga, brand, foto; **tanpa tester**; Habis tetap ada sebagai Habis), dari feed `/feeds/google-merchant.txt` yang dibuat dari data yang sama tiap 10 menit. Tidak ada yang diedit di Merchant Center selain pengaturan akun (pengiriman, retur).
+- **Aturan retur toko** (Owner 2026-12-18, juga untuk belanja di toko): garansi **7 hari sejak pesanan diterima** untuk sprayer macet atau tidak bisa ditekan, botol pecah atau retak, jus rusak atau berjamur, dan salah produk, ukuran, atau jumlah dari pihak toko. Pelanggan memilih **produk baru yang sama atau uang kembali penuh**. Klaim lewat WhatsApp dengan nomor pesanan atau foto struk dan foto atau video kendalanya; belanja di toko boleh dibawa ke toko. Halaman `/store/retur`.
+- Ongkir pengembalian dan pengiriman produk baru **ditanggung toko** (Owner 2026-12-18, "Toko tanggung semua"); di Merchant Center: retur gratis. Halaman retur tidak menyebut retur karena aroma tidak cocok (Owner tidak memasukkannya).
+
+Cara pasang: [runbook](../runbooks/GOOGLE_MERCHANT_CENTER.md).
+
 ## Produk habis: Kabari saya (WAIT-01)
 
 - Produk Habis tetap tampil dan bisa ditemukan. Titik statusnya merah.

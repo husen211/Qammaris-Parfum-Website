@@ -112,6 +112,7 @@ Route::prefix('blog')->name('blog.')->group(function () {
 Route::prefix('store')->name('store.')->group(function () {
     Route::get('/location', [StoreController::class, 'location'])->name('location');
     Route::get('/about', [StoreController::class, 'about'])->name('about');
+    Route::get('/retur', [StoreController::class, 'returns'])->name('returns');
 });
 
 // Anonymous preference access stays separate from account authentication.

@@ -26,6 +26,14 @@ final class MetaCatalogFeed
 
     public const GOOGLE_CATEGORY = 'Health & Beauty > Personal Care > Cosmetics > Perfume & Cologne';
 
+    /**
+     * CAT-GOOGLE-01: the same rows for Google Merchant Center, which reads tab-delimited text (not comma CSV). Products
+     * carry no GTIN or MPN in the Website, so `identifier_exists` is "no".
+     */
+    public const GOOGLE_COLUMNS = [...self::COLUMNS, 'identifier_exists'];
+
+    private const GOOGLE_TITLE_MAX = 150;
+
     private const TITLE_MAX = 200;
 
     private const DESCRIPTION_MAX = 5000;
@@ -89,6 +97,35 @@ final class MetaCatalogFeed
         fclose($handle);
 
         return $csv;
+    }
+
+    /**
+     * Tab-delimited Google Merchant Center file from rows(): Google's availability values, a title of at most 150
+     * characters, every value on one line (description lines become sentences, tabs become spaces). Only a value with a
+     * double quote is quoted, with the quote doubled (Google's quoted attributes), so the file reads the same whether
+     * quoted fields are on or off for everything else.
+     *
+     * @param  list<array<string, string>>  $rows  from rows()
+     */
+    public function googleTsv(array $rows): string
+    {
+        $lines = [implode("\t", self::GOOGLE_COLUMNS)];
+        foreach ($rows as $row) {
+            $row['availability'] = str_replace(' ', '_', $row['availability']);
+            $row['title'] = rtrim(mb_substr($row['title'], 0, self::GOOGLE_TITLE_MAX));
+            $row['description'] = implode(' ', array_map(
+                fn (string $line) => preg_match('/[.!?:;,]$/u', $line) === 1 ? $line : $line.'.',
+                preg_split('/\s*\n\s*/u', trim($row['description']), -1, PREG_SPLIT_NO_EMPTY) ?: [],
+            ));
+            $row['identifier_exists'] = 'no';
+            $lines[] = implode("\t", array_map(function (string $column) use ($row) {
+                $value = trim((string) preg_replace('/\s+/u', ' ', $row[$column]));
+
+                return str_contains($value, '"') ? '"'.str_replace('"', '""', $value).'"' : $value;
+            }, self::GOOGLE_COLUMNS));
+        }
+
+        return implode("\n", $lines)."\n";
     }
 
     /** @return array<string, string>|null */
