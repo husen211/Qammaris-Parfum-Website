@@ -160,14 +160,15 @@ class CheckoutStock
     }
 
     /**
-     * A draft holds its goods once money came in (until confirmed), or while it has an App-checked line or may be paid:
+     * A draft holds its goods while it is paid or keeps money not refunded (until confirmed), or while it has an App-checked line or may be paid:
      * for the ORD-15 window from its creation (48 hours if that is off), or until its ORD-15 deadline plus a margin for
      * the 5-minute sweep that cancels it. So a checked draft still waiting for ongkir keeps its bottles, and a draft
      * nobody pays or confirms cannot block the product for longer than that, even with the sweep off.
      */
     private static function draftHolds(OnlineOrder $draft): bool
     {
-        if ($draft->payment_status !== 'unpaid' || OnlineOrderMoney::totals($draft)['received'] > 0) {
+        $money = OnlineOrderMoney::totals($draft);
+        if ($draft->payment_status === 'paid' || $money['received'] - $money['refunded'] > 0) {
             return true;
         }
         if (! $draft->items->contains(fn (OnlineOrderItem $item) => $item->stock_checked) && ! $draft->customerCanPay()) {

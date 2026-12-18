@@ -133,9 +133,14 @@ class CheckoutStockTest extends TestCase
         $order->forceFill(['created_at' => now()->subHours(49)])->save();
         $this->assertCanAdd($variant, 5);
 
-        // Money came in (paid, or part of it): held until staff confirm.
+        // Money came in (paid, or part of it): held until staff confirm; refunded in full: no longer.
         $order->forceFill(['payment_status' => 'paid'])->save();
         $this->assertCanAdd($variant, 2);
+        $order->forceFill(['payment_status' => 'refund_pending'])->save();
+        $order->payments()->create(['type' => 'payment', 'amount' => 100000, 'basis' => 'manual', 'method' => 'transfer', 'recorded_by' => User::factory()->create()->id]);
+        $this->assertCanAdd($variant, 2);
+        $order->payments()->create(['type' => 'refund', 'amount' => 100000, 'basis' => 'manual', 'method' => 'transfer', 'recorded_by' => User::factory()->create()->id]);
+        $this->assertCanAdd($variant, 5);
 
         // A draft nobody checked that cannot be paid yet holds nothing; Konfirmasi checks it.
         $order->forceFill(['payment_status' => 'unpaid', 'created_at' => now()])->save();
