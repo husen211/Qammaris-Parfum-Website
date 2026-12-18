@@ -49,7 +49,7 @@ class OnlineOrderController extends Controller
         $proofMessage = $whatsApp->paymentProofMessage($order, $order->payment_preference ?? 'transfer');
         // ORD-13: why a website order waits for staff before it can be paid (shown with a clock on the page).
         $waitingFor = $order->lifecycle === 'draft' && config('orders.shipping_quotes.enabled') && ! $showPayment
-            ? ['stock' => $order->items->where('quantity', '>', 1)->values(), 'ongkir' => ! OnlineOrderStepper::totalIsFinal($order)]
+            ? ['stock' => $order->items->filter(fn ($item) => $item->needsStockCheck())->values(), 'ongkir' => ! OnlineOrderStepper::totalIsFinal($order)]
             : null;
         // V2: after payment or once packing started, the same form sends a change request for review.
         $requestsChange = $order->isV2() && $order->lifecycle === 'active' && $order->handover_status === 'pending'

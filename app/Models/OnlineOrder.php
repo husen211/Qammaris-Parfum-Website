@@ -317,12 +317,13 @@ class OnlineOrder extends Model
     /**
      * ORD-13 (Owner 2026-11-11): a website order may be paid before staff confirm it when nothing needs checking:
      * the total is final and every product is a single unit ("Tersedia" says one exists, not how many).
+     * STOCK-02: lines of App-linked products count as checked at any quantity (STOCK-01 checked them at checkout).
      */
     public function payableBeforeConfirmation(): bool
     {
         return $this->isV2() && $this->source === 'website' && $this->lifecycle === 'draft'
             && (bool) config('orders.shipping_quotes.enabled') && OnlineOrderStepper::totalIsFinal($this)
-            && $this->items->every(fn (OnlineOrderItem $item) => $item->quantity === 1);
+            && $this->items->every(fn (OnlineOrderItem $item) => ! $item->needsStockCheck());
     }
 
     /**

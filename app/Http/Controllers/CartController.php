@@ -161,9 +161,16 @@ class CartController extends Controller
         if (! $items || ! $this->canOrder($items)) {
             return redirect()->route('cart.index')->with('error', 'Tinjau keranjang: hanya produk Tersedia yang dapat dipesan.');
         }
-        if ($this->stock->shortages($items) !== []) {
+        $stock = $this->stock->review($items);
+        if ($stock['short'] !== []) {
             return redirect()->route('cart.index')->with('error', self::STOCK_SHORT_MESSAGE);
         }
+        // STOCK-02: lines the App just confirmed need no admin stock check, at any quantity (only for the button label;
+        // the order itself is checked again when it is made).
+        foreach ($items as &$item) {
+            $item['stock_checked'] = in_array($item['id'], $stock['checked'], true);
+        }
+        unset($item);
         $checkoutQuote = $this->quote($items);
         session(['checkout_quote' => $checkoutQuote]);
         $savesOrder = CheckoutRequest::savesOrder();
@@ -257,7 +264,8 @@ class CartController extends Controller
             return redirect()->route('cart.index')->with('error', 'Tinjau keranjang: hanya produk Tersedia yang dapat dipesan.');
         }
         // STOCK-01: checked again at the moment the order is made; the review page may be minutes old.
-        if ($this->stock->shortages($items) !== []) {
+        $stock = $this->stock->review($items);
+        if ($stock['short'] !== []) {
             return $this->privateResponse(redirect()->route('cart.index')->with('error', self::STOCK_SHORT_MESSAGE));
         }
         $quote = $request->validated('checkout_quote');
@@ -267,7 +275,8 @@ class CartController extends Controller
         }
         $lines = [];
         foreach ($items as $item) {
-            $lines[$item['id']] = ['quantity' => $item['quantity'], 'price' => $item['price']];
+            // STOCK-02: remembered per line, so a later App link, outage or switch change never re-decides this order.
+            $lines[$item['id']] = ['quantity' => $item['quantity'], 'price' => $item['price'], 'stock_checked' => in_array($item['id'], $stock['checked'], true)];
         }
         $details = $request->orderDetails();
         // ORD-16: Biteship's own label of the searched destination (never the browser's text), for the order's kecamatan.

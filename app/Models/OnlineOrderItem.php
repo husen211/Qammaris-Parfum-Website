@@ -8,13 +8,14 @@ use Illuminate\Support\Str;
 
 class OnlineOrderItem extends Model
 {
-    protected $fillable = ['product_id', 'variant_id', 'brand_name', 'product_name', 'volume', 'unit_price', 'quantity', 'weight_grams'];
+    protected $fillable = ['product_id', 'variant_id', 'brand_name', 'product_name', 'volume', 'unit_price', 'quantity', 'weight_grams', 'stock_checked'];
 
     protected $casts = [
         'volume' => 'integer',
         'unit_price' => 'decimal:2',
         'quantity' => 'integer',
         'weight_grams' => 'integer',
+        'stock_checked' => 'boolean',
     ];
 
     protected static function booted(): void
@@ -27,6 +28,15 @@ class OnlineOrderItem extends Model
     public function product()
     {
         return $this->belongsTo(Product::class);
+    }
+
+    /**
+     * ORD-13 + STOCK-02: more than one piece waits for the admin stock check unless Qammaris App confirmed the quantity
+     * when the order was made (saved on the line; orders from before STOCK-02 keep the admin check).
+     */
+    public function needsStockCheck(): bool
+    {
+        return $this->quantity > 1 && ! $this->stock_checked;
     }
 
     public function lineTotal(): string

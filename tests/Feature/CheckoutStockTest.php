@@ -2,12 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Actions\Orders\ChangeOnlineOrder;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\OnlineOrder;
 use App\Models\Product;
 use App\Models\ProductExternalIdentity;
 use App\Models\ProductVariant;
+use App\Models\StorePaymentAccount;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -104,14 +107,45 @@ class CheckoutStockTest extends TestCase
         $this->assertSame(5, OnlineOrder::sole()->items->sole()->quantity);
     }
 
-    public function test_confirmed_orders_not_yet_packed_hold_their_quantity_drafts_and_packed_orders_do_not(): void
+    public function test_confirmed_orders_and_checked_drafts_hold_their_quantity_unchecked_drafts_and_packed_orders_do_not(): void
     {
+        $this->payNow();
         $variant = $this->variant('Rose Sintetis', 5);
         $this->review([$variant->id => 3]);
-        $this->post(route('cart.checkout'), $this->form())->assertRedirect();
+        $this->post(route('cart.checkout'), $this->payForm())->assertRedirect();
         $order = OnlineOrder::sole();
+        $this->assertTrue($order->items->sole()->stock_checked);
 
-        // Draft (not confirmed by staff yet): no hold, the next customer may still take all 5.
+        // STOCK-02: a draft the customer may pay before Konfirmasi holds 3: 2 left.
+        $this->assertCanAdd($variant, 2);
+
+        // Held a little past the ORD-15 deadline (the sweep runs every 5 minutes), then no longer, even if never cancelled.
+        $order->forceFill(['created_at' => now()->subHours(49), 'payment_due_at' => now()->subMinute()])->save();
+        $this->assertCanAdd($variant, 2);
+        $order->forceFill(['payment_due_at' => now()->subMinutes(20)])->save();
+        $this->assertCanAdd($variant, 5);
+        $order->forceFill(['created_at' => now(), 'lifecycle' => 'cancelled'])->save();
+        $this->assertCanAdd($variant, 5);
+
+        // Without a deadline (sweep off, or ongkir still open) a checked draft holds for 48 hours from its creation.
+        $order->forceFill(['lifecycle' => 'draft', 'payment_due_at' => null, 'shipping_fee' => null])->save();
+        $this->assertCanAdd($variant, 2);
+        $order->forceFill(['created_at' => now()->subHours(49)])->save();
+        $this->assertCanAdd($variant, 5);
+
+        // Money came in (paid, or part of it): held until staff confirm; refunded in full: no longer.
+        $order->forceFill(['payment_status' => 'paid'])->save();
+        $this->assertCanAdd($variant, 2);
+        $order->forceFill(['payment_status' => 'refund_pending'])->save();
+        $order->payments()->create(['type' => 'payment', 'amount' => 100000, 'basis' => 'manual', 'method' => 'transfer', 'recorded_by' => User::factory()->create()->id]);
+        $this->assertCanAdd($variant, 2);
+        $order->payments()->create(['type' => 'refund', 'amount' => 100000, 'basis' => 'manual', 'method' => 'transfer', 'recorded_by' => User::factory()->create()->id]);
+        $this->assertCanAdd($variant, 5);
+
+        // A draft nobody checked that cannot be paid yet holds nothing; Konfirmasi checks it.
+        $order->forceFill(['payment_status' => 'unpaid', 'created_at' => now()])->save();
+        $order->items()->update(['stock_checked' => false, 'quantity' => 3]);
+        $this->assertFalse($order->fresh()->customerCanPay());
         $this->assertCanAdd($variant, 5);
 
         // Confirmed by staff, still on the shelf: 3 held, 2 left.
@@ -170,6 +204,124 @@ class CheckoutStockTest extends TestCase
 
         $this->withSession(['cart' => $cart])->get(route('cart.checkout.show'))->assertRedirect(route('cart.index'));
         Http::assertSentCount(2);
+    }
+
+    public function test_checked_quantities_of_two_or_more_are_paid_without_an_admin_stock_check(): void
+    {
+        $this->payNow();
+        $variant = $this->variant('Bayar Sintetis', 5);
+        $this->review([$variant->id => 3]);
+        $page = $this->get(route('cart.checkout.show'))->assertOk()->getContent();
+        $this->assertStringContainsString('data-needs-check="0"', $page);
+        $this->assertStringNotContainsString('Stok dicek admin dulu', $page);
+
+        $this->post(route('cart.checkout'), $this->payForm())->assertSessionHasNoErrors()->assertRedirect();
+        $order = OnlineOrder::sole();
+        $this->assertTrue($order->payableBeforeConfirmation());
+        $this->get(route('orders.customer.show', $order->customer_token_encrypted))->assertOk()
+            ->assertSee('0123-01-000000-50-1')->assertDontSee('Menunggu admin cek stok');
+    }
+
+    public function test_manual_products_and_the_switch_off_keep_the_admin_stock_check_for_two_or_more(): void
+    {
+        $this->payNow();
+        $manual = $this->variant('Manual Bayar Sintetis', null, linked: false);
+        $this->review([$manual->id => 2]);
+        $this->assertStringContainsString('data-needs-check="1"', $this->get(route('cart.checkout.show'))->getContent());
+        $this->post(route('cart.checkout'), $this->payForm())->assertRedirect();
+        $order = OnlineOrder::sole();
+        $this->assertFalse($order->payableBeforeConfirmation());
+        $this->get(route('orders.customer.show', $order->customer_token_encrypted))->assertOk()->assertSee('Menunggu admin cek stok');
+
+        config(['orders.stock_check' => false]);
+        $linked = $this->variant('Saklar Mati Sintetis', 5);
+        $this->review([$linked->id => 2]);
+        $this->assertStringContainsString('data-needs-check="1"', $this->get(route('cart.checkout.show'))->getContent());
+    }
+
+    public function test_two_customers_cannot_both_be_offered_payment_for_the_last_bottles(): void
+    {
+        $this->payNow();
+        $variant = $this->variant('Terakhir Sintetis', 5);
+        $this->review([$variant->id => 5]);
+        $this->post(route('cart.checkout'), $this->payForm())->assertRedirect();
+        $this->assertTrue(OnlineOrder::sole()->payableBeforeConfirmation());
+
+        // The second customer's cart already refuses the same bottles; the order is refused as well.
+        session()->forget(['cart', 'checkout_quote', 'checkout_key']);
+        $this->postJson(route('cart.add'), ['variant_id' => $variant->id, 'quantity' => 1])->assertStatus(422)->assertJson(['message' => 'Stok habis.']);
+        $this->assertSame(1, OnlineOrder::count());
+    }
+
+    public function test_an_order_placed_while_the_app_is_down_keeps_the_admin_stock_check(): void
+    {
+        $this->payNow();
+        $variant = $this->variant('App Mati Sintetis', 2);
+        $this->appDown = true;
+        $this->review([$variant->id => 16]);
+        $this->assertStringContainsString('data-needs-check="1"', $this->get(route('cart.checkout.show'))->getContent());
+        $this->post(route('cart.checkout'), $this->payForm())->assertRedirect();
+
+        $order = OnlineOrder::sole();
+        $this->assertFalse($order->items->sole()->stock_checked);
+        $this->assertFalse($order->payableBeforeConfirmation());
+        $this->get(route('orders.customer.show', $order->customer_token_encrypted))->assertOk()
+            ->assertSee('Menunggu admin cek stok')->assertDontSee('0123-01-000000-50-1');
+
+        // The App coming back, or the switch changing later, never re-decides an order already made.
+        $this->appDown = false;
+        config(['orders.stock_check' => false]);
+        $this->assertFalse($order->fresh()->payableBeforeConfirmation());
+    }
+
+    public function test_the_decision_is_saved_on_the_order_and_survives_a_switch_change(): void
+    {
+        $this->payNow();
+        $variant = $this->variant('Tetap Bayar Sintetis', 5);
+        $this->review([$variant->id => 2]);
+        $this->post(route('cart.checkout'), $this->payForm())->assertRedirect();
+
+        config(['orders.stock_check' => false]);
+        $variant->product->externalIdentities()->delete();
+        $this->assertTrue(OnlineOrder::sole()->fresh()->payableBeforeConfirmation());
+    }
+
+    public function test_staff_raising_a_checked_quantity_brings_the_admin_stock_check_back(): void
+    {
+        $this->payNow();
+        $variant = $this->variant('Naik Sintetis', 5);
+        $this->review([$variant->id => 2]);
+        $this->post(route('cart.checkout'), $this->payForm())->assertRedirect();
+        $order = OnlineOrder::sole();
+        $line = $order->items->sole();
+        $staff = User::factory()->create(['role' => User::ROLE_STAFF_ORDER])->fresh();
+
+        app(ChangeOnlineOrder::class)->handle($order, $order->revision, $staff, [['line_id' => $line->line_id, 'variant_id' => $variant->id, 'quantity' => 1]], ['fulfillment' => 'pickup']);
+        $this->assertTrue($line->fresh()->stock_checked);
+
+        $order = $order->fresh();
+        app(ChangeOnlineOrder::class)->handle($order, $order->revision, $staff, [['line_id' => $line->line_id, 'variant_id' => $variant->id, 'quantity' => 6]], ['fulfillment' => 'pickup']);
+        $this->assertFalse($line->fresh()->stock_checked);
+        $this->assertFalse($order->fresh()->payableBeforeConfirmation());
+    }
+
+    private function payNow(): void
+    {
+        config([
+            'orders.shipping_quotes.enabled' => true,
+            'services.biteship.key' => 'biteship_test.synthetic', 'services.biteship.base_url' => 'https://api.biteship.com',
+        ]);
+        StorePaymentAccount::create(['bank_name' => 'BRI', 'account_number' => '0123-01-000000-50-1', 'account_holder' => 'Qammaris Perfumes', 'created_by' => User::factory()->create()->id])
+            ->forceFill(['verified_at' => now()])->save();
+    }
+
+    private function payForm(): array
+    {
+        return [
+            'customer_name' => 'Pembeli Sintetis', 'customer_phone' => '080000000101', 'delivery' => 'pickup', 'shipping_option' => 'pickup',
+            'packaging' => 'paperbag', 'payment_preference' => 'transfer',
+            'checkout_quote' => session('checkout_quote'), 'checkout_key' => session('checkout_key'),
+        ];
     }
 
     private function assertCanAdd(ProductVariant $variant, int $quantity): void
