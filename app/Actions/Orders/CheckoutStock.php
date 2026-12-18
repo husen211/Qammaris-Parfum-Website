@@ -51,7 +51,11 @@ class CheckoutStock
         }
 
         try {
-            $stock = $this->app->stock(array_values(array_unique($uuidOf)));
+            // The App answers at most 50 ids per request; a bigger cart is asked in parts.
+            $stock = [];
+            foreach (array_chunk(array_values(array_unique($uuidOf)), 50) as $part) {
+                $stock += $this->app->stock($part);
+            }
         } catch (RuntimeException $error) {
             Log::warning('checkout_stock_unavailable', ['reason' => $error->getMessage()]);
 

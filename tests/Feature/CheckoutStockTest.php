@@ -159,6 +159,19 @@ class CheckoutStockTest extends TestCase
         $this->postJson(route('cart.add'), ['variant_id' => $variant->id, 'quantity' => 2])->assertOk();
     }
 
+    public function test_a_cart_of_more_than_fifty_linked_products_is_still_checked(): void
+    {
+        $cart = [];
+        foreach (range(1, 51) as $n) {
+            $variant = $this->variant('Sintetis '.$n, 2);
+            $cart[$variant->id] = ['variant_id' => $variant->id, 'quantity' => 1];
+        }
+        $cart[$variant->id]['quantity'] = 3;
+
+        $this->withSession(['cart' => $cart])->get(route('cart.checkout.show'))->assertRedirect(route('cart.index'));
+        Http::assertSentCount(2);
+    }
+
     private function assertCanAdd(ProductVariant $variant, int $quantity): void
     {
         session()->forget('cart');
