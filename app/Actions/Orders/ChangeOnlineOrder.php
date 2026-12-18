@@ -156,7 +156,8 @@ class ChangeOnlineOrder
                 $variantId = (int) $item->variant_id;
                 $kept[] = $item->line_id;
                 if ($item->quantity !== $quantity) {
-                    $item->update(['quantity' => $quantity]);
+                    // STOCK-02: the App confirmed only the quantity it was asked at checkout; more needs a check again.
+                    $item->update(['quantity' => $quantity] + ($quantity > $item->quantity ? ['stock_checked' => false] : []));
                     $changed = true;
                 }
             } else {

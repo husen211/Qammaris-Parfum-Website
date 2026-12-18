@@ -105,7 +105,8 @@ class CheckoutStock
 
     /**
      * Quantities of confirmed orders whose goods are still on the App shelf, plus App-confirmed lines of draft checkouts
-     * (payable before Konfirmasi, STOCK-02), per App UUID.
+     * (payable before Konfirmasi, STOCK-02), per App UUID. An unpaid draft holds only within the ORD-15 payment window
+     * from its creation (48 hours if that is off), so one nobody pays or confirms cannot block the product forever.
      *
      * @param  array<int, string>  $uuidOf  Website product ID => App UUID
      * @return array<string, int>
@@ -116,7 +117,9 @@ class CheckoutStock
             ->join('online_orders', 'online_orders.id', '=', 'online_order_items.online_order_id')
             ->whereIn('online_order_items.product_id', array_keys($uuidOf))
             ->where(fn ($query) => $query->where('online_orders.lifecycle', 'active')
-                ->orWhere(fn ($draft) => $draft->where('online_orders.lifecycle', 'draft')->where('online_order_items.stock_checked', true)))
+                ->orWhere(fn ($draft) => $draft->where('online_orders.lifecycle', 'draft')->where('online_order_items.stock_checked', true)
+                    ->where(fn ($window) => $window->where('online_orders.payment_status', '!=', 'unpaid')
+                        ->orWhere('online_orders.created_at', '>=', now()->subHours((int) config('orders.unpaid_cancel_hours') ?: 48)))))
             ->where(fn ($query) => $query->whereNull('online_orders.preparation_status')->orWhere('online_orders.preparation_status', '!=', 'packed'))
             ->where(fn ($query) => $query->whereNull('online_orders.handover_status')->orWhere('online_orders.handover_status', '!=', 'handed_over'))
             // A keep whose goods staff set aside is already off the App shelf (App rule websiteKeepSetAside).

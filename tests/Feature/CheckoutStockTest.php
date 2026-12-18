@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Actions\Orders\ChangeOnlineOrder;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\OnlineOrder;
@@ -116,6 +117,13 @@ class CheckoutStockTest extends TestCase
 
         // STOCK-02: a draft whose quantity the App confirmed may be paid before Konfirmasi, so it holds 3: 2 left.
         $this->assertCanAdd($variant, 2);
+
+        // An unpaid draft stops holding after the payment window (it may not be payable, so ORD-15 may never cancel it).
+        $order->forceFill(['created_at' => now()->subHours(49)])->save();
+        $this->assertCanAdd($variant, 5);
+        $order->forceFill(['payment_status' => 'paid'])->save();
+        $this->assertCanAdd($variant, 2);
+        $order->forceFill(['created_at' => now(), 'payment_status' => 'unpaid'])->save();
 
         // A draft line nobody checked (App down, or placed before STOCK-02) holds nothing; Konfirmasi checks it.
         $order->items()->update(['stock_checked' => false]);
@@ -257,6 +265,25 @@ class CheckoutStockTest extends TestCase
         config(['orders.stock_check' => false]);
         $variant->product->externalIdentities()->delete();
         $this->assertTrue(OnlineOrder::sole()->fresh()->payableBeforeConfirmation());
+    }
+
+    public function test_staff_raising_a_checked_quantity_brings_the_admin_stock_check_back(): void
+    {
+        $this->payNow();
+        $variant = $this->variant('Naik Sintetis', 5);
+        $this->review([$variant->id => 2]);
+        $this->post(route('cart.checkout'), $this->payForm())->assertRedirect();
+        $order = OnlineOrder::sole();
+        $line = $order->items->sole();
+        $staff = User::factory()->create(['role' => User::ROLE_STAFF_ORDER])->fresh();
+
+        app(ChangeOnlineOrder::class)->handle($order, $order->revision, $staff, [['line_id' => $line->line_id, 'variant_id' => $variant->id, 'quantity' => 1]], ['fulfillment' => 'pickup']);
+        $this->assertTrue($line->fresh()->stock_checked);
+
+        $order = $order->fresh();
+        app(ChangeOnlineOrder::class)->handle($order, $order->revision, $staff, [['line_id' => $line->line_id, 'variant_id' => $variant->id, 'quantity' => 6]], ['fulfillment' => 'pickup']);
+        $this->assertFalse($line->fresh()->stock_checked);
+        $this->assertFalse($order->fresh()->payableBeforeConfirmation());
     }
 
     private function payNow(): void
