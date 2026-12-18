@@ -33,7 +33,7 @@
                 <li>Kirim nomor pesanan atau foto struk, dan foto atau video kendalanya.</li>
                 <li>Pilih produk baru yang sama atau uang kembali penuh.</li>
             </ol>
-            <p class="mt-6 leading-relaxed text-gray-700">Ongkir pengembalian dan pengiriman produk baru kami tanggung. Belanja di toko? Bawa produk dan struknya ke <a href="{{ route('store.location') }}" class="text-brand-black underline underline-offset-4 hover:text-brand-gold">toko kami</a>.</p>
+            <p class="mt-6 leading-relaxed text-gray-700">Belanja di toko? Bawa produk dan struknya ke <a href="{{ route('store.location') }}" class="text-brand-black underline underline-offset-4 hover:text-brand-gold">toko kami</a>.</p>
             @if($storeInfo->whatsapp_link !== '')
                 <a href="{{ $storeInfo->whatsapp_link }}" target="_blank" rel="noopener noreferrer" class="mt-8 inline-flex min-h-12 items-center justify-center gap-2 bg-brand-black px-8 text-xs font-semibold uppercase tracking-widest text-white [touch-action:manipulation] hover:bg-gray-800 active:bg-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black" aria-label="Chat WhatsApp (tab baru)"><x-icon name="whatsapp" /> Chat WhatsApp</a>
             @endif
