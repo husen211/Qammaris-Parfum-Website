@@ -8,7 +8,7 @@ Website products are listed free on Google (Shopping tab, Images, the store's Ma
 2. merchants.google.com → create the account: business name Qammaris Perfumes, country Indonesia, website `https://qammarisparfum.id`; sell online and in store.
 3. Business info → website → verify and claim; Search Console on the same Google account verifies it.
 4. Shipping: Indonesia, IDR. Palu: instant couriers (GoSend/Grab), same or next day; outside Palu: regular couriers. Costs as the checkout quotes them (Merchant Center needs an estimate; use carrier-calculated or a flat estimate the Owner approves).
-5. Returns: 7 days, new item or refund, policy URL `https://qammarisparfum.id/store/retur`; return shipping cost as the Owner decides (see BUSINESS_RULES).
+5. Returns: 7 days, new item or refund, policy URL `https://qammarisparfum.id/store/retur`; free return (the store pays return and replacement shipping, Owner 2026-12-18).
 6. Products → Add products → file → scheduled fetch from `https://qammarisparfum.id/feeds/google-merchant.txt`, daily, Indonesia / Indonesian, IDR. Leave quoted fields on (default).
 7. Link the Business Profile (Qammaris Perfumes) to show products on Maps.
 8. Wait for the review (usually a few days); check Products → Needs attention.

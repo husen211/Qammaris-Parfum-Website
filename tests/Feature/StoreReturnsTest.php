@@ -26,7 +26,7 @@ class StoreReturnsTest extends TestCase
         $this->get('/store/retur')->assertOk()
             ->assertSee('<link rel="canonical" href="'.route('store.returns').'"', false)
             ->assertSeeInOrder(['Garansi 7 hari sejak pesanan diterima.', 'Sprayer macet', 'Botol pecah', 'berjamur', 'Salah produk', 'Chat WhatsApp kami paling lambat 7 hari'])
-            ->assertSee('Belanja di toko? Bawa produk dan struknya ke')
+            ->assertSee('Ongkir pengembalian dan pengiriman produk baru kami tanggung. Belanja di toko? Bawa produk dan struknya ke')
             ->assertSee('href="https://wa.me/6281234567890"', false);
 
         $this->get('/')->assertSee('href="'.route('store.returns').'"', false);
