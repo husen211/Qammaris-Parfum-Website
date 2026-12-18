@@ -46,7 +46,7 @@ Owner 2026-12-18 (project thread "Tolak checkout Website melebihi stok"): a test
 
 ## STOCK-02 — Checked quantities pay without the admin stock check — IN_REVIEW
 
-Owner 2026-12-18 (same thread, "gaperlu cekstokk hpus aja"): since STOCK-01 checks the quantity, orders of 2 pcs or more of App-linked products no longer wait for "Menunggu admin cek stok"; the customer pays directly when shipping is final too. Manual products and `ORDERS_STOCK_CHECK=false` keep the old admin check. ADR-071 (Consequences). Branch `claude/project-thread-ng7eul`; `CheckoutStockTest`. No migration, no data change; already-placed orders follow the new rule when their page is opened.
+Owner 2026-12-18 (same thread, "gaperlu cekstokk hpus aja"): since STOCK-01 checks the quantity, orders of 2 pcs or more of App-linked products no longer wait for "Menunggu admin cek stok"; the customer pays directly when shipping is final too. The result is saved per order line (`stock_checked`), so manual products, an App outage at checkout, `ORDERS_STOCK_CHECK=false` and orders from before this release keep the old admin check; checked draft lines hold their bottles so two customers cannot both pay for the last ones. ADR-071 (Consequences). Branch `claude/project-thread-ng7eul`; `CheckoutStockTest`. Migration `2026_12_18_100000_add_stock_checked_to_online_order_items` (additive boolean, default false, listed in auto-migrations); no data change.
 
 ## CAT-META-01 — WhatsApp Business catalog filled from the Website — IN_REVIEW
 

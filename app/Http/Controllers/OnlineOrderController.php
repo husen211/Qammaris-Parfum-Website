@@ -37,7 +37,7 @@ class OnlineOrderController extends Controller
         if (! $order) {
             return $this->private(response()->view('orders.unavailable', ['whatsappUrl' => $this->storeChatUrl($whatsApp)], 404));
         }
-        $order->load(['items.product.qammarisAppIdentity', 'events']);
+        $order->load(['items', 'events']);
         CustomerOrderHistory::remember($order, $token);
         // ORD-04/ORD-13: once the total is final (and, for a website draft, nothing needs a stock check), the verified
         // accounts, the store QRIS and the way to send the proof.

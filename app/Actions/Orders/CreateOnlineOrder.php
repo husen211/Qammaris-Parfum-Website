@@ -143,7 +143,7 @@ class CreateOnlineOrder
      * Order confirms it after the chat. The catalog is checked again here: every line must still be published,
      * available and at the unit price the customer reviewed. A repeated checkout key returns the first order.
      *
-     * @param  array<int, array{quantity: int, price: string}>  $lines  variant ID => reviewed quantity and unit price
+     * @param  array<int, array{quantity: int, price: string, stock_checked?: bool}>  $lines  variant ID => reviewed quantity, unit price, App stock confirmed (STOCK-02)
      * @param  array<string, ?string>  $details  recipient, delivery, packaging, payment preference
      * @return array{0: OnlineOrder, 1: string, 2: bool} order, raw customer token, created now (false: replayed key)
      *
@@ -213,7 +213,7 @@ class CreateOnlineOrder
                 $order->code = 'QAM-'.str_pad((string) $order->id, 4, '0', STR_PAD_LEFT);
                 $order->save();
                 foreach ($lines as $variantId => $line) {
-                    $this->addLine($order, $variants->get($variantId), $line['quantity']);
+                    $this->addLine($order, $variants->get($variantId), $line['quantity'], (bool) ($line['stock_checked'] ?? false));
                 }
                 $order->events()->create(['kind' => 'created', 'stage' => $order->stage, 'actor_type' => 'customer', 'source' => 'customer', 'note' => 'Checkout website']);
 
@@ -238,7 +238,7 @@ class CreateOnlineOrder
     }
 
     /** The agreed price is a snapshot; later catalog changes never rewrite this order. */
-    private function addLine(OnlineOrder $order, ProductVariant $variant, int $quantity): void
+    private function addLine(OnlineOrder $order, ProductVariant $variant, int $quantity, bool $stockChecked = false): void
     {
         if (Rupiah::minorUnits($variant->price) <= 0) {
             throw new OnlineOrderRejected('Produk '.$variant->product->name.' belum memiliki harga yang valid.');
@@ -253,6 +253,7 @@ class CreateOnlineOrder
             'quantity' => $quantity,
             // Unknown weight stays null: phase 2 needs real weights, never an assumed 1 kg.
             'weight_grams' => $variant->weight_grams,
+            'stock_checked' => $stockChecked,
         ]);
     }
 

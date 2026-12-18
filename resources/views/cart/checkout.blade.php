@@ -23,7 +23,7 @@
     }
     // ORD-13: more than one piece of a product needs a stock check before paying (Owner 2026-11-11), unless the cart
     // already checked it against App stock (STOCK-02, Owner 2026-12-18).
-    $needsStockCheck = collect($items)->contains(fn ($item) => $item['quantity'] > 1 && ! $item['stock_verified']);
+    $needsStockCheck = collect($items)->contains(fn ($item) => $item['quantity'] > 1 && ! ($item['stock_checked'] ?? false));
     // ORD-32: two steps on one page; a refused "Bayar" reopens on step 2 when only the way to pay was wrong.
     $startStep = $twoSteps && $errors->any() && collect($errors->keys())->diff(['payment_preference'])->isEmpty() ? 2 : 1;
     $submitLabel = match (true) {

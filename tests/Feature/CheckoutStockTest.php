@@ -106,14 +106,19 @@ class CheckoutStockTest extends TestCase
         $this->assertSame(5, OnlineOrder::sole()->items->sole()->quantity);
     }
 
-    public function test_confirmed_orders_not_yet_packed_hold_their_quantity_drafts_and_packed_orders_do_not(): void
+    public function test_confirmed_orders_and_checked_drafts_hold_their_quantity_unchecked_drafts_and_packed_orders_do_not(): void
     {
         $variant = $this->variant('Rose Sintetis', 5);
         $this->review([$variant->id => 3]);
         $this->post(route('cart.checkout'), $this->form())->assertRedirect();
         $order = OnlineOrder::sole();
+        $this->assertTrue($order->items->sole()->stock_checked);
 
-        // Draft (not confirmed by staff yet): no hold, the next customer may still take all 5.
+        // STOCK-02: a draft whose quantity the App confirmed may be paid before Konfirmasi, so it holds 3: 2 left.
+        $this->assertCanAdd($variant, 2);
+
+        // A draft line nobody checked (App down, or placed before STOCK-02) holds nothing; Konfirmasi checks it.
+        $order->items()->update(['stock_checked' => false]);
         $this->assertCanAdd($variant, 5);
 
         // Confirmed by staff, still on the shelf: 3 held, 2 left.
@@ -205,6 +210,53 @@ class CheckoutStockTest extends TestCase
         $linked = $this->variant('Saklar Mati Sintetis', 5);
         $this->review([$linked->id => 2]);
         $this->assertStringContainsString('data-needs-check="1"', $this->get(route('cart.checkout.show'))->getContent());
+    }
+
+    public function test_two_customers_cannot_both_be_offered_payment_for_the_last_bottles(): void
+    {
+        $this->payNow();
+        $variant = $this->variant('Terakhir Sintetis', 5);
+        $this->review([$variant->id => 5]);
+        $this->post(route('cart.checkout'), $this->payForm())->assertRedirect();
+        $this->assertTrue(OnlineOrder::sole()->payableBeforeConfirmation());
+
+        // The second customer's cart already refuses the same bottles; the order is refused as well.
+        session()->forget(['cart', 'checkout_quote', 'checkout_key']);
+        $this->postJson(route('cart.add'), ['variant_id' => $variant->id, 'quantity' => 1])->assertStatus(422)->assertJson(['message' => 'Stok habis.']);
+        $this->assertSame(1, OnlineOrder::count());
+    }
+
+    public function test_an_order_placed_while_the_app_is_down_keeps_the_admin_stock_check(): void
+    {
+        $this->payNow();
+        $variant = $this->variant('App Mati Sintetis', 2);
+        $this->appDown = true;
+        $this->review([$variant->id => 16]);
+        $this->assertStringContainsString('data-needs-check="1"', $this->get(route('cart.checkout.show'))->getContent());
+        $this->post(route('cart.checkout'), $this->payForm())->assertRedirect();
+
+        $order = OnlineOrder::sole();
+        $this->assertFalse($order->items->sole()->stock_checked);
+        $this->assertFalse($order->payableBeforeConfirmation());
+        $this->get(route('orders.customer.show', $order->customer_token_encrypted))->assertOk()
+            ->assertSee('Menunggu admin cek stok')->assertDontSee('0123-01-000000-50-1');
+
+        // The App coming back, or the switch changing later, never re-decides an order already made.
+        $this->appDown = false;
+        config(['orders.stock_check' => false]);
+        $this->assertFalse($order->fresh()->payableBeforeConfirmation());
+    }
+
+    public function test_the_decision_is_saved_on_the_order_and_survives_a_switch_change(): void
+    {
+        $this->payNow();
+        $variant = $this->variant('Tetap Bayar Sintetis', 5);
+        $this->review([$variant->id => 2]);
+        $this->post(route('cart.checkout'), $this->payForm())->assertRedirect();
+
+        config(['orders.stock_check' => false]);
+        $variant->product->externalIdentities()->delete();
+        $this->assertTrue(OnlineOrder::sole()->fresh()->payableBeforeConfirmation());
     }
 
     private function payNow(): void
