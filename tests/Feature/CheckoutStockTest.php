@@ -8,6 +8,8 @@ use App\Models\OnlineOrder;
 use App\Models\Product;
 use App\Models\ProductExternalIdentity;
 use App\Models\ProductVariant;
+use App\Models\StorePaymentAccount;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -170,6 +172,58 @@ class CheckoutStockTest extends TestCase
 
         $this->withSession(['cart' => $cart])->get(route('cart.checkout.show'))->assertRedirect(route('cart.index'));
         Http::assertSentCount(2);
+    }
+
+    public function test_checked_quantities_of_two_or_more_are_paid_without_an_admin_stock_check(): void
+    {
+        $this->payNow();
+        $variant = $this->variant('Bayar Sintetis', 5);
+        $this->review([$variant->id => 3]);
+        $page = $this->get(route('cart.checkout.show'))->assertOk()->getContent();
+        $this->assertStringContainsString('data-needs-check="0"', $page);
+        $this->assertStringNotContainsString('Stok dicek admin dulu', $page);
+
+        $this->post(route('cart.checkout'), $this->payForm())->assertSessionHasNoErrors()->assertRedirect();
+        $order = OnlineOrder::sole();
+        $this->assertTrue($order->payableBeforeConfirmation());
+        $this->get(route('orders.customer.show', $order->customer_token_encrypted))->assertOk()
+            ->assertSee('0123-01-000000-50-1')->assertDontSee('Menunggu admin cek stok');
+    }
+
+    public function test_manual_products_and_the_switch_off_keep_the_admin_stock_check_for_two_or_more(): void
+    {
+        $this->payNow();
+        $manual = $this->variant('Manual Bayar Sintetis', null, linked: false);
+        $this->review([$manual->id => 2]);
+        $this->assertStringContainsString('data-needs-check="1"', $this->get(route('cart.checkout.show'))->getContent());
+        $this->post(route('cart.checkout'), $this->payForm())->assertRedirect();
+        $order = OnlineOrder::sole();
+        $this->assertFalse($order->payableBeforeConfirmation());
+        $this->get(route('orders.customer.show', $order->customer_token_encrypted))->assertOk()->assertSee('Menunggu admin cek stok');
+
+        config(['orders.stock_check' => false]);
+        $linked = $this->variant('Saklar Mati Sintetis', 5);
+        $this->review([$linked->id => 2]);
+        $this->assertStringContainsString('data-needs-check="1"', $this->get(route('cart.checkout.show'))->getContent());
+    }
+
+    private function payNow(): void
+    {
+        config([
+            'orders.shipping_quotes.enabled' => true,
+            'services.biteship.key' => 'biteship_test.synthetic', 'services.biteship.base_url' => 'https://api.biteship.com',
+        ]);
+        StorePaymentAccount::create(['bank_name' => 'BRI', 'account_number' => '0123-01-000000-50-1', 'account_holder' => 'Qammaris Perfumes', 'created_by' => User::factory()->create()->id])
+            ->forceFill(['verified_at' => now()])->save();
+    }
+
+    private function payForm(): array
+    {
+        return [
+            'customer_name' => 'Pembeli Sintetis', 'customer_phone' => '080000000101', 'delivery' => 'pickup', 'shipping_option' => 'pickup',
+            'packaging' => 'paperbag', 'payment_preference' => 'transfer',
+            'checkout_quote' => session('checkout_quote'), 'checkout_key' => session('checkout_key'),
+        ];
     }
 
     private function assertCanAdd(ProductVariant $variant, int $quantity): void

@@ -549,7 +549,7 @@ class CartController extends Controller
             return null;
         }
 
-        $variants = ProductVariant::with(['product.brand', 'product.primaryImage'])
+        $variants = ProductVariant::with(['product.brand', 'product.primaryImage', 'product.qammarisAppIdentity'])
             ->active()
             ->whereHas('product', fn ($query) => $query->published())
             ->whereIn('id', $variantIds)
@@ -600,6 +600,8 @@ class CartController extends Controller
                 'effective_availability' => $product->effective_availability,
                 'availability_label' => CatalogAvailability::label($product),
                 'requires_stock_confirmation' => $product->availability_source !== 'qammaris_app',
+                // STOCK-02: the quantity is checked against App stock, so 2 pcs or more can be paid without an admin check.
+                'stock_verified' => CheckoutStock::verifies($product),
             ];
         }
 

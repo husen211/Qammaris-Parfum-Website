@@ -68,7 +68,7 @@ final class OnlineOrderTimeline
     {
         return $order->isV2() && $order->source === 'website' && $order->created_by === null
             && (bool) config('orders.shipping_quotes.enabled') && OnlineOrderStepper::totalIsFinal($order)
-            && $order->items->every(fn ($item) => $item->quantity === 1);
+            && $order->items->every(fn ($item) => ! $item->needsStockCheck());
     }
 
     /** The latest advance into a stage, ignoring one later reverted by an admin correction. */

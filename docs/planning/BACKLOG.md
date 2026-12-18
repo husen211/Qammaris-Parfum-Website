@@ -42,7 +42,11 @@ Open limits after this reconciliation (none blocks current use):
 
 ## STOCK-01 — The cart refuses a quantity above stock — IN_REVIEW
 
-Owner 2026-12-18 (project thread "Tolak checkout Website melebihi stok"): a test checkout of 16 bottles went through although the shelf had less. Now the cart and checkout ask Qammaris App for the shelf count (App QRM-1011, `POST /products/stock`) minus confirmed Website orders not yet packed, and refuse more with "Stok tidak cukup" / "Stok habis"; the number is never shown. [ADR-071](../architecture/decisions/ADR-071-checkout-refuses-quantity-above-app-stock.md). Branch `claude/project-thread-ng7eul`; `CheckoutStockTest`. No migration, no data change; switch `ORDERS_STOCK_CHECK` (default on). Release order does not matter: before the App endpoint is live the Website refuses nothing. Screenshots 390/1440: `/mnt/project-files/stok-checkout/` (project files). Open for the Owner: orders of 2 pcs or more still wait for the admin stock check before payment.
+Owner 2026-12-18 (project thread "Tolak checkout Website melebihi stok"): a test checkout of 16 bottles went through although the shelf had less. Now the cart and checkout ask Qammaris App for the shelf count (App QRM-1011, `POST /products/stock`) minus confirmed Website orders not yet packed, and refuse more with "Stok tidak cukup" / "Stok habis"; the number is never shown. [ADR-071](../architecture/decisions/ADR-071-checkout-refuses-quantity-above-app-stock.md). Branch `claude/project-thread-ng7eul`; `CheckoutStockTest`. No migration, no data change; switch `ORDERS_STOCK_CHECK` (default on). Release order does not matter: before the App endpoint is live the Website refuses nothing. Screenshots 390/1440: `/mnt/project-files/stok-checkout/` (project files). Released with Website PR #276 and App PR #536.
+
+## STOCK-02 — Checked quantities pay without the admin stock check — IN_REVIEW
+
+Owner 2026-12-18 (same thread, "gaperlu cekstokk hpus aja"): since STOCK-01 checks the quantity, orders of 2 pcs or more of App-linked products no longer wait for "Menunggu admin cek stok"; the customer pays directly when shipping is final too. Manual products and `ORDERS_STOCK_CHECK=false` keep the old admin check. ADR-071 (Consequences). Branch `claude/project-thread-ng7eul`; `CheckoutStockTest`. No migration, no data change; already-placed orders follow the new rule when their page is opened.
 
 ## CAT-META-01 — WhatsApp Business catalog filled from the Website — IN_REVIEW
 

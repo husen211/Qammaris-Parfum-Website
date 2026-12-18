@@ -3,6 +3,7 @@
 namespace App\Actions\Orders;
 
 use App\Models\OnlineOrderItem;
+use App\Models\Product;
 use App\Models\ProductExternalIdentity;
 use App\Services\QammarisAppClient;
 use Illuminate\Support\Facades\Log;
@@ -28,6 +29,15 @@ class CheckoutStock
     public static function enabled(): bool
     {
         return (bool) config('orders.stock_check');
+    }
+
+    /**
+     * STOCK-02 (Owner 2026-12-18): a product whose quantity the cart checks against App stock needs no admin stock check
+     * before payment, whatever the quantity. Manual products, or the switch off, keep the admin check for 2 pcs or more.
+     */
+    public static function verifies(?Product $product): bool
+    {
+        return self::enabled() && $product !== null && $product->qammarisAppIdentity !== null;
     }
 
     /**

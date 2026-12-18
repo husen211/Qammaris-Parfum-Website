@@ -30,7 +30,7 @@ class ExpireUnpaidOrders extends Command
         $set = $cleared = $cancelled = 0;
         $orders = OnlineOrder::query()->where('state_model', OnlineOrder::STATE_V2)
             ->whereIn('lifecycle', ['draft', 'active'])->where('payment_status', 'unpaid')
-            ->with('items')->limit((int) $this->option('limit'))->get();
+            ->with('items.product.qammarisAppIdentity')->limit((int) $this->option('limit'))->get();
 
         foreach ($orders as $order) {
             $payable = self::expirable($order);

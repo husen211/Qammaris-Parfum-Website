@@ -23,4 +23,4 @@ The Owner tested a checkout of 16 bottles of a product with far less on the shel
 
 - One small App call per cart change/checkout; the App sees only UUIDs.
 - The POS can still sell the last bottle while a confirmed Website order waits to be packed (the App does not know about the hold); that case is unchanged.
-- Orders of 2 pcs or more still wait for the admin stock check before payment. Letting a checked quantity pay directly is a separate Owner decision.
+- STOCK-02 (Owner 2026-12-18, "gaperlu cekstokk hpus aja"): a checked quantity pays directly. An order line of 2 pcs or more waits for the admin stock check only when its product is not App-linked or the switch is off (`OnlineOrderItem::needsStockCheck()`). If the App was down when such an order was placed, it still becomes payable without a check; Staff Order sees the order before packing.
