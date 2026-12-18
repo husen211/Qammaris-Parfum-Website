@@ -35,6 +35,13 @@ return [
         'browser_key' => env('GOOGLE_MAPS_BROWSER_KEY'),
     ],
 
+    // CAT-GOOGLE-02: the store's code in Google Business Profile (Kota Palu store), used in the local inventory file
+    // that shows "in store" on Google Maps. Not a secret; Google assigned it. Shipped as the production default like the
+    // Merchant Center verification code; other environments write no local file unless they set it. Empty = no file.
+    'google_merchant' => [
+        'store_code' => env('GOOGLE_MERCHANT_STORE_CODE', env('APP_ENV') === 'production' ? '07106405677633959709' : ''),
+    ],
+
     'biteship' => [
         'key' => env('BITESHIP_API_KEY'),
         'base_url' => env('BITESHIP_BASE_URL', 'https://api.biteship.com'),

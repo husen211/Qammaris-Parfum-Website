@@ -7,3 +7,5 @@ use Illuminate\Support\Facades\Route;
 Route::get('/feeds/meta-catalog.csv', [CatalogFeedController::class, 'meta'])->name('feeds.meta-catalog');
 // CAT-GOOGLE-01: the same products for Google Merchant Center (free listings), tab-delimited.
 Route::get('/feeds/google-merchant.txt', [CatalogFeedController::class, 'google'])->name('feeds.google-merchant');
+// CAT-GOOGLE-02: in-store availability of the same products for free local listings (Google Maps).
+Route::get('/feeds/google-local-inventory.txt', [CatalogFeedController::class, 'googleLocal'])->name('feeds.google-local-inventory');
