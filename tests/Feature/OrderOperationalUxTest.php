@@ -34,6 +34,7 @@ class OrderOperationalUxTest extends TestCase
 
     public function test_payment_needs_the_majoo_check_and_the_ledger_records_it_with_api_v1_unchanged(): void
     {
+        config(['orders.majoo_cashier' => true]); // the Majoo cashier flow (before the move to Qammaris POS)
         $order = $this->v2Order();
         $order->forceFill(['shipping_fee' => 10000, 'shipping_payer' => 'added_to_transfer'])->save();
         // ADM-03: nothing is recorded until the payment is in the cashier (Majoo).
