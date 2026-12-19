@@ -250,7 +250,7 @@ Login (email|username, no remember-me) -> session auth_version + last activity
          the shared bucket, it only takes its own attempt back)
          (unknown name: per hashed name); a device whose encrypted qammaris_admin_device cookie lists the account
          with its current auth_version (id.version.token, 1 year, max 5; AdminKnownDevice, re-issued on the account's own
-         password change) uses its own bucket instead (W6)
+         password change, removed on logout) uses its own bucket instead (W6)
 admin.* routes -> auth + AdminMiddleware (active, auth_version, 12h idle, must-change-password)
                -> can:{catalog|blog|orders|users}.manage (+ orders.finance) -> FormRequest gate -> action gate
 AuthorizationServiceProvider: super_admin | staff_order | admin (legacy) | customer

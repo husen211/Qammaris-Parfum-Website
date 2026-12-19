@@ -74,7 +74,10 @@ class AuthController extends Controller
             RateLimiter::clear($throttleKey);
             // A known device resets only its own bucket. The shared stranger bucket is never reset by a sign-in (that
             // would hand a guessing stranger fresh tries); only this successful attempt is taken back out of it.
-            $deviceToken !== null ? RateLimiter::clear($accountKey) : RateLimiter::decrement($accountKey, self::ACCOUNT_LOCK_SECONDS);
+            // Cleared rather than lowered to 0, so the counter and its timer always expire together.
+            $deviceToken !== null || $attempts === 1
+                ? RateLimiter::clear($accountKey)
+                : RateLimiter::decrement($accountKey, self::ACCOUNT_LOCK_SECONDS);
             $request->session()->regenerate();
 
             /** @var User $user */
@@ -103,13 +106,16 @@ class AuthController extends Controller
      */
     public function logout(Request $request)
     {
+        // Logging out hands the device over ("aman dipakai orang lain"), so it stops counting as this account's device.
+        $device = $request->user() ? AdminKnownDevice::forget($request, $request->user()) : null;
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
         return redirect()->route('admin.login')
             ->with('status', 'Anda sudah keluar. HP ini aman dipakai orang lain.')
-            ->with('admin_clear_caches', true);
+            ->with('admin_clear_caches', true)
+            ->withCookie($device ?? cookie()->forget(AdminKnownDevice::COOKIE));
     }
 
     private function lockedOut(string $key, string $field): RedirectResponse
