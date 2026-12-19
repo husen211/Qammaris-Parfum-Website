@@ -178,7 +178,7 @@ class ShopeeContentPreviewer
                 return $data;
             }
             $data['confirmed_website_ml'] = $websiteMl;
-            $data['issues'][] = "Ukuran website {$websiteMl} ml dipertahankan sesuai konfirmasi Anda. Deskripsi Shopee tidak diimpor karena menyebut ukuran berbeda; periksa deskripsi di editor.";
+            $data['issues'][] = "Ukuran website {$websiteMl} ml dipertahankan sesuai konfirmasi Anda. Deskripsi Shopee tidak diimport karena menyebut ukuran berbeda; periksa deskripsi di editor.";
         }
         $clean = $this->copy->clean($source['description']);
         if ($data['size_mismatch'] === null && $clean !== '' && ($replace || trim((string) $p->description) === '') && $p->description !== $clean) {

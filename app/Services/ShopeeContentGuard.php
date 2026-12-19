@@ -14,7 +14,7 @@ class ShopeeContentGuard
     public function assertBatch(ProductImportBatch $batch, User $actor): void
     {
         if ($batch->contract_version !== ShopeeContentPreviewer::VERSION || $batch->actor_id !== $actor->id) {
-            throw new DomainException('Impor ini bukan milik akun Anda.');
+            throw new DomainException('Import ini bukan milik akun Anda.');
         }
     }
 
@@ -24,7 +24,7 @@ class ShopeeContentGuard
             || $row->external_product_id !== ($row->normalized_data['source']['id'] ?? null)
             || $row->matched_product_id !== ($row->normalized_data['product_id'] ?? null)
             || ! hash_equals($row->payload_hash, $this->hasher->hash($row->normalized_data, [], 'shopee_content'))) {
-            throw new DomainException('Usulan impor berubah atau tidak valid. Upload ulang file sumber.');
+            throw new DomainException('Usulan import berubah atau tidak valid. Upload ulang file sumber.');
         }
     }
 }

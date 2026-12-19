@@ -155,6 +155,14 @@ class AdminRbacTest extends TestCase
         $this->actingAs($legacy)->get(route('admin.dashboard'))->assertDontSee('Pengguna &amp; Role', false);
     }
 
+    public function test_dashboard_uses_short_indonesian_labels_without_framework_details(): void
+    {
+        // UI-AUDIT-02: no English template copy, no Laravel/PHP version and no role claim on the dashboard.
+        $this->actingAs($this->user(User::ROLE_LEGACY_ADMIN))->get(route('admin.dashboard'))->assertOk()
+            ->assertSee('Tambah produk')->assertSee('Lihat website')->assertSee('Kategori')
+            ->assertDontSee('Welcome back')->assertDontSee('Laravel v')->assertDontSee('Super Administrator')->assertDontSee('Manage via Database');
+    }
+
     public function test_super_admin_reaches_every_area_and_menus_follow_abilities(): void
     {
         $super = $this->user(User::ROLE_SUPER_ADMIN);

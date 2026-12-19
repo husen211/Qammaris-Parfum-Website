@@ -118,6 +118,6 @@
             </div>
         @endif
     </section>
-    <p class="mt-8 text-sm text-gray-600">Foto/deskripsi dapat dilengkapi di editor atau melalui <a href="{{ route('admin.product-imports.create') }}" class="font-semibold underline">impor pelengkap CSV</a>. Foto disimpan sebagai media website, bukan hotlink.</p>
+    <p class="mt-8 text-sm text-gray-600">Foto/deskripsi dapat dilengkapi di editor atau melalui <a href="{{ route('admin.product-imports.create') }}" class="font-semibold underline">import pelengkap CSV</a>. Foto disimpan sebagai media website, bukan hotlink.</p>
 </div>
 @endsection
