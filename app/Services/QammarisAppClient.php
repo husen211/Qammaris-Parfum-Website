@@ -84,7 +84,7 @@ class QammarisAppClient
             if ($problems !== []) {
                 // W2: one bad product must not hold every price and stock behind it; it is skipped and reported.
                 $skipped[] = ['index' => $index, 'id' => $id, 'change_seq' => $seq, 'fields' => $problems,
-                    'visibility' => $id === null ? null : self::readableVisibility($row)];
+                    'hidden' => $id === null ? null : self::readableHidden($row)];
 
                 continue;
             }
@@ -159,23 +159,22 @@ class QammarisAppClient
     }
 
     /**
-     * W2: the tombstone fields of an otherwise unusable row, when all of them can be read, so the product's visibility
-     * still follows the App (BUSINESS_RULES: active, merged_into and hidden are never ignored). Null when unreadable.
-     *
-     * @return array{active: bool, merged_into: ?string, department_code: ?string, hidden: bool}|null
+     * W2: whether an otherwise unusable row still says the product is hidden, when that can be read for certain
+     * (BUSINESS_RULES: active, merged_into and hidden are never ignored). Null when it cannot be read.
      */
-    private static function readableVisibility(array $row): ?array
+    private static function readableHidden(array $row): ?bool
     {
-        $active = $row['active'] ?? null;
-        $merged = $row['merged_into'] ?? null;
-        $department = $row['department_code'] ?? null;
+        if (! array_key_exists('active', $row) || ! array_key_exists('merged_into', $row) || ! array_key_exists('department_code', $row)) {
+            return null;
+        }
+        [$active, $merged, $department] = [$row['active'], $row['merged_into'], $row['department_code']];
         if (! is_bool($active) || ! ($merged === null || (is_string($merged) && Str::isUuid($merged)))
-            || ! ($department === null || (is_string($department) && mb_strlen($department) <= 191))) {
+            || ! ($department === null || is_string($department))) {
             return null;
         }
 
-        return ['active' => $active, 'merged_into' => $merged === null ? null : Str::lower($merged),
-            'department_code' => $department, 'hidden' => ! $active || $merged !== null || $department === 'lainnya'];
+        // The App's own flag counts too: hidden when it says so or when the tombstone fields say so.
+        return ($row['hidden'] ?? null) === true || ! $active || $merged !== null || $department === 'lainnya';
     }
 
     /**

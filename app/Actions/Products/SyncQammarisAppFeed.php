@@ -2,6 +2,7 @@
 
 namespace App\Actions\Products;
 
+use App\Models\Product;
 use App\Models\ProductExternalIdentity;
 use App\Services\QammarisAppClient;
 use Illuminate\Support\Facades\DB;
@@ -31,16 +32,12 @@ class SyncQammarisAppFeed
                     return false;
                 }
                 foreach (self::snapshotsInOrder($feed) as $snapshot) {
-                    $current = DB::table('qammaris_app_products')->where('id', $snapshot['id'])->lockForUpdate()->first();
-                    if (isset($snapshot['visibility_only'])) {
-                        // W2: a skipped row of a known product still moves its visibility, on top of the last accepted
-                        // snapshot (price, stock status and the rest stay as they were), through the audited path.
-                        if (! $current) {
-                            continue;
-                        }
-                        $snapshot = array_replace(json_decode($current->snapshot, true, flags: JSON_THROW_ON_ERROR), $snapshot['visibility_only'],
-                            ['revision' => $snapshot['revision'], 'change_seq' => $snapshot['change_seq']]);
+                    if (array_key_exists('hidden_only', $snapshot)) {
+                        $this->applyHidden($snapshot);
+
+                        continue;
                     }
+                    $current = DB::table('qammaris_app_products')->where('id', $snapshot['id'])->lockForUpdate()->first();
                     if ($current && (int) $current->revision >= $snapshot['revision']) {
                         continue;
                     }
@@ -74,7 +71,32 @@ class SyncQammarisAppFeed
     }
 
     /**
-     * Valid rows, plus a visibility-only entry for each skipped row whose tombstone fields could be read, in feed order.
+     * W2: a skipped row of a linked product still hides or shows it, and nothing else (no price, status, merge or
+     * draft work); recorded in qammaris_app_changes under the row's revision like any applied App change.
+     */
+    private function applyHidden(array $entry): void
+    {
+        $identity = ProductExternalIdentity::query()->where('provider', ProductExternalIdentity::PROVIDER_QAMMARIS_APP)
+            ->where('external_product_id', $entry['id'])->first();
+        $product = $identity ? Product::query()->lockForUpdate()->find($identity->product_id) : null;
+        if (! $product || $product->qammaris_app_hidden === $entry['hidden_only']
+            || DB::table('qammaris_app_changes')->where('external_id', $identity->external_product_id)
+                ->where('product_id', $product->id)->where('revision', '>=', $entry['revision'])->exists()) {
+            return;
+        }
+        $before = ['qammaris_app_hidden' => $product->qammaris_app_hidden];
+        $product->forceFill(['qammaris_app_hidden' => $entry['hidden_only']])->save();
+        DB::table('qammaris_app_changes')->insert([
+            'external_id' => $identity->external_product_id, 'revision' => $entry['revision'],
+            'product_id' => $product->id, 'actor' => 'qammaris_app',
+            'before' => json_encode($before, JSON_THROW_ON_ERROR),
+            'after' => json_encode(['qammaris_app_hidden' => $entry['hidden_only'], 'from_skipped_row' => true], JSON_THROW_ON_ERROR),
+            'created_at' => now(),
+        ]);
+    }
+
+    /**
+     * Valid rows, plus a hide/show-only entry for each skipped row whose hidden state could be read, in feed order.
      *
      * @return list<array<string, mixed>>
      */
@@ -82,9 +104,9 @@ class SyncQammarisAppFeed
     {
         $rows = $feed['data'];
         foreach ($feed['skipped'] ?? [] as $skipped) {
-            if (($skipped['visibility'] ?? null) !== null) {
+            if (($skipped['hidden'] ?? null) !== null) {
                 $rows[] = ['id' => $skipped['id'], 'revision' => $skipped['change_seq'], 'change_seq' => $skipped['change_seq'],
-                    'visibility_only' => $skipped['visibility']];
+                    'hidden_only' => $skipped['hidden']];
             }
         }
         usort($rows, fn ($a, $b) => $a['change_seq'] <=> $b['change_seq']);
