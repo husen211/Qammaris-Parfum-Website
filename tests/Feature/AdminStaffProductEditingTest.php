@@ -297,7 +297,7 @@ class AdminStaffProductEditingTest extends TestCase
 
         $page = $this->actingAs($this->staff)->get(route('admin.products.index'))->assertOk();
         $page->assertSee('Produk Terbuka')->assertDontSee('Produk Arsip')
-            ->assertDontSee('Tambah manual')->assertDontSee('Diarsipkan')->assertDontSee('Impor CSV pelengkap')->assertDontSee('Data aplikasi')
+            ->assertDontSee('Tambah manual')->assertDontSee('Diarsipkan')->assertDontSee('Import CSV pelengkap')->assertDontSee('Data aplikasi')
             ->assertDontSee('aria-label="Arsipkan', false)
             ->assertSee('aria-label="Navigasi pesanan"', false)->assertSee('grid-cols-5', false);
 

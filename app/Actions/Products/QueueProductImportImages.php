@@ -31,7 +31,7 @@ class QueueProductImportImages
 
             if ($lockedBatch->contract_version === ShopeeContentPreviewer::VERSION) {
                 if (! $actor) {
-                    throw new DomainException('Impor Shopee membutuhkan admin yang mengunggah file.');
+                    throw new DomainException('Import Shopee membutuhkan admin yang mengunggah file.');
                 }
                 $this->shopeeGuard->assertBatch($lockedBatch, $actor);
             }

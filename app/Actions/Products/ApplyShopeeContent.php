@@ -166,7 +166,7 @@ class ApplyShopeeContent
             ProductImportBatch::whereKey($batch->id)->lockForUpdate()->firstOrFail();
             $rows = $batch->rows()->whereIn('id', $rowIds)->lockForUpdate()->get();
             if ($rows->count() !== count($rowIds)) {
-                throw new DomainException('Pilihan produk tidak berasal dari impor ini.');
+                throw new DomainException('Pilihan produk tidak berasal dari import ini.');
             }
             $ids = $rows->pluck('applied_product_id')->filter();
             $uuids = DB::table('product_external_identities')->whereIn('product_id', $ids)->where('provider', 'qammaris_app')->pluck('external_product_id');

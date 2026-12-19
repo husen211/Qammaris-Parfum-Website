@@ -97,7 +97,7 @@ class ShopeeContentXlsx
                 $result[$id] = ['id' => $id, 'name' => $cells['C'], 'sku' => $cells['B'] ?? '', 'source_row' => (int) $row['r']]
                     + ($kind === 'basic' ? ['description' => $cells['D'] ?? ''] : ['photos' => [$cells['E'] ?? '', $cells['F'] ?? '', $cells['G'] ?? '']]);
                 if (count($result) > 1000) {
-                    throw new InvalidProductImportFile('Maksimum 1.000 produk per impor.');
+                    throw new InvalidProductImportFile('Maksimum 1.000 produk per import.');
                 }
             }
             if (! $found || ! $result) {

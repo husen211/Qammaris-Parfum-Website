@@ -10,7 +10,7 @@
             <li>
                 <div class="flex items-center">
                     <svg class="w-4 h-4 text-gray-400" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z" clip-rule="evenodd"></path></svg>
-                    <span class="ml-1 text-sm font-medium text-gray-800 md:ml-2">Add New</span>
+                    <span class="ml-1 text-sm font-medium text-gray-800 md:ml-2">Tambah produk</span>
                 </div>
             </li>
         </ol>
@@ -53,7 +53,7 @@
                     <div class="space-y-5">
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">Nama Produk <span class="text-red-500">*</span></label>
-                            <input type="text" data-required-for-publish="nama" name="name" value="{{ old('name') }}" class="w-full border-gray-300 rounded-lg shadow-sm focus:ring-black focus:border-black sm:text-sm @error('name') border-red-500 focus:ring-red-500 focus:border-red-500 @enderror" placeholder="e.g. Afnan 9 PM" required @error('name') aria-describedby="name-error" aria-invalid="true" @enderror>
+                            <input type="text" data-required-for-publish="nama" name="name" value="{{ old('name') }}" class="w-full border-gray-300 rounded-lg shadow-sm focus:ring-black focus:border-black sm:text-sm @error('name') border-red-500 focus:ring-red-500 focus:border-red-500 @enderror" placeholder="Afnan 9 PM" required @error('name') aria-describedby="name-error" aria-invalid="true" @enderror>
                             @error('name')
                             <p id="name-error" class="mt-1 text-xs text-red-600">{{ $message }}</p>
                             @enderror

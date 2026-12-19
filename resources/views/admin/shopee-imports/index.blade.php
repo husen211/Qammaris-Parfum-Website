@@ -4,15 +4,15 @@
 <div class="mx-auto max-w-6xl space-y-6">
     <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-            <h1 class="text-2xl font-semibold tracking-tight text-gray-900">Impor Shopee</h1>
+            <h1 class="text-2xl font-semibold tracking-tight text-gray-900">Import Shopee</h1>
             <p class="mt-2 max-w-2xl text-sm leading-relaxed text-gray-600">Lengkapi produk dari Qammaris App dengan deskripsi dan foto Shopee. Harga dan ketersediaan tetap mengikuti aplikasi.</p>
         </div>
-        <a href="{{ route('admin.product-imports.create') }}" class="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">Impor CSV lainnya</a>
+        <a href="{{ route('admin.product-imports.create') }}" class="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">Import CSV lainnya</a>
     </div>
 
     @if($errors->any())
         <div role="alert" class="border-l-4 border-red-600 bg-red-50 p-4 text-sm text-red-800">
-            <p class="font-semibold">Impor belum dilanjutkan</p>
+            <p class="font-semibold">Import belum dilanjutkan</p>
             <ul class="mt-1 list-inside list-disc">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
         </div>
     @endif
@@ -41,7 +41,7 @@
             <p class="text-sm font-medium">{{ $workCount }} produk perlu ditangani · {{ $completeCount }} sudah lengkap. Produk lengkap disembunyikan dari daftar utama; tetap tersedia lewat filter.</p>
             <form method="POST" action="{{ route('admin.shopee-imports.refresh', [$batch->id, 'filter' => $filter, 'search' => $search]) }}" class="border-l-2 border-gray-300 bg-white p-4" data-shopee-form>
                 @csrf<input type="hidden" name="confirm" value="1">
-                <p class="text-sm text-gray-600">{{ $needsRefresh ? $needsRefresh.' baris memakai pemeriksaan lama atau perlu diperiksa ulang. ' : '' }}Harga/stok berubah tidak membatalkan impor konten. Periksa ulang jika konten produk berubah; hasil baru tetap harus dilihat sebelum diterapkan.</p>
+                <p class="text-sm text-gray-600">{{ $needsRefresh ? $needsRefresh.' baris memakai pemeriksaan lama atau perlu diperiksa ulang. ' : '' }}Harga/stok berubah tidak membatalkan import konten. Periksa ulang jika konten produk berubah; hasil baru tetap harus dilihat sebelum diterapkan.</p>
                 <button type="submit" class="mt-2 min-h-11 rounded border border-gray-900 px-4 py-2 text-sm font-medium focus:ring-2 focus:ring-black">Periksa ulang perubahan</button>
                 <p class="mt-1 text-xs text-gray-500">Tidak mengubah produk, mengunduh foto, atau menerbitkan.</p>
             </form>
@@ -71,7 +71,7 @@
                         <p class="text-sm font-medium {{ $summary['status_class'] }}">{{ $summary['status'] }}</p>
                     </div>
                     @if($held)<p role="alert" class="mt-3 border-l-2 border-amber-600 bg-amber-50 p-3 text-sm text-amber-900">{{ $row->apply_message }}</p>@endif
-                    @if($row->apply_status === 'skipped_no_changes')<p class="mt-2 text-sm text-gray-600">Sudah lengkap untuk impor ini; tidak ada perubahan konten atau unduhan ulang.</p>@endif
+                    @if($row->apply_status === 'skipped_no_changes')<p class="mt-2 text-sm text-gray-600">Sudah lengkap untuk import ini; tidak ada perubahan konten atau unduhan ulang.</p>@endif
                     @if($product)
                         <p class="mt-3 break-words text-sm">Website: <strong>{{ $product->name }}</strong> · {{ $product->brand?->name }} @if($product->variants->first()) · {{ $product->variants->first()->volume }} ml @endif · {{ format_rupiah($product->base_price) }}</p>
                         @if($product->images->isNotEmpty())
@@ -116,7 +116,7 @@
                                     <p data-size-comparison>Shopee: {{ $sourceMl }} ml · Website: {{ $websiteMl }} ml.</p>
                                     <label class="mt-2 flex min-h-11 items-start gap-3"><input type="checkbox" name="confirm_size_mismatch" value="1" class="mt-1" @checked(($data['confirmed_website_ml'] ?? null) !== null)><span data-size-label>Ukuran di Shopee salah, gunakan {{ $websiteMl }} ml di website.</span></label>
                                     <input type="hidden" name="confirmed_website_ml" value="{{ $mismatch ? $websiteMl : '' }}">
-                                    <p>Centang hanya jika foto memang produk yang sama. Ukuran/harga tetap. Deskripsi Shopee yang menyebut ukuran berbeda tidak diimpor; periksa di editor.</p>
+                                    <p>Centang hanya jika foto memang produk yang sama. Ukuran/harga tetap. Deskripsi Shopee yang menyebut ukuran berbeda tidak diimport; periksa di editor.</p>
                                 </div>
                                 <label class="flex min-h-11 items-start gap-3 text-sm"><input type="checkbox" name="replace_description" value="1" class="mt-1" @checked($data['replace_description']) @disabled($mismatch)><span>Gunakan deskripsi Shopee untuk mengganti deskripsi website, hanya jika ukuran sama. Perubahan ditampilkan dahulu; belum disimpan ke produk.</span></label>
                                 <button type="submit" class="min-h-11 rounded border border-gray-900 px-4 py-2 text-sm font-semibold focus:ring-2 focus:ring-black">Perbarui pilihan</button>
@@ -141,7 +141,7 @@
                     <form method="POST" action="{{ route('admin.shopee-imports.images', $batch->id) }}" class="mt-4" data-shopee-form>@csrf<input type="hidden" name="confirm" value="1"><button type="submit" class="min-h-11 rounded border border-gray-300 bg-white px-4 py-2 text-sm font-medium focus:ring-2 focus:ring-black">Coba unduh foto lagi</button><p class="mt-1 text-xs text-gray-500">{{ $retryImageCount }} produk dengan unduhan gagal dapat dicoba lagi. Foto yang sudah berhasil tidak diunduh ulang atau digandakan; foto yang perlu diperiksa tetap ditahan.</p></form>
                 @endif
                 @if($mediaReviewCount > 0)
-                    <p class="mt-4 text-sm text-amber-800">{{ $mediaReviewCount }} produk perlu diperiksa fotonya di editor atau melalui upload kedua ekspor yang baru. Tombol Periksa ulang perubahan hanya memperbarui usulan konten yang belum selesai; tidak memulihkan foto yang tertahan pada hasil impor lama.</p>
+                    <p class="mt-4 text-sm text-amber-800">{{ $mediaReviewCount }} produk perlu diperiksa fotonya di editor atau melalui upload kedua ekspor yang baru. Tombol Periksa ulang perubahan hanya memperbarui usulan konten yang belum selesai; tidak memulihkan foto yang tertahan pada hasil import lama.</p>
                 @endif
             </section>
             @if(count($ready))
@@ -167,7 +167,7 @@
     @endif
 
     @if($recent->isNotEmpty())
-        <section aria-labelledby="history-title" class="border-t border-gray-200 pt-5"><h2 id="history-title" class="text-base font-semibold">Impor terakhir Anda</h2><ul class="mt-2 divide-y divide-gray-200">@foreach($recent as $item)<li><a href="{{ route('admin.shopee-imports.index', ['batch' => $item->id]) }}" class="flex min-h-11 flex-wrap items-center justify-between gap-2 py-3 text-sm underline underline-offset-4"><span>{{ $item->created_at->format('d M Y H:i') }} · {{ $item->total_rows }} produk</span><span>{{ $item->status === 'applied' ? 'Sudah diterapkan' : 'Menunggu pemeriksaan' }}</span></a></li>@endforeach</ul></section>
+        <section aria-labelledby="history-title" class="border-t border-gray-200 pt-5"><h2 id="history-title" class="text-base font-semibold">Import terakhir</h2><ul class="mt-2 divide-y divide-gray-200">@foreach($recent as $item)<li><a href="{{ route('admin.shopee-imports.index', ['batch' => $item->id]) }}" class="flex min-h-11 flex-wrap items-center justify-between gap-2 py-3 text-sm underline underline-offset-4"><span>{{ $item->created_at->format('d M Y H:i') }} · {{ $item->total_rows }} produk</span><span>{{ $item->status === 'applied' ? 'Sudah diterapkan' : 'Menunggu pemeriksaan' }}</span></a></li>@endforeach</ul></section>
     @endif
     <p class="sr-only" role="status" aria-live="polite" data-shopee-status></p>
 </div>

@@ -171,7 +171,7 @@
                         <div class="text-xs text-gray-500">{{ $product->category?->name ?? 'Kategori belum diisi' }}</div>
                     </td>
                     <td class="hidden px-6 py-4 @4xl:table-cell">
-                        <span class="text-sm font-mono font-medium {{ $priceText ? 'text-gray-700' : 'text-gray-400' }}">{{ $priceText ?? 'Belum ada ukuran & harga' }}</span>
+                        <span class="whitespace-nowrap text-sm font-mono font-medium {{ $priceText ? 'text-gray-700' : 'text-gray-400' }}">{{ $priceText ?? 'Belum ada ukuran & harga' }}</span>
                     </td>
                     <td class="hidden px-6 py-4 @4xl:table-cell">
                         @include('admin.products._availability', ['product' => $product])
@@ -213,7 +213,7 @@
     @if($sync?->last_synced_at)<span>Sinkron aplikasi terakhir {{ \Carbon\Carbon::parse($sync->last_synced_at)->format('d M Y H:i') }}</span>@endif
     @if($canManage)
         <a href="{{ route('admin.app-products.index') }}" class="inline-flex min-h-11 items-center underline">Data aplikasi</a>
-        <a href="{{ route('admin.product-imports.create') }}" class="inline-flex min-h-11 items-center underline">Impor CSV pelengkap</a>
+        <a href="{{ route('admin.product-imports.create') }}" class="inline-flex min-h-11 items-center underline">Import CSV pelengkap</a>
     @endif
 </div>
 @endsection
