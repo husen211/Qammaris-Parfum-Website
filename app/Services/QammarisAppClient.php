@@ -73,7 +73,8 @@ class QammarisAppClient
         $data = [];
         $skipped = [];
         foreach ($payload['data'] as $index => $row) {
-            // Order is the feed's own structure: without a usable change_seq the page cannot be trusted at all.
+            // Order is the feed's own structure: a row that is not an object or has no usable change_seq makes the
+            // page untrustworthy as a whole (refused, checkpoint kept, error shown); W2 skips only rows in order.
             $seq = is_array($row) ? ($row['change_seq'] ?? null) : null;
             if (! is_int($seq) || $seq <= $previous || $seq > $next) {
                 throw new RuntimeException('qammaris_app_invalid_checkpoint');
@@ -84,9 +85,12 @@ class QammarisAppClient
             if ($problems !== []) {
                 // W2: one bad product must not hold every price and stock behind it; it is skipped and reported.
                 // A broken row may still hide its product, never show it: showing needs a valid row (price, stock).
+                // An older valid row of the same product in this page is superseded by this one and not applied,
+                // except that a hide it carried still holds (tombstone fields are never ignored).
+                $hides = $id !== null && (self::readableHidden($row) === true
+                    || (isset($data[$id]) && self::readableHidden($data[$id]) === true));
                 $skipped[] = ['index' => $index, 'id' => $id, 'change_seq' => $seq, 'fields' => $problems,
-                    'hidden' => $id !== null && self::readableHidden($row) === true ? true : null];
-                // An older valid row of the same product in this page is superseded by this one: not applied.
+                    'hidden' => $hides ? true : null];
                 unset($data[$id]);
 
                 continue;
@@ -116,11 +120,8 @@ class QammarisAppClient
      *
      * @return list<string>
      */
-    private function productProblems(mixed $row): array
+    private function productProblems(array $row): array
     {
-        if (! is_array($row)) {
-            return ['row'];
-        }
         $rules = [
             'id' => ['required', 'uuid'],
             'sku' => ['present', 'nullable', 'string', 'max:4096'],

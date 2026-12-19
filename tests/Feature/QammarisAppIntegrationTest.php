@@ -558,6 +558,9 @@ class QammarisAppIntegrationTest extends TestCase
         app(MapExternalProductIdentity::class)->handle($product, 'qammaris_app', $id);
         // An identity stored in uppercase still matches skipped rows (keyed in lowercase).
         app(MapExternalProductIdentity::class)->handle($shown, 'qammaris_app', $upper);
+        $tomb = (string) Str::uuid();
+        $tombProduct = $this->product();
+        app(MapExternalProductIdentity::class)->handle($tombProduct, 'qammaris_app', $tomb);
         $feed = Http::fakeSequence();
         $feed->push($this->page([$this->row($id, 1)], 1));
         app(SyncQammarisAppFeed::class)->handle();
@@ -565,13 +568,17 @@ class QammarisAppIntegrationTest extends TestCase
             $this->row($id, 3, ['availability' => 'sold_out']),
             $this->row($id, 5, ['availability' => 'in_stock']),
             $this->row($upper, 6, ['active' => false, 'price' => '1']),
-        ], 6));
+            // A valid hide followed by an unreadable row still hides.
+            $this->row($tomb, 7, ['active' => false]),
+            $this->row($tomb, 8, ['active' => 'no']),
+        ], 8));
 
         app(SyncQammarisAppFeed::class)->handle();
 
         $this->assertSame('available', $product->fresh()->availability_status);
         $this->assertDatabaseHas('qammaris_app_products', ['id' => $id, 'revision' => 1]);
         $this->assertTrue($shown->fresh()->qammaris_app_hidden);
+        $this->assertTrue($tombProduct->fresh()->qammaris_app_hidden);
         Once::flush();
         $this->assertSame('Tersedia · stok belum diperbarui', CatalogAvailability::label($product->fresh()));
     }
