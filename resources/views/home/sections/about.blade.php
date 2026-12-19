@@ -97,10 +97,15 @@
                 </div>
 
                 @if ($showCta ?? true)
-                    <a href="{{ route('store.about') }}"
-                        class="inline-block px-8 py-4 bg-brand-black text-white font-medium uppercase tracking-widest text-sm hover:bg-brand-gold transition-colors duration-300">
-                        Tentang Qammaris
-                    </a>
+                    <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+                        <a href="{{ route('store.about') }}"
+                            class="inline-block px-8 py-4 bg-brand-black text-white font-medium uppercase tracking-widest text-sm hover:bg-brand-gold transition-colors duration-300">
+                            Tentang Qammaris
+                        </a>
+                        <a href="{{ route('store.location') }}" class="inline-flex min-h-11 items-center font-semibold text-brand-gold-ink underline decoration-brand-gold/70 decoration-1 underline-offset-8 transition-colors duration-200 hover:text-brand-black">
+                            Kunjungi toko di Palu
+                        </a>
+                    </div>
                 @endif
             </div>
 

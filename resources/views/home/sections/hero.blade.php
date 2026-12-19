@@ -40,29 +40,3 @@
         </div>
     </div>
 </section>
-
-<section class="bg-white py-20 md:py-28">
-    <div class="container mx-auto px-6 text-center space-y-6 md:space-y-8">
-        <div class="flex justify-center">
-            <img src="{{ asset('images/logo-black-192.webp') }}" alt="Qammaris Perfumes" width="80" height="80" loading="lazy" decoding="async" class="w-16 md:w-20 h-auto">
-        </div>
-        <div class="space-y-3">
-            <h2 class="font-mayluxa text-2xl md:text-3xl tracking-[0.3em] uppercase text-brand-black">About Qammaris</h2>
-            <div class="flex justify-center">
-                <span class="block w-16 h-[2px] bg-brand-gold"></span>
-            </div>
-            <p class="text-gray-500 text-base md:text-lg">Born in Palu, Curated for the World.</p>
-        </div>
-        <p class="text-gray-500 max-w-3xl mx-auto leading-relaxed text-sm md:text-base">
-            Qammaris Perfumes lahir dari kecintaan pada aroma Timur Tengah dan keinginan menghadirkan pengalaman coba langsung di Palu. Kami mengkurasi setiap parfum dengan teliti agar Anda dapat menemukan karakter aroma yang paling sesuai, tanpa harus menebak.
-        </p>
-        <div class="flex flex-wrap justify-center gap-x-8 gap-y-4 pt-2">
-            <a href="{{ route('store.about') }}" class="inline-flex min-h-11 items-center text-brand-gold-ink font-semibold underline decoration-brand-gold/70 decoration-1 underline-offset-8 hover:text-brand-black transition-colors duration-200">
-                Kenali Qammaris
-            </a>
-            <a href="{{ route('store.location') }}" class="inline-flex min-h-11 items-center text-brand-gold-ink font-semibold underline decoration-brand-gold/70 decoration-1 underline-offset-8 hover:text-brand-black transition-colors duration-200">
-                Kunjungi toko di Palu
-            </a>
-        </div>
-    </div>
-</section>

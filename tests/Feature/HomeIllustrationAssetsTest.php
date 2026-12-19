@@ -19,7 +19,8 @@ class HomeIllustrationAssetsTest extends TestCase
         @$document->loadHTML($response->getContent());
         $images = (new DOMXPath($document))->query('//img[starts-with(@alt, "Ilustrasi")]');
 
-        $this->assertCount(4, $images);
+        // UI-AUDIT-03: the three step drawings left the home page; only the Tes Parfum drawing remains.
+        $this->assertCount(1, $images);
         foreach ($images as $image) {
             $path = parse_url($image->getAttribute('src'), PHP_URL_PATH);
             $this->assertStringStartsWith('/images/illustrations/', $path);
@@ -29,6 +30,24 @@ class HomeIllustrationAssetsTest extends TestCase
             $this->assertSame(IMAGETYPE_WEBP, $dimensions[2]);
             $this->assertSame((string) $dimensions[0], $image->getAttribute('width'));
             $this->assertSame((string) $dimensions[1], $image->getAttribute('height'));
+        }
+    }
+
+    /** UI-AUDIT-03: one About block, and the three steps are numbered without a drawing. */
+    public function test_home_has_one_about_block_and_numbered_steps(): void
+    {
+        $this->withoutVite();
+        $html = $this->get('/')->assertOk()
+            ->assertDontSee('About Qammaris')
+            ->assertDontSee('Kenali Qammaris')
+            ->assertDontSee('images/illustrations/step', false)
+            ->getContent();
+
+        $this->assertSame(1, substr_count($html, 'Kunjungi toko di Palu'));
+        $this->assertSame(1, preg_match('/id="how-to-order".*?<\/section>/s', $html, $steps));
+        $this->assertSame(0, substr_count($steps[0], '<img'));
+        foreach (['1', '2', '3'] as $number) {
+            $this->assertMatchesRegularExpression('/<span class="font-mayluxa[^"]*">'.$number.'<\/span>/', $steps[0]);
         }
     }
 
