@@ -83,7 +83,10 @@ class QammarisAppClient
             $id = is_string($row['id'] ?? null) && Str::isUuid($row['id']) ? Str::lower($row['id']) : null;
             if ($problems !== []) {
                 // W2: one bad product must not hold every price and stock behind it; it is skipped and reported.
-                $skipped[] = ['index' => $index, 'id' => $id, 'change_seq' => $seq, 'fields' => $problems];
+                // A readable "hide" (inactive, merged or hidden) must not be lost with the bad field (tombstone rule).
+                $hides = $id !== null && (($row['hidden'] ?? null) === true || ($row['active'] ?? null) === false
+                    || (is_string($row['merged_into'] ?? null) && Str::isUuid($row['merged_into'])));
+                $skipped[] = ['index' => $index, 'id' => $id, 'change_seq' => $seq, 'fields' => $problems, 'hides' => $hides];
 
                 continue;
             }

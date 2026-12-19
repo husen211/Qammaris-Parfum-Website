@@ -429,6 +429,24 @@ class QammarisAppIntegrationTest extends TestCase
         $this->assertSame($lone, json_decode(DB::table('qammaris_app_sync_states')->value('skipped_products'), true)[0]['id']);
     }
 
+    public function test_a_skipped_row_that_hides_the_product_still_takes_it_off_the_shop(): void
+    {
+        $id = (string) Str::uuid();
+        $product = $this->product();
+        app(MapExternalProductIdentity::class)->handle($product, 'qammaris_app', $id);
+        Http::fakeSequence()->push($this->page([
+            $this->row($id, 1, ['active' => false, 'hidden' => true, 'restock_eta' => '19-12-2026']),
+            $this->row('not-a-uuid', 2),
+        ], 2));
+
+        app(SyncQammarisAppFeed::class)->handle();
+
+        $this->assertTrue($product->fresh()->qammaris_app_hidden);
+        $this->assertSame(2, $this->checkpoint());
+        // A row without a readable ID is only logged; it would never leave the staff list.
+        $this->assertSame([$id], array_column(json_decode(DB::table('qammaris_app_sync_states')->value('skipped_products'), true), 'id'));
+    }
+
     public function test_the_same_product_twice_in_one_page_ends_on_its_newer_row(): void
     {
         $id = (string) Str::uuid();
