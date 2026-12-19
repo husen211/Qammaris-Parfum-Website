@@ -449,6 +449,7 @@ Keputusan: [ADR-058](../architecture/decisions/ADR-058-admin-courier-booking-bit
   - pesanan yang **sedang Keep**, sudah ada **pembayaran sebagian**, atau sudah diserahkan tidak pernah dibatalkan otomatis.
 - Customer melihat "Bayar sebelum (hari, tanggal, jam WITA). Lewat dari itu, pesanan dibatalkan otomatis." Staf melihat "Batal otomatis bila belum dibayar sampai …" di kartu Konfirmasi/Pembayaran. Riwayat menulis "Sistem (otomatis)".
 - Pesanan yang sudah menunggu bayar saat fitur ini dirilis mendapat 48 jam dihitung dari rilis. Saklar `ORDERS_UNPAID_CANCEL_HOURS` (0 = mati).
+- **Draft website yang ditinggal (Owner 2026-12-19):** pesanan website yang masih draft, belum bisa dibayar (mis. menunggu ongkir), belum menerima uang, tidak sedang Keep, belum diserahkan, dan **7 hari** tanpa kejadian apa pun (perubahan customer atau staf) dibatalkan otomatis dengan alasan "Tidak ada kelanjutan dalam 7 hari". Pesanan buatan admin tidak ikut. Saklar `ORDERS_ABANDONED_DRAFT_DAYS` (bawaan 7, 0 = mati). Saat rilis 19 Des tidak ada draft di data toko, jadi tidak ada yang langsung batal.
 
 ### Status pesanan terpisah (ORD-02c, branch review)
 

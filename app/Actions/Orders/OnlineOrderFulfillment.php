@@ -696,6 +696,21 @@ class OnlineOrderFulfillment
         }, allowSystem: true);
     }
 
+    /** Owner 2026-12-19: a Website draft left untouched for $days days without money is cancelled by the system. */
+    public function cancelAbandonedDraft(OnlineOrder $order, int $days): OnlineOrder
+    {
+        return $this->run($order, null, OrderActor::system(), function (OnlineOrder $order) use ($days): void {
+            $order->loadMissing('items');
+            if (ExpireUnpaidOrders::expirable($order) || ! ExpireUnpaidOrders::abandoned($order, $days)) {
+                return;
+            }
+            $order->lifecycle = 'cancelled';
+            $order->cancel_reason = 'Tidak ada kelanjutan dalam '.$days.' hari';
+            $order->closed_at = now();
+            $this->record('cancelled', 'Dibatalkan otomatis: tidak ada kelanjutan dalam '.$days.' hari');
+        }, allowSystem: true);
+    }
+
     public static function biteshipLabel(?string $courier): string
     {
         return config('orders.shipping_quotes.instant.couriers')[$courier] ?? 'Kurir instan';

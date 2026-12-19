@@ -119,6 +119,8 @@ class CheckoutStock
         $rows = OnlineOrderItem::query()
             ->join('online_orders', 'online_orders.id', '=', 'online_order_items.online_order_id')
             ->whereIn('online_order_items.product_id', $productIds)
+            // Only the current order model: a legacy (ORD-01) order left "active" must not hold bottles forever (W3).
+            ->where('online_orders.state_model', OnlineOrder::STATE_V2)
             ->where('online_orders.lifecycle', 'active')
             ->where(fn ($query) => $query->whereNull('online_orders.preparation_status')->orWhere('online_orders.preparation_status', '!=', 'packed'))
             ->where(fn ($query) => $query->whereNull('online_orders.handover_status')->orWhere('online_orders.handover_status', '!=', 'handed_over'))
