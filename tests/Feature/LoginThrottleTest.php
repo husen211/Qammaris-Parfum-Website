@@ -228,6 +228,28 @@ class LoginThrottleTest extends TestCase
         $this->assertAuthenticatedAs($user);
     }
 
+    public function test_the_lock_lasts_fifteen_minutes_from_the_tenth_failure_and_a_new_device_sign_in_does_not_reset_it(): void
+    {
+        $user = User::factory()->create(['email' => 'owner@example.com', 'password' => 'correct-password', 'role' => 'admin']);
+        $guess = fn (int $n, string $password = 'wrong-password') => $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.'.$n])
+            ->post(route('login.perform'), ['email' => $user->email, 'password' => $password]);
+
+        $guess(1);
+        // A sign-in on a new device in between leaves the strangers' count as it was.
+        $guess(50, 'correct-password')->assertRedirect(route('admin.dashboard'));
+        $this->post(route('logout'));
+        $this->defaultCookies = [];
+        $this->travel(14)->minutes();
+        foreach (range(2, 10) as $n) {
+            $guess($n);
+        }
+        $this->travel(2)->minutes();
+        $guess(11, 'correct-password')->assertSessionHasErrors('email', fn (string $message): bool => str_contains($message, 'coba lagi dalam 13 menit'));
+        $this->assertGuest();
+        $this->travel(14)->minutes();
+        $guess(12, 'correct-password')->assertRedirect(route('admin.dashboard'));
+    }
+
     private function throttleKey(string $email): string
     {
         return Str::transliterate(Str::lower(trim($email))).'|'.self::IP_ADDRESS;

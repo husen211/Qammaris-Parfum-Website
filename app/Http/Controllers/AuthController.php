@@ -58,15 +58,23 @@ class AuthController extends Controller
             $account !== null => 'login-account|'.$account->id,
             default => 'login-account|name:'.hash('sha256', Str::lower($identifier)),
         };
+        // The 10th failure inside the counting window starts a full 15-minute lock of its own.
+        $lockKey = $accountKey.'|lock';
+        if (RateLimiter::tooManyAttempts($lockKey, 1)) {
+            return $this->lockedOut($lockKey, $field);
+        }
         $attempts = RateLimiter::hit($accountKey, self::ACCOUNT_LOCK_SECONDS);
         if ($attempts > self::ACCOUNT_ATTEMPTS) {
-            return $this->lockedOut($accountKey, $field);
+            RateLimiter::hit($lockKey, self::ACCOUNT_LOCK_SECONDS);
+
+            return $this->lockedOut($lockKey, $field);
         }
 
         if (Auth::attempt([$column => $value, 'password' => $request->input('password'), 'is_active' => true], false)) {
             RateLimiter::clear($throttleKey);
-            // Only this bucket: signing in on a known device does not hand a locked-out stranger fresh guesses.
-            RateLimiter::clear($accountKey);
+            // A known device resets only its own bucket. The shared stranger bucket is never reset by a sign-in (that
+            // would hand a guessing stranger fresh tries); only this successful attempt is taken back out of it.
+            $deviceToken !== null ? RateLimiter::clear($accountKey) : RateLimiter::decrement($accountKey, self::ACCOUNT_LOCK_SECONDS);
             $request->session()->regenerate();
 
             /** @var User $user */
@@ -80,6 +88,7 @@ class AuthController extends Controller
         }
 
         if ($attempts === self::ACCOUNT_ATTEMPTS) {
+            RateLimiter::hit($lockKey, self::ACCOUNT_LOCK_SECONDS);
             Log::warning('admin_login_account_locked', ['user_id' => $account?->id, 'known_device' => $deviceToken !== null]);
         }
 
