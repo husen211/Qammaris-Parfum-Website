@@ -246,8 +246,8 @@ Tables `online_orders`, `online_order_items` (snapshot, historical catalog IDs w
 
 ```text
 Login (email|username, no remember-me) -> session auth_version + last activity
-      -> RateLimiter (counted before the password check): identifier+IP 5/min, then 10 / 15 min and 30 / day per account (all roles; counted under a
-         Cache::lock because the file cache does not increment atomically; the day limit holds until its window ends) (the 10th failure sets a separate 15-min lock key; only failures count: a
+      -> RateLimiter (counted before the password check): identifier+IP 5/min, then 10 / 15 min per account (all roles; lock 15 min, 1 hour once the day
+         window holds 30 failures; counted under a Cache::lock because the file cache does not increment atomically) (the 10th failure sets a separate 15-min lock key; only failures count: a
          sign-in takes its own attempt back and never resets strangers' failures in the shared bucket)
          (unknown name: per hashed name); a device whose encrypted qammaris_login_device cookie lists the account
          with its current auth_version (id.version.token, 1 year, max 5; AdminKnownDevice, re-issued on the account's own

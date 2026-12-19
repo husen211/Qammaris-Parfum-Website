@@ -265,27 +265,31 @@ class LoginThrottleTest extends TestCase
         }
     }
 
-    public function test_slow_guessing_around_the_short_window_is_stopped_by_the_daily_limit(): void
+    public function test_slow_guessing_around_the_short_window_gets_an_hour_lock_after_thirty_failures_a_day(): void
     {
         $user = User::factory()->create(['email' => 'owner@example.com', 'password' => 'correct-password', 'role' => 'admin']);
         $n = 0;
-        foreach (range(1, 4) as $batch) {
-            foreach (range(1, $batch < 4 ? 9 : 3) as $ignored) {
-                $n++;
-                $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.'.$n])
-                    ->post(route('login.perform'), ['email' => $user->email, 'password' => 'wrong-password'])
-                    ->assertSessionHasErrors('email', fn (string $message): bool => $message === 'Email/username atau password salah.');
+        $guess = function (string $password = 'wrong-password') use ($user, &$n) {
+            $n++;
+
+            return $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.'.$n])
+                ->post(route('login.perform'), ['email' => $user->email, 'password' => $password]);
+        };
+        foreach (range(1, 3) as $batch) {
+            foreach (range(1, 9) as $ignored) {
+                $guess()->assertSessionHasErrors('email', fn (string $message): bool => $message === 'Email/username atau password salah.');
             }
             $this->travel(16)->minutes();
         }
-        // The day window (from the first failure) holds strangers until it ends, also after the 15-minute lock.
-        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.200'])
-            ->post(route('login.perform'), ['email' => $user->email, 'password' => 'correct-password'])
-            ->assertSessionHasErrors('email', fn (string $message): bool => str_contains($message, 'coba lagi dalam 23 jam'));
-        $this->travel(23)->hours();
-        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.201'])
-            ->post(route('login.perform'), ['email' => $user->email, 'password' => 'correct-password'])
-            ->assertRedirect(route('admin.dashboard'));
+        // 27 so far; three more reach 30 for the day, then the short window fills and locks for an hour.
+        foreach (range(1, 10) as $ignored) {
+            $guess();
+        }
+        $guess('correct-password')->assertSessionHasErrors('email', fn (string $message): bool => str_contains($message, 'coba lagi dalam 60 menit'));
+
+        // Never longer than that: after the hour, the right password gets in.
+        $this->travel(61)->minutes();
+        $guess('correct-password')->assertRedirect(route('admin.dashboard'));
     }
 
     private function throttleKey(string $email): string

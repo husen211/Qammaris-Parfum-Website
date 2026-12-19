@@ -62,33 +62,33 @@ class AuthController extends Controller
             $account !== null => 'login-account|'.$account->id,
             default => 'login-account|name:'.hash('sha256', Str::transliterate(Str::lower($identifier))),
         };
-        // Two fixed windows: 10 failures per 15 minutes start a 15-minute lock; 30 per day stop slow guessing timed
-        // around the short window, until that day window ends (a known device has its own count, so the Owner's own
-        // phone is not held). Counted under a cache lock: the production file cache does not increment atomically.
+        // 10 failures per 15-minute window start a 15-minute lock; once a day window holds 30 failures, the lock is an
+        // hour, so slow guessing timed around the short window slows down too. A lock never outlasts an hour: a correct
+        // password on a new device is not held all day. Counted under a cache lock: the production file cache does not
+        // increment atomically.
         $lockKey = $accountKey.'|lock';
         $dayKey = $accountKey.'|day';
         try {
             $counted = Cache::lock('login-count|'.$accountKey, 10)->block(5, function () use ($lockKey, $dayKey, $accountKey): array {
                 if (RateLimiter::tooManyAttempts($lockKey, 1)) {
-                    return [$lockKey, false];
+                    return [true, 0];
                 }
-                if (($day = RateLimiter::hit($dayKey, 86400)) > self::ACCOUNT_DAILY_ATTEMPTS) {
-                    return [$dayKey, false];
-                }
-                if (($count = RateLimiter::hit($accountKey, self::ACCOUNT_LOCK_SECONDS)) > self::ACCOUNT_ATTEMPTS) {
-                    RateLimiter::hit($lockKey, self::ACCOUNT_LOCK_SECONDS);
+                $lockSeconds = RateLimiter::hit($dayKey, 86400) >= self::ACCOUNT_DAILY_ATTEMPTS ? 3600 : self::ACCOUNT_LOCK_SECONDS;
+                $count = RateLimiter::hit($accountKey, self::ACCOUNT_LOCK_SECONDS);
+                if ($count > self::ACCOUNT_ATTEMPTS) {
+                    RateLimiter::hit($lockKey, $lockSeconds);
 
-                    return [$lockKey, false];
+                    return [true, 0];
                 }
 
-                return [null, $count === self::ACCOUNT_ATTEMPTS || $day === self::ACCOUNT_DAILY_ATTEMPTS];
+                return [false, $count === self::ACCOUNT_ATTEMPTS ? $lockSeconds : 0];
             });
         } catch (LockTimeoutException) {
             return back()->withErrors([$field => 'Terlalu banyak percobaan masuk. Silakan coba lagi sebentar lagi.'])->onlyInput($field);
         }
-        [$locked, $reached] = $counted;
-        if ($locked !== null) {
-            return $this->lockedOut($locked, $field);
+        [$locked, $lockOnFailure] = $counted;
+        if ($locked) {
+            return $this->lockedOut($lockKey, $field);
         }
 
         if (Auth::attempt([$column => $value, 'password' => $request->input('password'), 'is_active' => true], false)) {
@@ -115,8 +115,8 @@ class AuthController extends Controller
                 ->withCookie(AdminKnownDevice::cookie($request, $user, $deviceToken));
         }
 
-        if ($reached) {
-            RateLimiter::hit($lockKey, self::ACCOUNT_LOCK_SECONDS);
+        if ($lockOnFailure > 0) {
+            RateLimiter::hit($lockKey, $lockOnFailure);
             Log::warning('admin_login_account_locked', ['user_id' => $account?->id, 'known_device' => $deviceToken !== null]);
         }
 
@@ -143,11 +143,7 @@ class AuthController extends Controller
     private function lockedOut(string $key, string $field): RedirectResponse
     {
         $seconds = RateLimiter::availableIn($key);
-        $wait = match (true) {
-            $seconds > 5400 => ceil($seconds / 3600).' jam',
-            $seconds > 90 => ceil($seconds / 60).' menit',
-            default => $seconds.' detik',
-        };
+        $wait = $seconds > 90 ? ceil($seconds / 60).' menit' : $seconds.' detik';
 
         return back()->withErrors([
             $field => "Terlalu banyak percobaan masuk. Silakan coba lagi dalam {$wait}.",
