@@ -56,7 +56,10 @@ Internal app -> POST /integrations/qammaris-app/webhook
              -> raw-body HMAC + timestamp/payload bounds + throttle
              -> database qammaris-app job -> HTTP 202
 Job / 30-minute schedule -> SyncQammarisAppFeed -> read-only HTTPS cursor feed
-                         -> validate page -> checkpoint/source/product locks
+                         -> validate page (bad change_seq order = whole page refused;
+                            an invalid product row is skipped and logged
+                            as qammaris_app_product_skipped, W2)
+                         -> checkpoint/source/product locks
                          -> cached UUID snapshots + identity lookup
                          -> visible new UUID: PrepareQammarisAppDrafts
                          -> mapped product: availability + SyncQammarisAppPrice
@@ -66,7 +69,7 @@ Job / 30-minute schedule -> SyncQammarisAppFeed -> read-only HTTPS cursor feed
                          -> audit + checkpoint commit together
 ```
 
-Entry: `routes/integrations.php`, `app/Http/Controllers/Integrations/QammarisAppWebhookController.php`, `app/Services/QammarisAppClient.php`, `app/Actions/Products/SyncQammarisAppFeed.php`, `routes/console.php`. Integration route is outside session/CSRF web middleware; HMAC protects this single receiver. Machine API key/secret stay config/env and are read-only upstream. 202 acknowledges a persisted job, not completed sync.
+Entry: `routes/integrations.php`, `app/Http/Controllers/Integrations/QammarisAppWebhookController.php`, `app/Services/QammarisAppClient.php`, `app/Actions/Products/SyncQammarisAppFeed.php`, `routes/console.php`. Integration route is outside session/CSRF web middleware; HMAC protects this single receiver. Machine API key/secret stay config/env and are read-only upstream. 202 acknowledges a persisted job, not completed sync. A failed run keeps the checkpoint, logs `qammaris_app_sync_failed` with the reason, and stores that reason code (e.g. `qammaris_app_feed_unavailable`, `qammaris_app_invalid_checkpoint`; anything else `feed_sync_failed`) in `qammaris_app_sync_states.last_error` (W2).
 
 Revision equal/older is no-op. Feed stores hidden/active/merged/source/ETA metadata; visibility is separate from publication. Connected status has no expiry/outage downgrade. Valid newer source price updates existing selling/base/comparison price through shared operations; missing/invalid/hidden source retains price for review. Existing names/slugs/media/publication are not overwritten. New drafts parse explicit size/concentration; duplicate candidates are held, not rebound or published.
 

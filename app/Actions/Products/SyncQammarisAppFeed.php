@@ -5,6 +5,7 @@ namespace App\Actions\Products;
 use App\Models\ProductExternalIdentity;
 use App\Services\QammarisAppClient;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class SyncQammarisAppFeed
 {
@@ -19,6 +20,10 @@ class SyncQammarisAppFeed
         for ($page = 0; $page < 5; $page++) {
             $checkpoint = (int) DB::table('qammaris_app_sync_states')->where('id', 'products')->value('checkpoint');
             $feed = $this->client->changes($checkpoint);
+            foreach ($feed['skipped'] ?? [] as $skipped) {
+                // W2: the product stays as it was until the App changes it again; staff find it by ID in the log.
+                Log::warning('qammaris_app_product_skipped', $skipped + ['checkpoint' => $checkpoint]);
+            }
             $committed = DB::transaction(function () use ($checkpoint, $feed): bool {
                 $state = DB::table('qammaris_app_sync_states')->where('id', 'products')->lockForUpdate()->first();
                 if ((int) $state->checkpoint !== $checkpoint) {

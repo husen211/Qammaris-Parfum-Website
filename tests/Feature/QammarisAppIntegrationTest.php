@@ -15,6 +15,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -286,9 +287,8 @@ class QammarisAppIntegrationTest extends TestCase
         app(MapExternalProductIdentity::class)->handle($product, 'qammaris_app', $id);
         $cases = [
             $this->page([$this->row($id, 2), $this->row((string) Str::uuid(), 1)], 2),
-            $this->page([$this->row($id, 1, ['availability' => 'in_stock'])], 1),
-            $this->page([$this->row($id, 1, ['hidden' => true])], 1),
-            $this->page([$this->row($id, 1, ['revision' => 2])], 1),
+            $this->page([$this->row($id, 1, ['change_seq' => '1'])], 1),
+            $this->page([$this->row($id, 1)], 2, true),
             $this->page([], 0, true),
             $this->page([], -1),
             ['data' => [], 'meta' => ['next_seq' => '1', 'has_more' => false]],
@@ -321,6 +321,32 @@ class QammarisAppIntegrationTest extends TestCase
                 $this->assertSame(0, $this->checkpoint());
             }
         }
+    }
+
+    public function test_one_bad_product_is_skipped_and_logged_while_the_rest_of_the_page_syncs(): void
+    {
+        Log::spy();
+        $good = (string) Str::uuid();
+        $bad = (string) Str::uuid();
+        $product = $this->product();
+        app(MapExternalProductIdentity::class)->handle($product, 'qammaris_app', $good);
+        Http::fakeSequence()->push($this->page([
+            $this->row($bad, 1, ['availability' => 'in_stock']),
+            $this->row((string) Str::uuid(), 2, ['hidden' => true]),
+            $this->row((string) Str::uuid(), 3, ['revision' => 2]),
+            $this->row($good, 4, ['availability' => 'sold_out']),
+        ], 4));
+
+        app(SyncQammarisAppFeed::class)->handle();
+
+        $this->assertSame(4, $this->checkpoint());
+        $this->assertNull(DB::table('qammaris_app_sync_states')->value('last_error'));
+        $this->assertSame('sold_out', $product->fresh()->availability_status);
+        $this->assertDatabaseCount('qammaris_app_products', 1);
+        Log::shouldHaveReceived('warning')->with('qammaris_app_product_skipped', \Mockery::on(
+            fn (array $context) => $context['id'] === $bad && $context['fields'] === ['availability'] && $context['change_seq'] === 1
+        ))->once();
+        Log::shouldHaveReceived('warning')->with('qammaris_app_product_skipped', \Mockery::any())->times(3);
     }
 
     public function test_filter_parity_and_outage_do_not_expire_app_availability(): void
@@ -362,7 +388,7 @@ class QammarisAppIntegrationTest extends TestCase
             $this->fail('Expected safe worker failure.');
         } catch (RuntimeException $exception) {
             $this->assertStringNotContainsString('synthetic-read-key', $exception->getMessage());
-            $this->assertSame('feed_sync_failed', DB::table('qammaris_app_sync_states')->value('last_error'));
+            $this->assertSame('qammaris_app_feed_unavailable', DB::table('qammaris_app_sync_states')->value('last_error'));
             $this->assertSame(5, $this->checkpoint());
         }
     }
