@@ -1,5 +1,7 @@
 # r4.6 — App product UUID on every order line (schema change, DRAFT)
 
+**2026-12-19:** served by production (current OpenAPI `1.0.0-rc.4.8`); the file name no longer says DRAFT. The status below is the record of how it was agreed.
+
 Status: **DRAFT (2026-12-02)**, Website side only. Additive: the App runtime ignores fields it does not know, so the Website can release it before the App reads it. The App adopts a byte-identical copy of the OpenAPI file when it starts reading the field.
 
 Origin: Owner decision 2026-12-02 (relayed by the App orchestrator): the store moves from the Majoo cashier to Qammaris POS around 15 Dec 2026. Paid Website orders are marked paid on the Website only and are not recorded in the POS. The App deducts stock for Website orders itself (`online-order.stock.ts`, locked per `line_id` + `revision`) and needs the App product behind each line, which `product_id` (a Website catalog ID) does not give.

@@ -2,6 +2,13 @@
 
 Keputusan Owner 2026-12-02: setelah malam pindah, pesanan Website yang sudah dibayar **cukup ditandai Lunas di Website** dan **tidak dicatat di POS**. Sampai malam itu, staf tetap mencatat di Majoo seperti sekarang. [ADR-063](../architecture/decisions/ADR-063-majoo-switch-removed-after-cutover.md).
 
+## Sudah dijalankan
+
+- **Malam 12–13 Des 2026:** data toko dipindah ke Qammaris POS (pengerjaan App). Toko mulai berjualan di POS sehari dua hari sesudahnya, atas keputusan Owner.
+- **Saklar Majoo (langkah 2):** dimatikan di `.env` produksi pada masa pindah; jam pastinya tidak tercatat. Cek tanpa menampilkan `.env`: `php artisan config:show orders.majoo_cashier` harus `false`. Sejak W10 (PR #292, 2026-12-19) bawaannya juga `false`.
+- **Gratis ongkir member (bagian 6):** `ORDERS_MEMBER_BENEFITS=true` sejak 2026-12-12 18:54 UTC; dicek 2026-12-13 di admin Pelanggan ("Member Platinum"). Belum: satu checkout dari HP asli dengan nomor member.
+- **POS-04** (hapus saklar dan kode Majoo) belum dikerjakan; butuh izin tersendiri.
+
 Path di server: `root=/home/u429527638/domains/qammarisparfum.id`, `shared=$root/shared/qammaris-website` (`.env` di `shared` di-symlink ke `current/.env`).
 
 ## 1. Sebelum malam pindah

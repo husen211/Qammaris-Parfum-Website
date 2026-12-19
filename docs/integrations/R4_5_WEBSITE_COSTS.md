@@ -1,5 +1,7 @@
 # r4.5 — courier cost recorded on the Website (schema change, DRAFT)
 
+**2026-12-19:** served by production (current OpenAPI `1.0.0-rc.4.8`); the file name no longer says DRAFT. The status below is the record of how it was agreed.
+
 Status: **DRAFT (2026-10-17)**, written on both sides by the same agent at the Owner's request ("Saya kerjakan dua-duanya"). The App adopts a byte-identical copy on its branch `feat/ord-08-website-courier-cost`. Not merged, not deployed. Both sides switch together after Owner review.
 
 Origin: Owner decision 2026-10-17 (ORD-08). All order work happens on the Website. Staff Order (one shared account on the store laptop, used by Andi and Ikrar) enters once, when the courier is booked:

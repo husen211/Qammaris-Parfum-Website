@@ -170,7 +170,7 @@ An ongkir staff typed (OnlineOrderDetails::updateByAdmin, ChangeOnlineOrder): Me
 
 `OnlineOrder::shippingBenefitLabel()` names the benefit on the customer page, the WhatsApp messages and the staff order page while the ongkir is still the free one. `resources/js/checkout-shipping.js` sends the typed number and kelurahan with an instant price request and prices again when either changes, only while `memberBenefits` is true in the page config. No table or column was added. Staff pages (Pelanggan, the order's "Data penerima") show `MemberBenefits::tierLabel()` ("Member Gold") from the same cached lookup.
 
-Member points and App vouchers on staff orders (MEMBER-02 step 4, flag `ORDERS_MEMBER_REDEEM`, App plan 0040, [r4.8 note](../integrations/R4_8_DRAFT_MEMBER_REDEMPTION.md)):
+Member points and App vouchers on staff orders (MEMBER-02 step 4, flag `ORDERS_MEMBER_REDEEM`, App plan 0040, [r4.8 note](../integrations/R4_8_MEMBER_REDEMPTION.md)):
 
 ```text
 GET staff order page -> memberBox(): MemberRedemptions::applyRefusal(order) / releaseRefusal(order)
@@ -339,8 +339,8 @@ OnlineOrder created/updated (V2) -> integration_outbox -> DeliverOrderWebhook / 
 - App actors must hold the task claim (contract §8.1). Website users are not claim-gated. A Super Admin can release a stuck claim with a reason (`admin.orders.v2.claims.release`).
 - While the API is enabled, Website users cannot open V2 issues until contract r4.2 is approved.
 - `qammaris:order-api:fixtures` builds synthetic staging scenarios and refuses production.
-- r4.6 draft: `items[].app_product_id` is read from the line's current `qammaris_app` identity (`Product::qammarisAppIdentity`, eager-loaded with `OrderSerializer::ORDER_RELATIONS`), never snapshotted ([r4.6](../integrations/R4_6_DRAFT_APP_PRODUCT_ID.md)).
-- r4.7 draft: `member.phone` is the order's own number through `PhoneNumber::normalize` (`OrderSerializer::memberPhone`); a completed order keeps it after the recipient is hidden so the App can count past spend, a cancelled one does not; nothing is stored for it. `totals.shipping_benefit` is read from `shipping_quote.benefit` while `shippingBenefitLabel()` holds ([r4.7](../integrations/R4_7_DRAFT_MEMBER_PHONE.md)).
+- r4.6 draft: `items[].app_product_id` is read from the line's current `qammaris_app` identity (`Product::qammarisAppIdentity`, eager-loaded with `OrderSerializer::ORDER_RELATIONS`), never snapshotted ([r4.6](../integrations/R4_6_APP_PRODUCT_ID.md)).
+- r4.7 draft: `member.phone` is the order's own number through `PhoneNumber::normalize` (`OrderSerializer::memberPhone`); a completed order keeps it after the recipient is hidden so the App can count past spend, a cancelled one does not; nothing is stored for it. `totals.shipping_benefit` is read from `shipping_quote.benefit` while `shippingBenefitLabel()` holds ([r4.7](../integrations/R4_7_MEMBER_PHONE.md)).
 - [ADR-041](decisions/ADR-041-order-api-v1-implementation.md), [runbook](../runbooks/ORDER_API_STAGING.md), [verification](../verification/ord-02e/README.md).
 
 ### Admin PWA (ORD-02b, released PR55)

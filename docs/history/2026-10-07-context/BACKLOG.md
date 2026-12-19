@@ -67,7 +67,7 @@ Kumpulkan tanpa mengubah production:
 
 Definition of Done:
 
-- Semua fakta disimpan di `docs/architecture/CURRENT_STATE.md`.
+- Semua fakta disimpan di `docs/history/2026-09-06-baseline/CURRENT_STATE.md` (dipindah dari `docs/architecture/` 2026-12-19).
 - Unknown tetap ditandai unknown; tidak ditebak.
 - Tidak ada credential atau data customer masuk dokumentasi/Git.
 
