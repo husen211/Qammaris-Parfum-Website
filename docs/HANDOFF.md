@@ -12,7 +12,7 @@ Website toko parfum **Qammaris Perfumes** di Palu: https://qammarisparfum.id.
 
 ## 2. Arsitektur singkat
 
-- Laravel 12 / PHP 8.2, Blade, Eloquent, MySQL/MariaDB (production di Hostinger), Tailwind 4 + Vite. Tidak ada SPA; hanya sedikit React island.
+- Laravel 12 / PHP 8.3 di produksi (lockfile tetap kompatibel 8.2), Blade, Eloquent, MySQL/MariaDB (production di Hostinger), Tailwind 4 + Vite. Tidak ada SPA; hanya sedikit React island.
 - Mutasi bisnis ada di `app/Actions/...` (produk, pesanan); validasi HTTP di `app/Http/Requests`. Form admin, impor, dan API memakai operasi yang sama.
 - JS halaman di `resources/js` (contoh `checkout-shipping/logic.js` untuk kartu titik antar, `order-pin-card.js`, `ui/order-fulfillment-choice.js`). Unit test JS di `tests/js/*.mjs`.
 - **Peta:** Google Maps + Places (key browser dibatasi referrer, hanya domain live; localhost ditolak, sehingga lokal memakai fallback Leaflet/OSM dengan `GOOGLE_MAPS_BROWSER_KEY=null`). Daerah luar kota memakai tabel `wilayah_kelurahan` (ADR-064, ADR-066).
@@ -83,7 +83,7 @@ Koordinasi lewat thread App di proyek; jangan mengubah repo App kecuali diminta.
 
 ## 6. Rencana berikutnya
 
-- **PHP 8.2 → 8.3 (W5):** dukungan keamanan 8.2 habis 2026-12-31. Ganti versi di hPanel (perubahan server, tunggu izin Owner), lalu pasang ulang setelan lama: memory_limit 1536M, post/upload 1536M, waktu eksekusi 360, opcache, ekstensi, dan `disable_functions` **tanpa** `proc_open` (dipakai `runInBackground`). Sesudahnya PR yang menaikkan CI dan `composer.json` ke 8.3. Kode sudah lolos semua tes di PHP 8.3.
+- **`composer.json` ke PHP 8.3:** server produksi sudah PHP 8.3 sejak 19 Des 2026 malam (W5) dan CI ikut 8.3, tetapi `require.php` tetap `^8.2` dan `config.platform.php` tetap `8.2.12` supaya `composer install` di laptop (XAMPP PHP 8.2) tidak gagal. Naikkan keduanya ke 8.3 sesudah PHP laptop naik; baru sesudah itu paket yang butuh 8.3 (mis. `laravel/pint` 1.32+) boleh masuk. Bila hPanel mengganti versi PHP lagi, pasang ulang setelan lama (memory_limit 1536M, post/upload 1536M, waktu eksekusi 360, opcache, ekstensi, `disable_functions` **tanpa** `proc_open`).
 - **POS-04:** hapus saklar dan kode Majoo bila tidak ada rollback (± akhir Desember 2026); butuh izin tersendiri. `payment.recorded_in_majoo` di Order API baru dihapus bersama App.
 - **POS-03:** Owner memutuskan per produk tayang yang belum punya UUID App.
 - Sisa bug sweep: W12 (kalimat panjang status stok), W13/W14 (risiko stok yang sudah diterima), langkah `composer audit` di CI (perlu izin karena mengubah workflow).

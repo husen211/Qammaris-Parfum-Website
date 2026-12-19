@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   php-tests:
-    name: PHP 8.2 / Laravel tests
+    name: PHP 8.3 / Laravel tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -27,7 +27,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: "8.2"
+          php-version: "8.3"
           extensions: mbstring, pdo_sqlite, sqlite3, zip, simplexml, xmlreader, gd
           coverage: none
           tools: composer:v2
@@ -49,7 +49,7 @@ jobs:
   # Production runs MariaDB; SQLite accepts values MariaDB refuses (too long for the column, QAM-0077) and cannot show row
   # locks. A red job here stops the production release, like the SQLite job.
   php-tests-mariadb:
-    name: PHP 8.2 / Laravel tests (MariaDB)
+    name: PHP 8.3 / Laravel tests (MariaDB)
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -84,7 +84,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: "8.2"
+          php-version: "8.3"
           extensions: mbstring, pdo_mysql, pdo_sqlite, sqlite3, zip, simplexml, xmlreader, gd
           coverage: none
           tools: composer:v2
