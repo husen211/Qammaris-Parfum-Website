@@ -247,7 +247,7 @@ Tables `online_orders`, `online_order_items` (snapshot, historical catalog IDs w
 ```text
 Login (email|username, no remember-me) -> session auth_version + last activity
       -> RateLimiter (counted before the password check): identifier+IP 5/min, then 10 / 15 min per account (the 10th failure sets a separate 15-min lock key; a sign-in never resets
-         the shared bucket, it only takes its own attempt back)
+         the shared bucket unless it was its only attempt)
          (unknown name: per hashed name); a device whose encrypted qammaris_admin_device cookie lists the account
          with its current auth_version (id.version.token, 1 year, max 5; AdminKnownDevice, re-issued on the account's own
          password change, removed on logout) uses its own bucket instead (W6)

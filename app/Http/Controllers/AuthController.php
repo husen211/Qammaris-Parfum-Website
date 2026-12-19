@@ -72,12 +72,11 @@ class AuthController extends Controller
 
         if (Auth::attempt([$column => $value, 'password' => $request->input('password'), 'is_active' => true], false)) {
             RateLimiter::clear($throttleKey);
-            // A known device resets only its own bucket. The shared stranger bucket is never reset by a sign-in (that
-            // would hand a guessing stranger fresh tries); only this successful attempt is taken back out of it.
-            // Cleared rather than lowered to 0, so the counter and its timer always expire together.
-            $deviceToken !== null || $attempts === 1
-                ? RateLimiter::clear($accountKey)
-                : RateLimiter::decrement($accountKey, self::ACCOUNT_LOCK_SECONDS);
+            // A known device resets its own bucket. The shared stranger bucket is never lowered by a sign-in (that would
+            // hand a guessing stranger fresh tries); it is only cleared when this sign-in was its sole attempt.
+            if ($deviceToken !== null || $attempts === 1) {
+                RateLimiter::clear($accountKey);
+            }
             $request->session()->regenerate();
 
             /** @var User $user */
