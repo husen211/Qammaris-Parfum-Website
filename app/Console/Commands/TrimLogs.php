@@ -11,7 +11,7 @@ use Illuminate\Console\Command;
  */
 class TrimLogs extends Command
 {
-    protected $signature = 'qammaris:logs:trim {--max-mb=20} {--keep-mb=2}';
+    protected $signature = 'qammaris:logs:trim {--max-mb=20} {--keep-mb=2} {--dir= : Directory instead of storage/logs}';
 
     protected $description = 'Empty oversized log files, keeping their newest part in a .1 copy';
 
@@ -20,7 +20,8 @@ class TrimLogs extends Command
         $max = max(1, (int) $this->option('max-mb')) * 1024 * 1024;
         $keep = max(0, min((int) $this->option('keep-mb') * 1024 * 1024, $max));
         $trimmed = 0;
-        foreach (glob(storage_path('logs/*.log')) ?: [] as $path) {
+        $dir = rtrim((string) ($this->option('dir') ?: storage_path('logs')), '/');
+        foreach (glob($dir.'/*.log') ?: [] as $path) {
             clearstatcache(true, $path);
             $size = is_file($path) && ! is_link($path) ? (int) filesize($path) : 0;
             if ($size <= $max) {
@@ -45,19 +46,34 @@ class TrimLogs extends Command
             return false;
         }
         try {
+            // Writers that lock (Monolog with locking) wait; the shell `>>` writers do not, so whatever they append
+            // while the tail is copied is copied too, right up to the truncate (a gap of microseconds remains).
+            flock($handle, LOCK_EX);
+            $end = (int) fstat($handle)['size'];
             $tail = '';
             if ($keep > 0) {
-                fseek($handle, $size - $keep);
-                $tail = (string) stream_get_contents($handle, $keep);
+                fseek($handle, max(0, $end - $keep));
+                $tail = (string) stream_get_contents($handle);
+                $end = (int) ftell($handle);
+                // Start at a whole line, unless that would drop most of the tail (one very long line).
                 $newline = strpos($tail, "\n");
-                $tail = $newline === false ? $tail : substr($tail, $newline + 1);
+                if ($newline !== false && $newline < strlen($tail) / 2) {
+                    $tail = substr($tail, $newline + 1);
+                }
             }
             if (@file_put_contents($path.'.1', $tail) === false) {
                 return false;
             }
+            clearstatcache(true, $path);
+            $now = (int) fstat($handle)['size'];
+            if ($keep > 0 && $now > $end) {
+                fseek($handle, $end);
+                @file_put_contents($path.'.1', (string) stream_get_contents($handle), FILE_APPEND);
+            }
 
             return ftruncate($handle, 0);
         } finally {
+            flock($handle, LOCK_UN);
             fclose($handle);
         }
     }
