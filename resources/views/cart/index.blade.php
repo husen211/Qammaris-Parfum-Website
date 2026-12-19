@@ -62,8 +62,9 @@
                                         default => 'text-amber-700',
                                     };
                                 @endphp
-                                <article class="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-4 py-6 sm:grid-cols-[6rem_minmax(0,1fr)_auto] sm:items-center" data-inquiry-row data-id="{{ $item['id'] }}" data-cart-update-url="{{ route('cart.update', $item['id']) }}" data-cart-remove-url="{{ route('cart.remove', $item['id']) }}">
-                                    <a href="{{ $item['product_url'] }}" class="h-24 w-18 sm:h-32 sm:w-24 overflow-hidden bg-[#FAF8F3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black">
+                                {{-- UI-AUDIT-04: on phones a row is two lines: photo + details, then Hapus, total and quantity across the full width. --}}
+                                <article class="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-4 gap-y-2 py-5 sm:grid-cols-[6rem_minmax(0,1fr)_auto] sm:items-center sm:gap-y-0 sm:py-6" data-inquiry-row data-id="{{ $item['id'] }}" data-cart-update-url="{{ route('cart.update', $item['id']) }}" data-cart-remove-url="{{ route('cart.remove', $item['id']) }}">
+                                    <a href="{{ $item['product_url'] }}" class="h-24 w-18 sm:row-span-2 sm:h-32 sm:w-24 overflow-hidden bg-[#FAF8F3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black">
                                         <img src="{{ $item['image'] }}" alt="{{ $item['product_name'] }}" width="96" height="128" loading="lazy" decoding="async" class="h-full w-full object-contain">
                                     </a>
 
@@ -78,19 +79,22 @@
                                         @else
                                             <p class="mt-2 text-xs font-semibold {{ $availabilityClass }}">{{ $item['availability_label'] }}</p>
                                         @endif
-                                        <button type="button" data-cart-remove
-                                            class="mt-1 min-h-11 text-xs font-semibold uppercase tracking-widest text-gray-500 underline decoration-gray-300 underline-offset-4 hover:text-red-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black">
-                                            Hapus produk
-                                        </button>
                                     </div>
 
-                                    <div class="col-start-2 flex flex-wrap items-center justify-between gap-4 sm:col-start-auto sm:flex-col sm:items-end">
-                                        <p class="text-lg font-semibold tabular-nums text-brand-black">{{ $item['formatted_price'] }}</p>
-                                        <div>
-                                            <div class="quantity-stepper">
-                                                <button type="button" data-cart-quantity-change="-1" aria-label="Kurangi jumlah {{ $item['product_name'] }}" class="flex h-11 w-11 items-center justify-center text-lg text-gray-500 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-black">−</button>
-                                                <input type="number" id="qty-{{ $item['id'] }}" value="{{ $item['quantity'] }}" min="1" max="99" aria-label="Jumlah {{ $item['product_name'] }}" class="focus:ring-0" readonly>
-                                                <button type="button" data-cart-quantity-change="1" aria-label="Tambah jumlah {{ $item['product_name'] }}" class="flex h-11 w-11 items-center justify-center text-lg text-brand-black hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-black">+</button>
+                                    <div class="col-span-2 flex flex-wrap items-center gap-x-3 gap-y-2 sm:contents">
+                                        <button type="button" data-cart-remove aria-label="Hapus {{ $item['product_name'] }}"
+                                            class="min-h-11 text-xs font-semibold uppercase tracking-widest text-gray-500 underline decoration-gray-300 underline-offset-4 hover:text-red-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black sm:col-start-2 sm:row-start-2 sm:mt-1 sm:justify-self-start">
+                                            Hapus
+                                        </button>
+
+                                        <div class="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:col-start-3 sm:row-span-2 sm:row-start-1 sm:flex-col sm:items-end sm:gap-4">
+                                            <p class="whitespace-nowrap text-lg font-semibold tabular-nums text-brand-black">{{ $item['formatted_price'] }}</p>
+                                            <div class="ml-auto sm:ml-0">
+                                                <div class="quantity-stepper">
+                                                    <button type="button" data-cart-quantity-change="-1" aria-label="Kurangi jumlah {{ $item['product_name'] }}" class="flex h-11 w-11 items-center justify-center text-lg text-gray-500 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-black">−</button>
+                                                    <input type="number" id="qty-{{ $item['id'] }}" value="{{ $item['quantity'] }}" min="1" max="99" aria-label="Jumlah {{ $item['product_name'] }}" class="focus:ring-0" readonly>
+                                                    <button type="button" data-cart-quantity-change="1" aria-label="Tambah jumlah {{ $item['product_name'] }}" class="flex h-11 w-11 items-center justify-center text-lg text-brand-black hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-black">+</button>
+                                                </div>
                                             </div>
                                         </div>
                                     </div>
@@ -100,14 +104,14 @@
 
                         <p data-inquiry-feedback role="status" aria-live="polite" class="min-h-6 text-sm text-gray-600"></p>
 
-                        <div class="mt-6 flex flex-col justify-between gap-4 border-t border-gray-200 pt-6 sm:flex-row sm:items-center">
+                        <div class="mt-2 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-gray-200 pt-4 sm:mt-6 sm:pt-6">
                             <a href="{{ route('products.index') }}" class="inline-flex min-h-11 items-center text-xs font-semibold uppercase tracking-widest underline decoration-gray-300 underline-offset-4 hover:text-brand-gold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black">
                                 Tambah produk lain
                             </a>
                             <form action="{{ route('cart.clear') }}" method="POST" onsubmit="return confirm('Kosongkan seluruh keranjang?')">
                                 @csrf
-                                <button type="submit" class="min-h-11 text-xs font-semibold uppercase tracking-widest text-gray-500 hover:text-brand-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black">
-                                    Kosongkan keranjang
+                                <button type="submit" aria-label="Kosongkan keranjang" class="min-h-11 text-xs font-semibold uppercase tracking-widest text-gray-500 hover:text-brand-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black">
+                                    Kosongkan
                                 </button>
                             </form>
                         </div>

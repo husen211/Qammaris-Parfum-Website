@@ -128,6 +128,20 @@ class PublicInquiryFlowTest extends TestCase
             ->assertJsonPath('items.0.image', asset('images/product-placeholder.svg'));
     }
 
+    /** UI-AUDIT-04: short visible labels on the cart keep their full name for screen readers. */
+    public function test_cart_row_actions_are_short_and_named(): void
+    {
+        [$product, $offer] = $this->createCatalogItem();
+
+        $html = $this->withSession(['cart' => [$offer->id => $this->sessionItem($product, $offer)]])
+            ->get(route('cart.index'))->assertOk()
+            ->assertDontSee('Hapus produk')
+            ->getContent();
+
+        $this->assertMatchesRegularExpression('/<button type="button" data-cart-remove aria-label="Hapus '.preg_quote(e($product->name), '/').'"[^>]*>\s*Hapus\s*<\/button>/', $html);
+        $this->assertMatchesRegularExpression('/<button type="submit" aria-label="Kosongkan keranjang"[^>]*>\s*Kosongkan\s*<\/button>/', $html);
+    }
+
     public function test_stale_session_list_is_not_partially_rendered_or_sent(): void
     {
         [$product, $offer] = $this->createCatalogItem();
