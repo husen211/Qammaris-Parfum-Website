@@ -278,11 +278,14 @@ class LoginThrottleTest extends TestCase
             }
             $this->travel(16)->minutes();
         }
-        $this->travel(-15)->minutes();
-
+        // The day window (from the first failure) holds strangers until it ends, also after the 15-minute lock.
         $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.200'])
             ->post(route('login.perform'), ['email' => $user->email, 'password' => 'correct-password'])
-            ->assertSessionHasErrors('email', fn (string $message): bool => str_contains($message, 'coba lagi dalam'));
+            ->assertSessionHasErrors('email', fn (string $message): bool => str_contains($message, 'coba lagi dalam 23 jam'));
+        $this->travel(23)->hours();
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.201'])
+            ->post(route('login.perform'), ['email' => $user->email, 'password' => 'correct-password'])
+            ->assertRedirect(route('admin.dashboard'));
     }
 
     private function throttleKey(string $email): string

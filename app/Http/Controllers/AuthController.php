@@ -6,9 +6,11 @@ use App\Http\Middleware\AdminMiddleware;
 use App\Models\User;
 use App\Support\AdminHome;
 use App\Support\AdminKnownDevice;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
@@ -60,22 +62,33 @@ class AuthController extends Controller
             $account !== null => 'login-account|'.$account->id,
             default => 'login-account|name:'.hash('sha256', Str::transliterate(Str::lower($identifier))),
         };
-        // Two fixed windows: 10 failures per 15 minutes, and 30 per day so slow guessing timed around the short window
-        // also stops. Reaching either starts a full 15-minute lock of its own.
+        // Two fixed windows: 10 failures per 15 minutes start a 15-minute lock; 30 per day stop slow guessing timed
+        // around the short window, until that day window ends (a known device has its own count, so the Owner's own
+        // phone is not held). Counted under a cache lock: the production file cache does not increment atomically.
         $lockKey = $accountKey.'|lock';
-        if (RateLimiter::tooManyAttempts($lockKey, 1)) {
-            return $this->lockedOut($lockKey, $field);
-        }
-        $windows = [[$accountKey, self::ACCOUNT_LOCK_SECONDS, self::ACCOUNT_ATTEMPTS], [$accountKey.'|day', 86400, self::ACCOUNT_DAILY_ATTEMPTS]];
-        $reached = false;
-        foreach ($windows as [$key, $decay, $limit]) {
-            $count = RateLimiter::hit($key, $decay);
-            if ($count > $limit) {
-                RateLimiter::hit($lockKey, self::ACCOUNT_LOCK_SECONDS);
+        $dayKey = $accountKey.'|day';
+        try {
+            $counted = Cache::lock('login-count|'.$accountKey, 10)->block(5, function () use ($lockKey, $dayKey, $accountKey): array {
+                if (RateLimiter::tooManyAttempts($lockKey, 1)) {
+                    return [$lockKey, false];
+                }
+                if (($day = RateLimiter::hit($dayKey, 86400)) > self::ACCOUNT_DAILY_ATTEMPTS) {
+                    return [$dayKey, false];
+                }
+                if (($count = RateLimiter::hit($accountKey, self::ACCOUNT_LOCK_SECONDS)) > self::ACCOUNT_ATTEMPTS) {
+                    RateLimiter::hit($lockKey, self::ACCOUNT_LOCK_SECONDS);
 
-                return $this->lockedOut($lockKey, $field);
-            }
-            $reached = $reached || $count === $limit;
+                    return [$lockKey, false];
+                }
+
+                return [null, $count === self::ACCOUNT_ATTEMPTS || $day === self::ACCOUNT_DAILY_ATTEMPTS];
+            });
+        } catch (LockTimeoutException) {
+            return back()->withErrors([$field => 'Terlalu banyak percobaan masuk. Silakan coba lagi sebentar lagi.'])->onlyInput($field);
+        }
+        [$locked, $reached] = $counted;
+        if ($locked !== null) {
+            return $this->lockedOut($locked, $field);
         }
 
         if (Auth::attempt([$column => $value, 'password' => $request->input('password'), 'is_active' => true], false)) {
@@ -83,11 +96,13 @@ class AuthController extends Controller
             // Only failures count: this attempt is taken back out. A known device's bucket is reset; the shared stranger
             // bucket keeps the strangers' failures (a sign-in must not hand them fresh tries), and is cleared rather than
             // left at 0 or below so its counter and timer always expire together.
-            foreach ($windows as [$key, $decay]) {
-                if ($deviceToken !== null || RateLimiter::decrement($key, $decay) <= 0) {
-                    RateLimiter::clear($key);
+            Cache::lock('login-count|'.$accountKey, 10)->get(function () use ($accountKey, $dayKey, $deviceToken): void {
+                foreach ([[$accountKey, self::ACCOUNT_LOCK_SECONDS], [$dayKey, 86400]] as [$key, $decay]) {
+                    if ($deviceToken !== null || RateLimiter::decrement($key, $decay) <= 0) {
+                        RateLimiter::clear($key);
+                    }
                 }
-            }
+            });
             $request->session()->regenerate();
 
             /** @var User $user */
@@ -128,7 +143,11 @@ class AuthController extends Controller
     private function lockedOut(string $key, string $field): RedirectResponse
     {
         $seconds = RateLimiter::availableIn($key);
-        $wait = $seconds > 90 ? ceil($seconds / 60).' menit' : $seconds.' detik';
+        $wait = match (true) {
+            $seconds > 5400 => ceil($seconds / 3600).' jam',
+            $seconds > 90 => ceil($seconds / 60).' menit',
+            default => $seconds.' detik',
+        };
 
         return back()->withErrors([
             $field => "Terlalu banyak percobaan masuk. Silakan coba lagi dalam {$wait}.",
