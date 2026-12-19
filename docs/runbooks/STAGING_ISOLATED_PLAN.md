@@ -25,7 +25,7 @@ Owner decision (2026-10-09):
 
 ## 2. Minimum server
 
-Production parity: PHP **8.2**, MariaDB **12.3** (production runs 12.3.4 since at least 2026-12-15; it was 11.8 when this plan was written).
+Production parity: PHP **8.3** (since 2026-12-19; was 8.2), MariaDB **12.3** (production runs 12.3.4 since at least 2026-12-15; it was 11.8 when this plan was written).
 
 | Item | Minimum |
 |---|---|
