@@ -199,7 +199,7 @@
 
                         <nav class="mt-16 border-t border-gray-100 pt-10" aria-label="Pagination katalog">
                             <div class="flex flex-col items-center justify-center gap-6">
-                                <p class="text-[10px] text-gray-400 uppercase tracking-widest font-light">Menampilkan {{ $products->firstItem() ?? 0 }}–{{ $products->lastItem() ?? 0 }} dari {{ $products->total() }} produk</p>
+                                <p class="text-[11px] text-gray-600 uppercase tracking-widest">Menampilkan {{ $products->firstItem() ?? 0 }}–{{ $products->lastItem() ?? 0 }} dari {{ $products->total() }} produk</p>
                                 <div class="catalog-pagination">
                                     @if ($products->onFirstPage())
                                         <span aria-disabled="true" class="min-h-11 px-4 sm:px-8 border border-gray-100 text-gray-300 text-xs uppercase tracking-widest inline-flex items-center cursor-not-allowed">Sebelumnya</span>

@@ -26,7 +26,7 @@
                 <p class="mt-1 text-xs leading-5 text-gray-500">Tinggalkan nama dan nomor WhatsApp. Kami kabari saat produk ini tersedia lagi.</p>
 
                 <div class="mt-4">
-                    <label for="restock-name" class="block text-[10px] font-bold uppercase tracking-[0.18em] text-gray-500">Nama</label>
+                    <label for="restock-name" class="block text-[11px] font-bold uppercase tracking-[0.18em] text-gray-600">Nama</label>
                     <input id="restock-name" name="name" type="text" value="{{ old('name') }}" autocomplete="name" maxlength="60" required
                         @if ($restockErrors->has('name')) aria-invalid="true" aria-describedby="restock-name-error" @endif class="{{ $fieldClass }}">
                     @if ($restockErrors->has('name'))
@@ -35,7 +35,7 @@
                 </div>
 
                 <div class="mt-3">
-                    <label for="restock-whatsapp" class="block text-[10px] font-bold uppercase tracking-[0.18em] text-gray-500">No. WhatsApp</label>
+                    <label for="restock-whatsapp" class="block text-[11px] font-bold uppercase tracking-[0.18em] text-gray-600">No. WhatsApp</label>
                     <input id="restock-whatsapp" name="whatsapp" type="tel" inputmode="tel" value="{{ old('whatsapp') }}" autocomplete="tel" maxlength="30" placeholder="0812 3456 7890" required
                         aria-describedby="restock-whatsapp-hint{{ $restockErrors->has('whatsapp') ? ' restock-whatsapp-error' : '' }}"
                         @if ($restockErrors->has('whatsapp')) aria-invalid="true" @endif class="{{ $fieldClass }}">

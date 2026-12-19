@@ -15,7 +15,7 @@
 
 .catalog-header__eyebrow {
     margin-bottom: 10px;
-    font-size: 10px;
+    font-size: 11px;
     letter-spacing: .18em;
     text-transform: uppercase;
     color: #766343;
@@ -84,10 +84,16 @@
     flex-wrap: wrap;
     gap: 6px;
     margin-bottom: 12px;
-    font-size: 10px;
+    font-size: 11px;
     letter-spacing: .14em;
     text-transform: uppercase;
     color: #6b665e;
+}
+
+/* Tap area 44 px without moving the row. */
+.catalog-breadcrumb a {
+    margin-block: -14px;
+    padding-block: 14px;
 }
 
 .catalog-breadcrumb a:hover {
@@ -259,6 +265,13 @@
 
 select.catalog-filter-control {
     padding-right: 32px;
+}
+
+/* iOS zooms the page when a field under 16 px takes focus. */
+@media (max-width: 1023px) {
+    input.catalog-filter-control, select.catalog-filter-control {
+        font-size: 16px;
+    }
 }
 
 .catalog-filter-control:focus-visible,
@@ -491,15 +504,15 @@ select.catalog-filter-control {
     flex: 1;
     min-width: 0;
     overflow-wrap: anywhere;
-    font-size: 9px;
+    font-size: 11px;
     line-height: 1.5;
-    letter-spacing: .12em;
+    letter-spacing: .08em;
     text-transform: uppercase;
     color: #625e56;
 }
 
 .catalog-card__badge {
-    font-size: 9px;
+    font-size: 11px;
     color: #806025;
     line-height: 1.5;
 }
@@ -527,7 +540,7 @@ select.catalog-filter-control {
 }
 
 .catalog-card__size {
-    font-size: 11px;
+    font-size: 12px;
     line-height: 1.5;
     color: #625e56;
 }
@@ -545,7 +558,7 @@ select.catalog-filter-control {
 }
 
 .catalog-card__compare {
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 400;
     color: #736e66;
 }
@@ -556,7 +569,7 @@ select.catalog-filter-control {
     gap: 6px;
     min-height: 2.8em;
     margin-top: 10px;
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1.4;
     color: #625e56;
 }
@@ -595,7 +608,7 @@ select.catalog-filter-control {
     justify-content: center;
     min-width: 0;
     padding-inline: 8px;
-    font-size: 10px;
+    font-size: 12px;
 }
 
 @media (min-width: 375px) {
@@ -618,20 +631,11 @@ select.catalog-filter-control {
         grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 36px 20px;
     }
-    .catalog-card__brand {
-        font-size: 10px;
-    }
     .catalog-card__name {
         font-size: 15px;
     }
     .catalog-card__price {
         font-size: 16px;
-    }
-    .catalog-card__compare {
-        font-size: 12px;
-    }
-    .catalog-card__availability {
-        font-size: 11px;
     }
 }
 

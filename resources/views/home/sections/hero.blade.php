@@ -57,10 +57,10 @@
             Qammaris Perfumes lahir dari kecintaan pada aroma Timur Tengah dan keinginan menghadirkan pengalaman coba langsung di Palu. Kami mengkurasi setiap parfum dengan teliti agar Anda dapat menemukan karakter aroma yang paling sesuai, tanpa harus menebak.
         </p>
         <div class="flex flex-wrap justify-center gap-x-8 gap-y-4 pt-2">
-            <a href="{{ route('store.about') }}" class="text-brand-gold font-semibold border-b border-brand-gold/70 pb-1 hover:text-brand-black transition-colors duration-200">
+            <a href="{{ route('store.about') }}" class="inline-flex min-h-11 items-center text-brand-gold-ink font-semibold underline decoration-brand-gold/70 decoration-1 underline-offset-8 hover:text-brand-black transition-colors duration-200">
                 Kenali Qammaris
             </a>
-            <a href="{{ route('store.location') }}" class="text-brand-gold font-semibold border-b border-brand-gold/70 pb-1 hover:text-brand-black transition-colors duration-200">
+            <a href="{{ route('store.location') }}" class="inline-flex min-h-11 items-center text-brand-gold-ink font-semibold underline decoration-brand-gold/70 decoration-1 underline-offset-8 hover:text-brand-black transition-colors duration-200">
                 Kunjungi toko di Palu
             </a>
         </div>

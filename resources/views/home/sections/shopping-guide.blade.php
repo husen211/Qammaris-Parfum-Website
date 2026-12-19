@@ -16,7 +16,7 @@
 
         <div class="mt-12 grid gap-8 md:grid-cols-3">
             <div class="group flex flex-col border border-brand-black/10 bg-white/80 p-6 shadow-[0_18px_36px_rgba(0,0,0,0.08)] transition duration-300 hover:border-brand-gold/60" data-reveal data-reveal-delay="0">
-                <span class="text-sm font-semibold text-brand-gold">1.</span>
+                <span class="text-sm font-semibold text-brand-gold-ink">1.</span>
                 <h3 class="font-mayluxa text-2xl text-brand-black mt-4">Discover</h3>
                 <p class="text-sm text-brand-black/60 mt-3">
                     Jelajahi katalog lengkap kami dan temukan signature scent yang paling sesuai.
@@ -28,7 +28,7 @@
             </div>
 
             <div class="group flex flex-col border border-brand-black/10 bg-white/80 p-6 shadow-[0_18px_36px_rgba(0,0,0,0.08)] transition duration-300 hover:border-brand-gold/60" data-reveal data-reveal-delay="80">
-                <span class="text-sm font-semibold text-brand-gold">2.</span>
+                <span class="text-sm font-semibold text-brand-gold-ink">2.</span>
                 <h3 class="font-mayluxa text-2xl text-brand-black mt-4">Select</h3>
                 <p class="text-sm text-brand-black/60 mt-3">
                     Pilih varian yang diinginkan, atur jumlah, lalu masukkan ke keranjang belanja.
@@ -40,10 +40,10 @@
             </div>
 
             <div class="group flex flex-col border border-brand-black/10 bg-white/80 p-6 shadow-[0_18px_36px_rgba(0,0,0,0.08)] transition duration-300 hover:border-brand-gold/60" data-reveal data-reveal-delay="160">
-                <span class="text-sm font-semibold text-brand-gold">3.</span>
-                <h3 class="font-mayluxa text-2xl text-brand-black mt-4">WhatsApp Checkout</h3>
+                <span class="text-sm font-semibold text-brand-gold-ink">3.</span>
+                <h3 class="font-mayluxa text-2xl text-brand-black mt-4">Checkout</h3>
                 <p class="text-sm text-brand-black/60 mt-3">
-                    Pesanan Anda terkirim otomatis ke WhatsApp admin untuk konfirmasi cepat.
+                    Isi data penerima, lalu kirim pesanan ke WhatsApp admin untuk dikonfirmasi.
                 </p>
                 <div class="mt-auto pt-6 flex justify-end">
                     <img src="{{ asset('images/illustrations/step3.webp') }}" alt="Ilustrasi langkah checkout"

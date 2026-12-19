@@ -34,7 +34,7 @@
                         <p class="text-xs uppercase tracking-[0.3em] text-brand-black/50">Aroma utama</p>
                         <div class="mt-3 flex flex-wrap gap-2">
                             @foreach ($result['tag_labels'] as $tag)
-                                <span class="border border-brand-gold/40 bg-brand-gold/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-widest text-brand-gold">
+                                <span class="border border-brand-gold/40 bg-brand-gold/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-widest text-brand-gold-ink">
                                     {{ $tag }}
                                 </span>
                             @endforeach
@@ -71,7 +71,7 @@
                                     <a href="{{ route('products.show', $product->slug) }}">{{ $product->name }}</a>
                                 </h3>
                                 <a href="{{ route('products.show', $product->slug) }}"
-                                    class="mt-4 inline-flex items-center text-[10px] font-bold uppercase tracking-widest text-brand-gold">
+                                    class="mt-1 inline-flex min-h-11 items-center text-[11px] font-bold uppercase tracking-widest text-brand-gold-ink">
                                     Lihat Produk
                                     <span class="ml-2"><x-icon name="arrow-right" /></span>
                                 </a>

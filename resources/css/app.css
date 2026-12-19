@@ -47,6 +47,7 @@
     /* Palette Mewah & Clean */
     --color-brand-emerald: #0D3F33;  /* Main Accent */
     --color-brand-gold: #C5A059;     /* Luxury Accent */
+    --color-brand-gold-ink: #806025; /* Gold as small text on white/cream (5.5:1); #C5A059 is 2.4:1 there */
     --color-brand-black: #1A1A1A;    /* Text Utama */
     --color-brand-cream: #F9F9F7;    /* Background Section (Warm White) */
     --color-brand-white: #FFFFFF;

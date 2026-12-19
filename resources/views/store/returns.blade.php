@@ -8,8 +8,8 @@
 @section('content')
 <div class="bg-white pt-32 pb-20">
     <div class="mx-auto max-w-2xl px-5">
-        <nav aria-label="Breadcrumb" class="mb-6 flex justify-center gap-2 text-[10px] uppercase tracking-widest text-gray-500">
-            <a href="{{ route('home') }}" class="hover:text-brand-black">Beranda</a>
+        <nav aria-label="Breadcrumb" class="mb-6 flex justify-center gap-2 text-[11px] uppercase tracking-widest text-gray-600">
+            <a href="{{ route('home') }}" class="-my-3.5 py-3.5 hover:text-brand-black">Beranda</a>
             <span aria-hidden="true">/</span>
             <span class="font-semibold text-brand-black" aria-current="page">Retur &amp; Garansi</span>
         </nav>

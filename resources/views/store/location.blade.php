@@ -11,12 +11,12 @@
 
 <div class="pt-32 pb-12 bg-white text-center">
     <div class="container mx-auto px-4">
-        <nav aria-label="Breadcrumb" class="mb-6 flex justify-center gap-2 text-[10px] uppercase tracking-widest text-gray-500">
-            <a href="{{ route('home') }}" class="hover:text-brand-black">Beranda</a>
+        <nav aria-label="Breadcrumb" class="mb-6 flex justify-center gap-2 text-[11px] uppercase tracking-widest text-gray-600">
+            <a href="{{ route('home') }}" class="-my-3.5 py-3.5 hover:text-brand-black">Beranda</a>
             <span aria-hidden="true">/</span>
             <span class="font-semibold text-brand-black" aria-current="page">Lokasi Toko</span>
         </nav>
-        <p class="text-xs md:text-sm font-bold uppercase tracking-[0.3em] text-brand-gold mb-4 animate-fade-in-up">
+        <p class="text-xs md:text-sm font-bold uppercase tracking-[0.3em] text-brand-gold-ink mb-4 animate-fade-in-up">
             Qammaris Perfumes
         </p>
         {{-- SEO-02: the store's local landing page; copy states only what the Owner confirmed (tester, consultation, nationwide shipping). --}}
@@ -56,7 +56,7 @@
                                 <p class="text-gray-600 font-light leading-relaxed">
                                     {!! $displayAddress ?? '' !!}
                                 </p>
-                                <a href="{{ $mapsLink ?: 'https://maps.google.com' }}" target="_blank" rel="noopener noreferrer" class="inline-block mt-2 text-xs font-medium uppercase tracking-widest border-b border-gray-300 pb-0.5 hover:border-brand-gold hover:text-brand-gold transition-colors">
+                                <a href="{{ $mapsLink ?: 'https://maps.google.com' }}" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-11 items-center text-xs font-medium uppercase tracking-widest underline decoration-gray-300 decoration-1 underline-offset-4 hover:decoration-brand-gold hover:text-brand-gold-ink transition-colors">
                                     Petunjuk arah
                                 </a>
                             </div>
@@ -70,7 +70,7 @@
                                 <p class="text-xs font-bold uppercase tracking-widest text-brand-black mb-1">WhatsApp & Telepon</p>
                                 <p class="text-gray-600 font-light tracking-wide">{{ $phoneDisplay ?? '' }}</p>
                                 <a href="{{ $whatsappLink ?: '#' }}" target="_blank" rel="noopener noreferrer"
-                                    class="inline-block mt-2 text-xs font-medium uppercase tracking-widest border-b border-gray-300 pb-0.5 hover:border-brand-gold hover:text-brand-gold transition-colors {{ $hasWhatsapp ? '' : 'pointer-events-none opacity-60' }}"
+                                    class="inline-flex min-h-11 items-center text-xs font-medium uppercase tracking-widest underline decoration-gray-300 decoration-1 underline-offset-4 hover:decoration-brand-gold hover:text-brand-gold-ink transition-colors {{ $hasWhatsapp ? '' : 'pointer-events-none opacity-60' }}"
                                     @if (! $hasWhatsapp) aria-disabled="true" @endif>
                                     Chat WhatsApp
                                 </a>
@@ -164,7 +164,7 @@
                 <img src="https://cdn.simpleicons.org/instagram/1A1A1A" alt="Instagram"
                     class="w-8 h-8 mb-4 transition-transform" loading="lazy" decoding="async">
                 <h4 class="font-bold text-sm uppercase tracking-wider mb-1">Instagram</h4>
-                <span class="text-[10px] text-gray-400 group-hover:text-brand-gold transition-colors">@qammaris</span>
+                <span class="text-[11px] text-gray-600 group-hover:text-brand-gold transition-colors">@qammaris</span>
             </a>
 
             <a href="{{ $tokopediaUrl ?: '#' }}" target="_blank" rel="noopener noreferrer"
@@ -174,7 +174,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" class="w-8 h-8 fill-current text-brand-black"><path fill-rule="evenodd" d="M96 28c-9.504 0-17.78 5.307-22.008 13.127C82.736 42.123 88.89 44 96 47.332c7.11-3.332 13.264-5.209 22.008-6.205C113.781 33.31 105.506 28 96 28Zm0-12c-15.973 0-29.568 10.117-34.754 24.28C52.932 40 42.462 40 28.53 40H28a6 6 0 0 0-6 6v124a6 6 0 0 0 6 6h92c27.614 0 50-22.386 50-50V46a6 6 0 0 0-6-6h-.531c-13.931 0-24.401 0-32.715.28C125.566 26.113 111.97 16 96 16ZM34 52.001V164h86c20.987 0 38-17.013 38-38V52.001c-18.502.009-29.622.098-37.872.966-8.692.915-13.999 2.677-21.445 6.4a6 6 0 0 1-5.366 0c-7.446-3.723-12.753-5.485-21.445-6.4-8.25-.868-19.37-.957-37.872-.966ZM50 96c0-9.941 8.059-18 18-18s18 8.059 18 18-8.059 18-18 18-18-8.059-18-18Zm18-30c-16.569 0-30 13.431-30 30 0 16.569 13.431 30 30 30 1.126 0 2.238-.062 3.332-.183l20.425 20.426a6 6 0 0 0 8.486 0l20.425-20.426c1.094.121 2.206.183 3.332.183 16.569 0 30-13.431 30-30 0-16.569-13.431-30-30-30-12.764 0-23.666 7.971-28 19.207C91.666 73.971 80.764 66 68 66Zm40.082 55.433A30.1 30.1 0 0 1 96 106.793a30.101 30.101 0 0 1-12.082 14.64L96 133.515l12.082-12.082ZM124 78c-9.941 0-18 8.059-18 18s8.059 18 18 18 18-8.059 18-18-8.059-18-18-18ZM76 96a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm48 8a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z" clip-rule="evenodd"/></svg>
                 </span>
                 <h4 class="font-bold text-sm uppercase tracking-wider mb-1">Tokopedia</h4>
-                <span class="text-[10px] text-gray-400">Toko Resmi</span>
+                <span class="text-[11px] text-gray-600">Toko Resmi</span>
             </a>
 
             <a href="{{ $shopeeUrl ?: '#' }}" target="_blank" rel="noopener noreferrer"
@@ -183,7 +183,7 @@
                 <img src="https://cdn.simpleicons.org/shopee/1A1A1A" alt="Shopee"
                     class="w-8 h-8 mb-4 transition-transform" loading="lazy" decoding="async">
                 <h4 class="font-bold text-sm uppercase tracking-wider mb-1">Shopee</h4>
-                <span class="text-[10px] text-gray-400">Official Shop</span>
+                <span class="text-[11px] text-gray-600">Official Shop</span>
             </a>
 
             <a href="{{ $tiktokUrl ?: '#' }}" target="_blank" rel="noopener noreferrer"
@@ -192,7 +192,7 @@
                 <img src="https://cdn.simpleicons.org/tiktok/1A1A1A" alt="TikTok"
                     class="w-8 h-8 mb-4 transition-transform" loading="lazy" decoding="async">
                 <h4 class="font-bold text-sm uppercase tracking-wider mb-1">TikTok</h4>
-                <span class="text-[10px] text-gray-400">@qammaris.parfum</span>
+                <span class="text-[11px] text-gray-600">@qammaris.parfum</span>
             </a>
 
             <a href="{{ $tiktokShopUrl ?: '#' }}" target="_blank" rel="noopener noreferrer"
@@ -201,7 +201,7 @@
                 <img src="https://cdn.simpleicons.org/tiktok/1A1A1A" alt="TikTok Shop"
                     class="w-8 h-8 mb-4 transition-transform" loading="lazy" decoding="async">
                 <h4 class="font-bold text-sm uppercase tracking-wider mb-1">TikTok Shop</h4>
-                <span class="text-[10px] text-gray-400">Mall Qammaris</span>
+                <span class="text-[11px] text-gray-600">Mall Qammaris</span>
             </a>
 
             <a href="{{ $facebookUrl ?: '#' }}" target="_blank" rel="noopener noreferrer"
@@ -210,7 +210,7 @@
                 <img src="https://cdn.simpleicons.org/facebook/1A1A1A" alt="Facebook"
                     class="w-8 h-8 mb-4 transition-transform" loading="lazy" decoding="async">
                 <h4 class="font-bold text-sm uppercase tracking-wider mb-1">Facebook</h4>
-                <span class="text-[10px] text-gray-400">Qammaris Perfumes</span>
+                <span class="text-[11px] text-gray-600">Qammaris Perfumes</span>
             </a>
         </div>
     </div>

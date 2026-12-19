@@ -68,7 +68,7 @@
                                     </a>
 
                                     <div class="min-w-0">
-                                        <p class="text-[10px] font-semibold uppercase tracking-widest text-gray-400">{{ $item['brand_name'] }}</p>
+                                        <p class="text-[11px] font-semibold uppercase tracking-widest text-gray-600">{{ $item['brand_name'] }}</p>
                                         <h3 class="mt-1 font-mayluxa text-xl leading-tight text-brand-black">
                                             <a href="{{ $item['product_url'] }}" class="hover:text-brand-gold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black">{{ $item['product_name'] }}</a>
                                         </h3>
@@ -79,15 +79,14 @@
                                             <p class="mt-2 text-xs font-semibold {{ $availabilityClass }}">{{ $item['availability_label'] }}</p>
                                         @endif
                                         <button type="button" data-cart-remove
-                                            class="mt-4 min-h-11 text-xs font-semibold uppercase tracking-widest text-gray-500 underline decoration-gray-300 underline-offset-4 hover:text-red-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black">
+                                            class="mt-1 min-h-11 text-xs font-semibold uppercase tracking-widest text-gray-500 underline decoration-gray-300 underline-offset-4 hover:text-red-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black">
                                             Hapus produk
                                         </button>
                                     </div>
 
-                                    <div class="col-start-2 flex flex-wrap items-end justify-between gap-4 sm:col-start-auto sm:flex-col sm:items-end">
+                                    <div class="col-start-2 flex flex-wrap items-center justify-between gap-4 sm:col-start-auto sm:flex-col sm:items-end">
                                         <p class="text-lg font-semibold tabular-nums text-brand-black">{{ $item['formatted_price'] }}</p>
                                         <div>
-                                            <span class="mb-2 block text-[10px] font-semibold uppercase tracking-widest text-gray-400">Jumlah</span>
                                             <div class="quantity-stepper">
                                                 <button type="button" data-cart-quantity-change="-1" aria-label="Kurangi jumlah {{ $item['product_name'] }}" class="flex h-11 w-11 items-center justify-center text-lg text-gray-500 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-black">−</button>
                                                 <input type="number" id="qty-{{ $item['id'] }}" value="{{ $item['quantity'] }}" min="1" max="99" aria-label="Jumlah {{ $item['product_name'] }}" class="focus:ring-0" readonly>
@@ -119,7 +118,7 @@
 
                         <div class="mt-6 border-y border-gray-200 py-5">
                             <div class="flex flex-wrap items-end justify-between gap-4">
-                                <p class="text-[10px] font-semibold uppercase tracking-widest text-gray-400">Subtotal produk</p>
+                                <p class="text-[11px] font-semibold uppercase tracking-widest text-gray-600">Subtotal produk</p>
                                 <p class="text-xl font-semibold tabular-nums whitespace-nowrap text-brand-black">{{ format_rupiah($estimateTotal) }}</p>
                             </div>
                         </div>
