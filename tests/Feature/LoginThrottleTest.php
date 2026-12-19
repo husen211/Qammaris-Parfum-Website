@@ -143,6 +143,35 @@ class LoginThrottleTest extends TestCase
             ->assertSessionHasErrors('email', fn (string $message): bool => str_contains($message, 'coba lagi dalam 15 menit'));
     }
 
+    public function test_a_device_the_account_signed_in_on_before_is_not_held_by_the_account_lock(): void
+    {
+        $user = User::factory()->create(['email' => 'owner@example.com', 'username' => 'owner', 'password' => 'correct-password', 'role' => 'admin']);
+        $cookie = $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9'])
+            ->post(route('login.perform'), ['email' => $user->email, 'password' => 'correct-password'])
+            ->getCookie('qammaris_admin_device');
+        $this->assertNotNull($cookie);
+        $this->post(route('logout'));
+
+        for ($attempt = 1; $attempt <= 10; $attempt++) {
+            $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.'.$attempt])
+                ->post(route('login.perform'), ['email' => $user->email, 'password' => 'wrong-password']);
+        }
+
+        // A stranger stays locked; the email and the username count separately, so the lock says nothing about either.
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.200'])
+            ->post(route('login.perform'), ['email' => $user->email, 'password' => 'correct-password'])
+            ->assertSessionHasErrors('email', fn (string $message): bool => str_contains($message, 'coba lagi dalam'));
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.201'])
+            ->post(route('login.perform'), ['email' => 'owner', 'password' => 'wrong-password'])
+            ->assertSessionHasErrors('email', fn (string $message): bool => $message === 'Email/username atau password salah.');
+        $this->assertGuest();
+
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9'])->withCookie('qammaris_admin_device', $cookie->getValue())
+            ->post(route('login.perform'), ['email' => $user->email, 'password' => 'correct-password'])
+            ->assertRedirect(route('admin.dashboard'));
+        $this->assertAuthenticatedAs($user);
+    }
+
     private function throttleKey(string $email): string
     {
         return Str::transliterate(Str::lower(trim($email))).'|'.self::IP_ADDRESS;

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Middleware\AdminMiddleware;
 use App\Models\User;
 use App\Support\AdminHome;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
@@ -17,6 +18,11 @@ class AuthController extends Controller
     private const ACCOUNT_ATTEMPTS = 10;
 
     private const ACCOUNT_LOCK_SECONDS = 900;
+
+    /** W6: encrypted cookie listing the accounts (max 5) that signed in on this device; lets them past the account lock. */
+    private const DEVICE_COOKIE = 'qammaris_admin_device';
+
+    private const DEVICE_COOKIE_MINUTES = 60 * 24 * 365;
 
     // Tampilkan Form Login
     public function showLoginForm()
@@ -41,20 +47,19 @@ class AuthController extends Controller
         $value = $column === 'username' ? Str::lower($identifier) : $identifier;
 
         $throttleKey = $this->throttleKey($request, $identifier);
-        // Counted per account whatever the IP, so changing IP does not allow endless guessing. An unknown name gets its
-        // own counter and the same message, so the lock does not reveal which accounts exist.
+        if ($response = $this->lockedOut($throttleKey, 5, $field)) {
+            return $response;
+        }
+        // Counted per typed name whatever the IP, so changing IP does not allow endless guessing. Keyed by the name, not
+        // the account, so the lock reveals nothing about which names exist or belong together.
+        $accountKey = 'login-account|'.hash('sha256', Str::transliterate(Str::lower($identifier)));
         $accountId = User::query()->where($column, $value)->value('id');
-        $accountKey = 'login-account|'.($accountId ?? 'name:'.Str::transliterate(Str::lower($identifier)));
-
-        foreach ([[$throttleKey, 5], [$accountKey, self::ACCOUNT_ATTEMPTS]] as [$key, $limit]) {
-            if (RateLimiter::tooManyAttempts($key, $limit)) {
-                $seconds = RateLimiter::availableIn($key);
-                $wait = $seconds > 90 ? ceil($seconds / 60).' menit' : $seconds.' detik';
-
-                return back()->withErrors([
-                    $field => "Terlalu banyak percobaan masuk. Silakan coba lagi dalam {$wait}.",
-                ])->onlyInput($field);
-            }
+        $knownDevice = $accountId !== null
+            && in_array((string) $accountId, explode(',', (string) $request->cookie(self::DEVICE_COOKIE)), true);
+        // A device this account signed in on before is not held by the account lock, so a stranger's failed guesses
+        // cannot keep the Owner out; it stays under the per-IP limit.
+        if (! $knownDevice && ($response = $this->lockedOut($accountKey, self::ACCOUNT_ATTEMPTS, $field))) {
+            return $response;
         }
 
         if (Auth::attempt([$column => $value, 'password' => $request->input('password'), 'is_active' => true], false)) {
@@ -68,12 +73,16 @@ class AuthController extends Controller
             $request->session()->put(AdminMiddleware::SESSION_AUTH_VERSION, (int) ($user->auth_version ?? 1));
             $request->session()->put(AdminMiddleware::SESSION_LAST_ACTIVITY, now()->timestamp);
 
-            return redirect()->intended(AdminHome::url($user));
+            $devices = array_filter(explode(',', (string) $request->cookie(self::DEVICE_COOKIE)), fn ($id) => $id !== (string) $user->id);
+            $devices = implode(',', array_slice([...$devices, (string) $user->id], -5));
+
+            return redirect()->intended(AdminHome::url($user))
+                ->withCookie(cookie(self::DEVICE_COOKIE, $devices, self::DEVICE_COOKIE_MINUTES, httpOnly: true));
         }
 
         RateLimiter::hit($throttleKey, 60);
-        if (RateLimiter::hit($accountKey, self::ACCOUNT_LOCK_SECONDS) === self::ACCOUNT_ATTEMPTS && $accountId !== null) {
-            Log::warning('admin_login_account_locked', ['user_id' => $accountId, 'minutes' => self::ACCOUNT_LOCK_SECONDS / 60]);
+        if (RateLimiter::hit($accountKey, self::ACCOUNT_LOCK_SECONDS) === self::ACCOUNT_ATTEMPTS) {
+            Log::warning('admin_login_account_locked', ['minutes' => self::ACCOUNT_LOCK_SECONDS / 60]);
         }
 
         return back()->withErrors([
@@ -94,6 +103,19 @@ class AuthController extends Controller
         return redirect()->route('admin.login')
             ->with('status', 'Anda sudah keluar. HP ini aman dipakai orang lain.')
             ->with('admin_clear_caches', true);
+    }
+
+    private function lockedOut(string $key, int $limit, string $field): ?RedirectResponse
+    {
+        if (! RateLimiter::tooManyAttempts($key, $limit)) {
+            return null;
+        }
+        $seconds = RateLimiter::availableIn($key);
+        $wait = $seconds > 90 ? ceil($seconds / 60).' menit' : $seconds.' detik';
+
+        return back()->withErrors([
+            $field => "Terlalu banyak percobaan masuk. Silakan coba lagi dalam {$wait}.",
+        ])->onlyInput($field);
     }
 
     private function throttleKey(Request $request, string $identifier): string
