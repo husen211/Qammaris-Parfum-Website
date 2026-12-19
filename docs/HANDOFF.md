@@ -1,6 +1,6 @@
 # Catatan serah terima orchestrator Website
 
-Ditulis 2026-12-08 oleh orchestrator sebelumnya, saat `main` = `db5e5ad`. Catatan ini menunjukkan di mana keadaan sekarang dan cara kerja yang Owner mau. Kalau ada yang bertentangan, ikuti dokumen sumbernya: [AGENTS.md](../AGENTS.md) (aturan kerja), [BUSINESS_RULES](product/BUSINESS_RULES.md) (aturan bisnis), [ARCHITECTURE](architecture/ARCHITECTURE.md) (kode), [BACKLOG](planning/BACKLOG.md) (status), [MASTER_PLAN](architecture/MASTER_PLAN.md) (tujuan dan syarat penutupan). Status di bawah adalah foto per tanggal tulis; cek ulang dengan `gh` sebelum bertindak.
+Ditulis 2026-12-08 oleh orchestrator sebelumnya, saat `main` = `db5e5ad`; bagian 3 sampai 6 diperbarui 2026-12-19 (bug sweep). Catatan ini menunjukkan di mana keadaan sekarang dan cara kerja yang Owner mau. Kalau ada yang bertentangan, ikuti dokumen sumbernya: [AGENTS.md](../AGENTS.md) (aturan kerja), [BUSINESS_RULES](product/BUSINESS_RULES.md) (aturan bisnis), [ARCHITECTURE](architecture/ARCHITECTURE.md) (kode), [BACKLOG](planning/BACKLOG.md) (status), [MASTER_PLAN](architecture/MASTER_PLAN.md) (tujuan dan syarat penutupan). Status di bawah adalah foto per tanggal tulis; cek ulang dengan `gh` sebelum bertindak.
 
 ## 1. Tujuan aplikasi
 
@@ -33,8 +33,8 @@ Website toko parfum **Qammaris Perfumes** di Palu: https://qammarisparfum.id.
 - Tes lokal memakai salinan database atau akun/record sintetis yang dihapus di tugas yang sama. Jangan ubah akun manusia yang ada.
 
 **Merge dan rilis.**
-- Rilis hanya setelah Owner bilang OK (Owner sering mengetes dulu di localhost; kadang memilih "cek setelah live aja").
-- Squash merge dengan `gh pr merge <n> --repo husen211/Qammaris-Parfum-Website --squash --match-head-commit <SHA penuh>`. Jangan pernah menyalakan auto-merge.
+- Sejak 2026-12-10/13/14 (Owner: "kalau udah kerjain, udah tes, udah aman langsung merge ... gausa banyak tanya"): PR yang lulus tes, CI hijau, dan QC tanpa temuan sedang ke atas langsung di-merge, lalu dilaporkan sesudahnya. Yang tetap ditanya dulu: menyalakan saklar fitur, langkah pindah kasir, menulis atau mengisi ulang data produksi, perubahan server (hPanel), dan pilihan produk atau uang.
+- Squash merge dengan `gh pr merge <n> --repo husen211/Qammaris-Parfum-Website --squash --match-head-commit <SHA penuh>` (di sesi cloud: `gh api -X PUT repos/husen211/Qammaris-Parfum-Website/pulls/<n>/merge -f merge_method=squash -f sha=<SHA penuh>`). Jangan pernah menyalakan auto-merge.
 - Setelah rilis: tunggu `Production release` sukses, lalu cek live **tanpa menyimpan apa pun** (jangan membuat pesanan atau menekan tombol simpan di production). Laporkan juga yang tidak bisa dicek.
 - Kalau classifier/izin menolak sebuah aksi (misalnya merge ke main), laporkan ke Owner; jangan mencari jalan memutar.
 
@@ -49,7 +49,7 @@ Website toko parfum **Qammaris Perfumes** di Palu: https://qammarisparfum.id.
 
 **Laporan akhir** mengikuti kontrak di AGENTS.md: hasil, file yang berubah, dampak data, tes yang benar-benar dijalankan, viewport dan screenshot, batasan, rollback, dokumen yang diperbarui, saran item berikutnya (tanpa langsung mengerjakannya).
 
-## 4. Status PR dan isu terbuka (2026-12-08)
+## 4. Status PR dan isu terbuka (2026-12-19)
 
 ### Repo Website — PR terbuka
 
@@ -61,43 +61,33 @@ Website toko parfum **Qammaris Perfumes** di Palu: https://qammarisparfum.id.
 
 | Isu | Isi | Keadaan |
 |---|---|---|
-| #208 | Foto produk untuk kasir POS (`image_url` + thumbnail ~320 px di daftar tautan produk untuk App) | Permintaan tim App 2026-12-05. Menunggu persetujuan Owner; perlu pembuat thumbnail dulu. |
-| #189 | Tempel Sharelok dan peta Google untuk titik antar | Isi kartu sudah usang: billing Google dibayar Owner 2026-12-07 dan peta Google sudah live (ORD-24, ORD-30, ORD-33). Kemungkinan bisa ditutup; minta persetujuan Owner dan perbarui isinya dulu. |
-| #122 | Meta Pixel untuk iklan Meta | Ide. Butuh keputusan Owner karena aturan analytics sekarang mematikan pelacakan iklan. |
+| #281 | Stok toko tampil di Google Maps | Dikerjakan thread lain (CAT-GOOGLE-02). |
+| #230 | Member Website menyatu dengan Qammaris App, gratis ongkir Palu | Sudah live sejak malam pindah; tinggal satu cek checkout dari HP asli dengan nomor member. |
+| #189 | Tempel Sharelok dan peta Google untuk titik antar | Isinya usang (peta Google live sejak 2026-12-07). Kemungkinan bisa ditutup; minta persetujuan Owner dulu. |
+| #122 | Meta Pixel untuk iklan Meta | Ditunda Owner (2026-12-10). |
 | #66 | Penilaian akhir kualitas kuis parfum (PREF-04) | Kuis beta live; butuh penilaian manusia sebelum label beta dicabut. |
 
-### Repo App (bukan wilayah orchestrator Website)
+Isu #208 (foto produk untuk POS) sudah selesai lewat PR #256.
 
-PR terbuka #315, #313, #312, #310, #309, #308, #305, #285 (rencana pesanan Website ambil di toko lewat POS — menyentuh Website bila disetujui), #214 (ditunda), #166. Isu terbuka antara lain #297, #274, #148, #144, #123, #98. Koordinasi lewat orchestrator App; jangan mengubah repo App kecuali diminta.
+### Repo App
 
-### Sisa lokal yang bisa dibersihkan
-
-- Worktree selesai: `.claude/worktrees/checkout-alamat-baru-6be4a4` (ORD-33, sudah di main), `.claude/worktrees/edit-alamat-pelanggan-79bd6d` (ORD-31, sudah live), `C:\projects\Qammaris App\wt-saran` (review ORD-33). Pastikan tidak ada perubahan yang belum di-commit sebelum dihapus.
-- `.env.bak-20261017-ord-local` (berisi rahasia, jangan di-commit) dan cadangan database lokal sebelum migrasi ORD-33 di folder scratchpad sesi lama.
+Koordinasi lewat thread App di proyek; jangan mengubah repo App kecuali diminta.
 
 ## 5. Yang baru selesai
 
-- 2026-12-07: ORD-30 (alamat checkout gaya kliketc), ORD-31 (ubah alamat tersimpan pelanggan), ORD-32 (pesanan dibuat saat tombol Bayar), #226 (saran tempat bisa dipilih di HP), ORD-33 + #224 (staf pilih Daerah pengiriman luar kota per kelurahan; saran Google yang dipilih tetap tampil sebagai nama tempat di Titik antar). Semua live.
-- Cek live ORD-33 sudah dilakukan tanpa menyimpan. **Belum dicek:** harga J&T luar kota dari kode kelurahan, yang baru muncul setelah ada pesanan. Lihat di pesanan luar kota berikutnya.
+- **2026-12-12/13:** malam pindah dari Majoo ke Qammaris POS (data dipindah malam 12–13 Des; toko mulai di POS sehari dua hari sesudahnya). Saklar Majoo dimatikan di `.env` produksi (jam tidak tercatat; cek dengan `php artisan config:show orders.majoo_cashier`), gratis ongkir member menyala 2026-12-12 18:54 UTC. Foto produk untuk kasir POS (PR #256).
+- **2026-12-15:** Staff Order melengkapi dan menayangkan produk (PR #268), Publish macet sesudah Kembali (PR #272).
+- **2026-12-18:** keranjang menolak jumlah di atas stok App (PR #276), pesanan 2 botol atau lebih langsung bayar (PR #277), Google Merchant Center dan stok toko di Google Maps (PR #279, #282, #283).
+- **2026-12-19, bug sweep W1–W11:** batal otomatis pesanan tidak macet dan draf ditinggal 7 hari batal (#284), sinkron produk App tahan baris rusak (#285), kunci login per akun (#290), log dipotong harian (#291), tambalan library dan saklar Majoo bawaan mati (#292). Rincian: BACKLOG BUG-SWEEP-2026-12.
+- **Belum dicek:** harga J&T luar kota dari kode kelurahan (lihat di pesanan luar kota berikutnya); checkout HP dengan nomor member.
 
 ## 6. Rencana berikutnya
 
-**Jadwal terdekat: pindah kasir Majoo → Qammaris POS, sekitar 15 Desember 2026** ("malam pindah", ADR-063, [runbook](runbooks/POS_CUTOVER_MAJOO.md)).
-
-- Kode POS-02 sudah di `main` sejak PR #207 (`683b9a5`) di balik saklar `ORDERS_MAJOO_CASHIER`, default `true` (Majoo masih dipakai). Catatan "Not released" di bagian POS-02 BACKLOG sudah usang.
-- Pada malam pindah, saklar dimatikan di `.env` production. Itu perubahan pengaturan production: kerjakan hanya atas instruksi Owner, pada malam itu, dan jangan merilis kode pada malam yang sama.
-- POS-03: Owner memutuskan per produk tayang yang belum punya UUID App (dipetakan atau diarsipkan). Agen tidak menjalankan apa pun di production.
-- POS-04, sekitar 1–2 minggu setelah malam pindah (± akhir Desember 2026) bila tidak ada rollback: hapus saklar dan kode Majoo.
-- POS-01 (UUID produk App di baris pesanan, Order API r4.6): cek dulu apakah App sudah memakai r4.6 sebelum menganggapnya selesai.
-
-Belum ada item fitur baru yang disetujui. Kandidat, semuanya menunggu Owner memilih:
-
-1. **#208 foto produk untuk POS**: diminta tim App dan berguna untuk kasir setelah pindah ke POS.
-2. **Batas yang masih IN_REVIEW di backlog:** ORD-22 (penerusan webhook Biteship ke App), QRIS-LIVE, PREF-01/02/03, dan P9-01 (penerimaan program awal; lihat syarat penutupan di MASTER_PLAN).
-3. **#122 Meta Pixel** dan **#66 penilaian kuis**: perlu keputusan atau waktu Owner.
-4. Batas lama tanpa pemblokir (tabel "Open limits" di BACKLOG): tes di iPhone/Android asli, logo 22 brand, konfirmasi GA4 Realtime.
-
-Program lain yang belum dimulai dan butuh persetujuan tersendiri: API tulis untuk mesin dan payment gateway (MASTER_PLAN, "Other later programs").
+- **PHP 8.2 → 8.3 (W5):** dukungan keamanan 8.2 habis 2026-12-31. Ganti versi di hPanel (perubahan server, tunggu izin Owner), lalu pasang ulang setelan lama: memory_limit 1536M, post/upload 1536M, waktu eksekusi 360, opcache, ekstensi, dan `disable_functions` **tanpa** `proc_open` (dipakai `runInBackground`). Sesudahnya PR yang menaikkan CI dan `composer.json` ke 8.3. Kode sudah lolos semua tes di PHP 8.3.
+- **POS-04:** hapus saklar dan kode Majoo bila tidak ada rollback (± akhir Desember 2026); butuh izin tersendiri. `payment.recorded_in_majoo` di Order API baru dihapus bersama App.
+- **POS-03:** Owner memutuskan per produk tayang yang belum punya UUID App.
+- Sisa bug sweep: W12 (kalimat panjang status stok), W13/W14 (risiko stok yang sudah diterima), langkah `composer audit` di CI (perlu izin karena mengubah workflow).
+- Kandidat lain menunggu Owner: #122 Meta Pixel, #66 penilaian kuis, batas IN_REVIEW lama (ORD-22, QRIS-LIVE, PREF-01..03, P9-01), dan tabel "Open limits" di BACKLOG.
 
 ## 7. Keputusan penting
 

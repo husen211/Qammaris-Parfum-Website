@@ -1,5 +1,7 @@
 # r4.3 (text only) — payment before fulfillment
 
+**2026-12-19:** served by production (current OpenAPI `1.0.0-rc.4.8`); the file name no longer says DRAFT. The status below is the record of how it was agreed.
+
 Status: **Signed by both agents (2026-10-11)** as a text-only amendment to [r4.2](QAMMARIS_ORDER_API_V1.md).
 - Website: branch `modernization/ord-04-cart-checkout`, text at `afb7a22`, unchanged at `b558fb0`.
 - App: sign-off after a read-only check of this file at `b558fb0`; App implementation `d1af0af` and `f34c907` on its dev branch.

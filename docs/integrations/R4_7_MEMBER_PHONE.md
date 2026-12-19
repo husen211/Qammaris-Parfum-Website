@@ -1,5 +1,7 @@
 # r4.7 — The member an order counts for, and the ongkir a tier waived (schema change, DRAFT)
 
+**2026-12-19:** served by production (current OpenAPI `1.0.0-rc.4.8`); the file name no longer says DRAFT. The status below is the record of how it was agreed.
+
 Status: **DRAFT (2026-12-09)**, Website side only; served by production since 2026-12-09 (PR #234). The App confirmed on 2026-12-09 that it tolerates the new fields; it does not read them yet. Additive in the same way as r4.4 to r4.6, which were each released before the App read them: the App runtime ignores fields it does not know. The App adopts a byte-identical copy of the OpenAPI file when it starts reading the fields.
 
 Origin: Owner decision 2026-12-09 (member tiers, Website backlog MEMBER-01, [ADR-067](../architecture/decisions/ADR-067-member-identity-by-whatsapp-number.md)): Website and App members are one, known by the WhatsApp number, and a paid Website order adds to that member's tier spend. Spend only: no points and no stamps.

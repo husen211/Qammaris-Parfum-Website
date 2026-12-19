@@ -1,5 +1,7 @@
 # Phase 0 Local Repository Baseline
 
+> Historical snapshot of 2026-09-06, before every order feature. Moved from `docs/architecture/CURRENT_STATE.md` on 2026-12-19 so it is not read as today's state; current architecture: [ARCHITECTURE](../../architecture/ARCHITECTURE.md).
+
 ## 1. Audit Boundary and Date
 - **Date**: 2026-09-06
 - **Boundary**: Local repository (`c:\projects\Qammaris App\QammmarisWebsite(tailwind)`)

@@ -1,5 +1,7 @@
 # Order API r4.8 draft: points and App vouchers used on an order (MEMBER-02 step 4)
 
+**2026-12-19:** served by production (current OpenAPI `1.0.0-rc.4.8`); the file name no longer says DRAFT. The status below is the record of how it was agreed.
+
 Owner 2026-12-13 (relayed by the project coordinator). Additive; OpenAPI `1.0.0-rc.4.8`. App side: plan 0040 in the App repository (task QRM-877).
 
 ## What staff do
