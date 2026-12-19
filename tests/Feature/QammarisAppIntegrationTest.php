@@ -363,6 +363,39 @@ class QammarisAppIntegrationTest extends TestCase
         $this->assertDatabaseHas('qammaris_app_products', ['id' => $bad, 'revision' => 5]);
     }
 
+    public function test_a_linked_product_with_an_unreadable_row_stops_claiming_its_old_availability(): void
+    {
+        $id = (string) Str::uuid();
+        $fixedLater = (string) Str::uuid();
+        $product = $this->product();
+        $other = $this->product();
+        app(MapExternalProductIdentity::class)->handle($product, 'qammaris_app', $id);
+        app(MapExternalProductIdentity::class)->handle($other, 'qammaris_app', $fixedLater);
+        $feed = Http::fakeSequence();
+        $feed->push($this->page([$this->row($id, 1), $this->row($fixedLater, 2)], 2));
+        app(SyncQammarisAppFeed::class)->handle();
+        $this->assertSame(['available', 'available'], [$product->fresh()->availability_status, $other->fresh()->availability_status]);
+
+        // A bad row for each, but the second one is followed by a valid row in the same page (uppercase ID too).
+        $feed->push($this->page([
+            $this->row(Str::upper($id), 3, ['restock_eta' => '19-12-2026']),
+            $this->row(Str::upper($fixedLater), 4, ['availability' => 'in_stock']),
+            $this->row($fixedLater, 5, ['availability' => 'sold_out']),
+        ], 5));
+        app(SyncQammarisAppFeed::class)->handle();
+
+        $this->assertSame('unknown', $product->fresh()->availability_status);
+        $this->assertSame('sold_out', $other->fresh()->availability_status);
+        $listed = json_decode(DB::table('qammaris_app_sync_states')->value('skipped_products'), true);
+        $this->assertSame([[$id, ['restock_eta']]], array_map(fn ($entry) => [$entry['id'], $entry['fields']], $listed));
+
+        // The App sends the product again in a valid shape: it applies and leaves the list.
+        $feed->push($this->page([$this->row($id, 6, ['availability' => 'sold_out'])], 6));
+        app(SyncQammarisAppFeed::class)->handle();
+        $this->assertSame('sold_out', $product->fresh()->availability_status);
+        $this->assertNull(DB::table('qammaris_app_sync_states')->value('skipped_products'));
+    }
+
     public function test_the_same_product_twice_in_one_page_ends_on_its_newer_row(): void
     {
         $id = (string) Str::uuid();

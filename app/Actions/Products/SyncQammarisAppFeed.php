@@ -2,10 +2,12 @@
 
 namespace App\Actions\Products;
 
+use App\Models\Product;
 use App\Models\ProductExternalIdentity;
 use App\Services\QammarisAppClient;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class SyncQammarisAppFeed
 {
@@ -48,6 +50,12 @@ class SyncQammarisAppFeed
                         $this->drafts->createFromSnapshot($snapshot);
                     }
                 }
+                foreach ($feed['skipped'] ?? [] as $skipped) {
+                    $later = array_filter($feed['data'], fn ($row) => Str::lower($row['id']) === $skipped['id'] && $row['change_seq'] > $skipped['change_seq']);
+                    if ($later === []) {
+                        $this->markUnknown($skipped);
+                    }
+                }
                 DB::table('qammaris_app_sync_states')->where('id', 'products')->update([
                     'checkpoint' => $feed['next_seq'], 'last_synced_at' => now(), 'last_error' => null,
                     'skipped_products' => self::skippedAfter($state->skipped_products ?? null, $feed),
@@ -64,18 +72,50 @@ class SyncQammarisAppFeed
     }
 
     /**
+     * W2: a linked product whose newest App row could not be read no longer claims its last known availability; it
+     * shows "unknown" until the App sends a valid row (that row's higher revision then applies as usual).
+     */
+    private function markUnknown(array $skipped): void
+    {
+        if ($skipped['id'] === null) {
+            return;
+        }
+        $identity = ProductExternalIdentity::query()->where('provider', ProductExternalIdentity::PROVIDER_QAMMARIS_APP)
+            ->whereRaw('LOWER(external_product_id) = ?', [$skipped['id']])->first();
+        $product = $identity ? Product::query()->lockForUpdate()->find($identity->product_id) : null;
+        if (! $product || $product->availability_source !== 'qammaris_app' || $product->availability_status === 'unknown') {
+            return;
+        }
+        $before = $product->availability_status;
+        $product->forceFill(['availability_status' => 'unknown', 'availability_checked_at' => now()])->save();
+        // Not in qammaris_app_changes: that history is one row per applied App revision, and none was applied here.
+        Log::warning('qammaris_app_product_marked_unknown', ['id' => $skipped['id'], 'product_id' => $product->id,
+            'before' => $before, 'fields' => $skipped['fields']]);
+    }
+
+    /**
      * W2: skipped products stay listed for staff (Data Qammaris App) until the App sends them again in a valid shape;
-     * the newest 50 are kept.
+     * the newest 50 are kept. Rows are replayed in feed order, so a valid row after a skipped one clears it.
      */
     private static function skippedAfter(?string $stored, array $feed): ?string
     {
         $list = json_decode((string) $stored, true);
-        $list = is_array($list) ? $list : [];
-        $valid = array_column($feed['data'], 'id');
-        $list = array_values(array_filter($list, fn ($entry) => is_array($entry) && ! in_array($entry['id'] ?? null, $valid, true)));
+        $list = is_array($list) ? array_values(array_filter($list, 'is_array')) : [];
+        $events = [];
+        foreach ($feed['data'] as $row) {
+            $events[] = ['seq' => $row['change_seq'], 'id' => Str::lower($row['id']), 'skipped' => null];
+        }
         foreach ($feed['skipped'] ?? [] as $skipped) {
-            $list = array_values(array_filter($list, fn ($entry) => $skipped['id'] === null || ($entry['id'] ?? null) !== $skipped['id']));
-            $list[] = ['id' => $skipped['id'], 'fields' => $skipped['fields'], 'change_seq' => $skipped['change_seq'], 'at' => now()->toIso8601String()];
+            $events[] = ['seq' => $skipped['change_seq'], 'id' => $skipped['id'], 'skipped' => $skipped];
+        }
+        usort($events, fn ($a, $b) => $a['seq'] <=> $b['seq']);
+        foreach ($events as $event) {
+            if ($event['id'] !== null) {
+                $list = array_values(array_filter($list, fn ($entry) => Str::lower((string) ($entry['id'] ?? '')) !== $event['id']));
+            }
+            if ($event['skipped'] !== null) {
+                $list[] = ['id' => $event['id'], 'fields' => $event['skipped']['fields'], 'change_seq' => $event['seq'], 'at' => now()->toIso8601String()];
+            }
         }
         $list = array_slice($list, -50);
 

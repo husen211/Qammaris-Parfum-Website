@@ -77,7 +77,7 @@ class QammarisAppClient
             }
             $previous = $seq;
             $problems = $this->productProblems($row);
-            $id = is_string($row['id'] ?? null) ? Str::limit($row['id'], 64, '') : null;
+            $id = is_string($row['id'] ?? null) && Str::isUuid($row['id']) ? Str::lower($row['id']) : null;
             if ($problems !== []) {
                 // W2: one bad product must not hold every price and stock behind it; it is skipped and reported.
                 $skipped[] = ['index' => $index, 'id' => $id, 'change_seq' => $seq, 'fields' => $problems];
