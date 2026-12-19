@@ -250,15 +250,19 @@ class LoginThrottleTest extends TestCase
         $guess(12, 'correct-password')->assertRedirect(route('admin.dashboard'));
     }
 
-    public function test_logging_out_hands_the_device_over(): void
+    public function test_correct_sign_ins_on_a_new_device_never_count_toward_the_lock(): void
     {
         $user = User::factory()->create(['email' => 'owner@example.com', 'password' => 'correct-password', 'role' => 'admin']);
-        $device = $this->post(route('login.perform'), ['email' => $user->email, 'password' => 'correct-password'])
-            ->getCookie('qammaris_admin_device')->getValue();
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.1'])
+            ->post(route('login.perform'), ['email' => $user->email, 'password' => 'wrong-password']);
 
-        $cookie = $this->withCookie('qammaris_admin_device', $device)->post(route('logout'))->getCookie('qammaris_admin_device', false);
-
-        $this->assertTrue($cookie->isCleared());
+        foreach (range(1, 12) as $n) {
+            $this->defaultCookies = [];
+            $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.$n])
+                ->post(route('login.perform'), ['email' => $user->email, 'password' => 'correct-password'])
+                ->assertRedirect(route('admin.dashboard'));
+            $this->post(route('logout'));
+        }
     }
 
     private function throttleKey(string $email): string

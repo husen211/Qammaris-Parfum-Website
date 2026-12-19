@@ -10,8 +10,8 @@ use Symfony\Component\HttpFoundation\Cookie;
 /**
  * W6: devices an admin account signed in on. An encrypted cookie lists up to 5 accounts as id.auth_version.token; such
  * a device has its own account-lock bucket at sign-in. Raising auth_version elsewhere (reset, role change, deactivation)
- * makes every device a stranger again; the account's own password change re-issues the entry on that device, and
- * logging out removes it.
+ * makes every device a stranger again; the account's own password change re-issues the entry on that device. Logging
+ * out keeps it: the entry grants no access, it only keeps a stranger's guesses from locking that account out there.
  */
 class AdminKnownDevice
 {
@@ -39,17 +39,6 @@ class AdminKnownDevice
         $value = implode(',', array_map(fn ($entry) => implode('.', $entry), array_slice(array_values($entries), -5)));
 
         return cookie(self::COOKIE, $value, self::MINUTES, httpOnly: true);
-    }
-
-    /** The cookie without this account's entry (forgotten entirely when no other account is left). */
-    public static function forget(Request $request, User $user): Cookie
-    {
-        $entries = array_filter(self::entries($request), fn ($entry) => $entry[0] !== (string) $user->id);
-        if ($entries === []) {
-            return cookie()->forget(self::COOKIE);
-        }
-
-        return cookie(self::COOKIE, implode(',', array_map(fn ($entry) => implode('.', $entry), $entries)), self::MINUTES, httpOnly: true);
     }
 
     /** @return list<array{0: string, 1: string, 2: string}> */

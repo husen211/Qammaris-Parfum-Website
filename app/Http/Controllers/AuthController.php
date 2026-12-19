@@ -72,9 +72,10 @@ class AuthController extends Controller
 
         if (Auth::attempt([$column => $value, 'password' => $request->input('password'), 'is_active' => true], false)) {
             RateLimiter::clear($throttleKey);
-            // A known device resets its own bucket. The shared stranger bucket is never lowered by a sign-in (that would
-            // hand a guessing stranger fresh tries); it is only cleared when this sign-in was its sole attempt.
-            if ($deviceToken !== null || $attempts === 1) {
+            // Only failures count: this attempt is taken back out. A known device's bucket is reset; the shared stranger
+            // bucket keeps the strangers' failures (a sign-in must not hand them fresh tries), and is cleared rather than
+            // left at 0 or below so its counter and timer always expire together.
+            if ($deviceToken !== null || RateLimiter::decrement($accountKey, self::ACCOUNT_LOCK_SECONDS) <= 0) {
                 RateLimiter::clear($accountKey);
             }
             $request->session()->regenerate();
@@ -105,16 +106,13 @@ class AuthController extends Controller
      */
     public function logout(Request $request)
     {
-        // Logging out hands the device over ("aman dipakai orang lain"), so it stops counting as this account's device.
-        $device = $request->user() ? AdminKnownDevice::forget($request, $request->user()) : null;
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
         return redirect()->route('admin.login')
             ->with('status', 'Anda sudah keluar. HP ini aman dipakai orang lain.')
-            ->with('admin_clear_caches', true)
-            ->withCookie($device ?? cookie()->forget(AdminKnownDevice::COOKIE));
+            ->with('admin_clear_caches', true);
     }
 
     private function lockedOut(string $key, string $field): RedirectResponse
