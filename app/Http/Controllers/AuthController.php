@@ -46,7 +46,8 @@ class AuthController extends Controller
         $column = filter_var($identifier, FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
         $value = $column === 'username' ? Str::lower($identifier) : $identifier;
 
-        // Each attempt is counted before the password is checked, so parallel requests cannot slip past a limit.
+        // Each attempt is counted before the password is checked (the per-IP count is best effort on the file cache;
+        // the account count below is locked).
         $throttleKey = $this->throttleKey($request, $identifier);
         if (RateLimiter::hit($throttleKey, 60) > 5) {
             return $this->lockedOut($throttleKey, $field);
@@ -96,13 +97,18 @@ class AuthController extends Controller
             // Only failures count: this attempt is taken back out. A known device's bucket is reset; the shared stranger
             // bucket keeps the strangers' failures (a sign-in must not hand them fresh tries), and is cleared rather than
             // left at 0 or below so its counter and timer always expire together.
-            Cache::lock('login-count|'.$accountKey, 10)->get(function () use ($accountKey, $dayKey, $deviceToken): void {
-                foreach ([[$accountKey, self::ACCOUNT_LOCK_SECONDS], [$dayKey, 86400]] as [$key, $decay]) {
-                    if ($deviceToken !== null || RateLimiter::decrement($key, $decay) <= 0) {
-                        RateLimiter::clear($key);
+            try {
+                Cache::lock('login-count|'.$accountKey, 10)->block(5, function () use ($accountKey, $dayKey, $deviceToken): void {
+                    foreach ([[$accountKey, self::ACCOUNT_LOCK_SECONDS], [$dayKey, 86400]] as [$key, $decay]) {
+                        if ($deviceToken !== null || RateLimiter::decrement($key, $decay) <= 0) {
+                            RateLimiter::clear($key);
+                        }
                     }
-                }
-            });
+                });
+            } catch (LockTimeoutException) {
+                // The sign-in itself stands; at worst this one attempt stays counted until its window ends.
+                Log::warning('admin_login_count_not_returned');
+            }
             $request->session()->regenerate();
 
             /** @var User $user */
