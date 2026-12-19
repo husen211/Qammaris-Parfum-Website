@@ -11,6 +11,7 @@ use App\Models\Product;
 use App\Models\ProductImage;
 use App\Models\ProductVariant;
 use App\Models\User;
+use App\Support\CatalogAvailability;
 use DomainException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -18,6 +19,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Once;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Tests\TestCase;
@@ -389,6 +391,11 @@ class QammarisAppIntegrationTest extends TestCase
         $this->assertSame('sold_out', $other->fresh()->availability_status);
         $listed = json_decode(DB::table('qammaris_app_sync_states')->value('skipped_products'), true);
         $this->assertSame([[$id, ['restock_eta']]], array_map(fn ($entry) => [$entry['id'], $entry['fields']], $listed));
+        // Its status may be old, so the shop label stops implying current stock (ORD-04 wording); other products do not.
+        $this->assertSame('Tersedia · stok belum diperbarui', CatalogAvailability::label($product->fresh()));
+        $other->forceFill(['availability_status' => 'available'])->save();
+        $this->assertSame('Tersedia', CatalogAvailability::label($other->fresh()));
+        Once::flush();
 
         // The App sends the product again in a valid shape: it applies and leaves the list.
         $feed->push($this->page([$this->row($id, 6, ['availability' => 'sold_out'])], 6));
