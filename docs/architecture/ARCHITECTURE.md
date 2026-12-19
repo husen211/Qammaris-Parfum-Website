@@ -246,8 +246,9 @@ Tables `online_orders`, `online_order_items` (snapshot, historical catalog IDs w
 
 ```text
 Login (email|username, no remember-me) -> session auth_version + last activity
-      -> RateLimiter: identifier+IP 5/min, then per typed name (hashed) 10 failures / 15 min, skipped on a device
-         whose encrypted qammaris_admin_device cookie lists that account (set on sign-in, 1 year, max 5) (W6)
+      -> RateLimiter (counted before the password check): identifier+IP 5/min, then 10 / 15 min per account
+         (unknown name: per hashed name); a device whose encrypted qammaris_admin_device cookie lists the account
+         with its current auth_version (id.version.token, 1 year, max 5) uses its own bucket instead (W6)
 admin.* routes -> auth + AdminMiddleware (active, auth_version, 12h idle, must-change-password)
                -> can:{catalog|blog|orders|users}.manage (+ orders.finance) -> FormRequest gate -> action gate
 AuthorizationServiceProvider: super_admin | staff_order | admin (legacy) | customer
