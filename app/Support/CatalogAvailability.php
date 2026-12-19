@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Product;
+use App\Models\ProductExternalIdentity;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -24,7 +25,7 @@ final class CatalogAvailability
         }
 
         return match ($product->effective_availability) {
-            Product::AVAILABILITY_AVAILABLE => self::syncIsStale() ? 'Tersedia · stok belum diperbarui' : 'Tersedia',
+            Product::AVAILABILITY_AVAILABLE => self::isStale($product) ? 'Tersedia · stok belum diperbarui' : 'Tersedia',
             Product::AVAILABILITY_SOLD_OUT => $product->availability_restock_eta
                 ? 'Habis · Restok segera' : 'Habis',
             default => 'Tanyakan ketersediaan',
@@ -38,12 +39,34 @@ final class CatalogAvailability
             return '';
         }
         if ($product->availability_source === 'qammaris_app') {
-            return self::syncIsStale()
+            return self::isStale($product)
                 ? 'Data stok dari sistem toko belum diperbarui. Admin mengonfirmasi stok saat memproses pesanan.'
                 : '';
         }
 
         return 'Stok dicek manual oleh admin, bukan real-time. Admin mengonfirmasi ulang saat memproses pesanan.';
+    }
+
+    /** Stale feed, or this product's newest App row was skipped as unreadable (W2), so its status may be old. */
+    public static function isStale(Product $product): bool
+    {
+        return self::syncIsStale() || in_array($product->id, self::skippedProductIds(), true);
+    }
+
+    /** @return list<int> Website product IDs linked to App products the feed sync skipped (W2) */
+    private static function skippedProductIds(): array
+    {
+        return once(function (): array {
+            try {
+                $stored = DB::table('qammaris_app_sync_states')->where('id', 'products')->value('skipped_products');
+                $ids = array_values(array_filter(array_column(json_decode((string) $stored, true) ?: [], 'id'), 'is_string'));
+
+                return $ids === [] ? [] : ProductExternalIdentity::query()->forAppIds($ids)
+                    ->pluck('product_id')->map(fn ($id) => (int) $id)->all();
+            } catch (Throwable) {
+                return [];
+            }
+        });
     }
 
     /**
