@@ -148,7 +148,7 @@ class LoginThrottleTest extends TestCase
         $user = User::factory()->create(['email' => 'owner@example.com', 'username' => 'owner', 'password' => 'correct-password', 'role' => 'admin']);
         $device = $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9'])
             ->post(route('login.perform'), ['email' => $user->email, 'password' => 'correct-password'])
-            ->getCookie('qammaris_admin_device')->getValue();
+            ->getCookie('qammaris_login_device')->getValue();
         $this->post(route('logout'));
 
         for ($attempt = 1; $attempt <= 10; $attempt++) {
@@ -165,7 +165,7 @@ class LoginThrottleTest extends TestCase
         $this->assertGuest();
 
         // The Owner's own device still gets in, and signing in there does not reset the stranger's lock.
-        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9'])->withCookie('qammaris_admin_device', $device)
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9'])->withCookie('qammaris_login_device', $device)
             ->post(route('login.perform'), ['email' => $user->email, 'password' => 'correct-password'])
             ->assertRedirect(route('admin.dashboard'));
         $this->assertAuthenticatedAs($user);
@@ -177,10 +177,10 @@ class LoginThrottleTest extends TestCase
 
         // Guessing on the known device is limited too (its own 10 per 15 minutes, IPs rotating).
         for ($attempt = 1; $attempt <= 10; $attempt++) {
-            $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.'.$attempt])->withCookie('qammaris_admin_device', $device)
+            $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.'.$attempt])->withCookie('qammaris_login_device', $device)
                 ->post(route('login.perform'), ['email' => $user->email, 'password' => 'wrong-password']);
         }
-        $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.100'])->withCookie('qammaris_admin_device', $device)
+        $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.100'])->withCookie('qammaris_login_device', $device)
             ->post(route('login.perform'), ['email' => $user->email, 'password' => 'correct-password'])
             ->assertSessionHasErrors('email', fn (string $message): bool => str_contains($message, 'coba lagi dalam'));
     }
@@ -190,7 +190,7 @@ class LoginThrottleTest extends TestCase
         $user = User::factory()->create(['email' => 'owner@example.com', 'password' => 'correct-password', 'role' => 'admin']);
         $device = $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9'])
             ->post(route('login.perform'), ['email' => $user->email, 'password' => 'correct-password'])
-            ->getCookie('qammaris_admin_device')->getValue();
+            ->getCookie('qammaris_login_device')->getValue();
         $this->post(route('logout'));
         $user->forceFill(['auth_version' => (int) $user->fresh()->auth_version + 1])->save();
 
@@ -199,7 +199,7 @@ class LoginThrottleTest extends TestCase
                 ->post(route('login.perform'), ['email' => $user->email, 'password' => 'wrong-password']);
         }
 
-        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9'])->withCookie('qammaris_admin_device', $device)
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9'])->withCookie('qammaris_login_device', $device)
             ->post(route('login.perform'), ['email' => $user->email, 'password' => 'correct-password'])
             ->assertSessionHasErrors('email', fn (string $message): bool => str_contains($message, 'coba lagi dalam'));
         $this->assertGuest();
@@ -210,10 +210,10 @@ class LoginThrottleTest extends TestCase
         $user = User::factory()->create(['email' => 'owner@example.com', 'password' => 'correct-password', 'role' => 'admin']);
         $response = $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9'])
             ->post(route('login.perform'), ['email' => $user->email, 'password' => 'correct-password']);
-        $device = $response->getCookie('qammaris_admin_device')->getValue();
-        $device = $this->withCookie('qammaris_admin_device', $device)->put(route('admin.account.password.update'), [
+        $device = $response->getCookie('qammaris_login_device')->getValue();
+        $device = $this->withCookie('qammaris_login_device', $device)->put(route('admin.account.password.update'), [
             'current_password' => 'correct-password', 'password' => 'new-password-1', 'password_confirmation' => 'new-password-1',
-        ])->assertSessionHasNoErrors()->getCookie('qammaris_admin_device')->getValue();
+        ])->assertSessionHasNoErrors()->getCookie('qammaris_login_device')->getValue();
         $this->post(route('logout'));
         $this->defaultCookies = [];
 
@@ -222,7 +222,7 @@ class LoginThrottleTest extends TestCase
                 ->post(route('login.perform'), ['email' => $user->email, 'password' => 'wrong-password']);
         }
 
-        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9'])->withCookie('qammaris_admin_device', $device)
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9'])->withCookie('qammaris_login_device', $device)
             ->post(route('login.perform'), ['email' => $user->email, 'password' => 'new-password-1'])
             ->assertRedirect(route('admin.dashboard'));
         $this->assertAuthenticatedAs($user);
@@ -263,6 +263,26 @@ class LoginThrottleTest extends TestCase
                 ->assertRedirect(route('admin.dashboard'));
             $this->post(route('logout'));
         }
+    }
+
+    public function test_slow_guessing_around_the_short_window_is_stopped_by_the_daily_limit(): void
+    {
+        $user = User::factory()->create(['email' => 'owner@example.com', 'password' => 'correct-password', 'role' => 'admin']);
+        $n = 0;
+        foreach (range(1, 4) as $batch) {
+            foreach (range(1, $batch < 4 ? 9 : 3) as $ignored) {
+                $n++;
+                $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.'.$n])
+                    ->post(route('login.perform'), ['email' => $user->email, 'password' => 'wrong-password'])
+                    ->assertSessionHasErrors('email', fn (string $message): bool => $message === 'Email/username atau password salah.');
+            }
+            $this->travel(16)->minutes();
+        }
+        $this->travel(-15)->minutes();
+
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.200'])
+            ->post(route('login.perform'), ['email' => $user->email, 'password' => 'correct-password'])
+            ->assertSessionHasErrors('email', fn (string $message): bool => str_contains($message, 'coba lagi dalam'));
     }
 
     private function throttleKey(string $email): string

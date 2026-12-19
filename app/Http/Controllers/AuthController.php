@@ -15,10 +15,12 @@ use Illuminate\Support\Str;
 
 class AuthController extends Controller
 {
-    /** W6: sign-in attempts per account (or per known device) from any IP before it is locked, and the lock in seconds. */
+    /** W6: failed sign-ins per account (or per known device) from any IP before it is locked, the lock in seconds, and per day. */
     private const ACCOUNT_ATTEMPTS = 10;
 
     private const ACCOUNT_LOCK_SECONDS = 900;
+
+    private const ACCOUNT_DAILY_ATTEMPTS = 30;
 
     // Tampilkan Form Login
     public function showLoginForm()
@@ -58,16 +60,22 @@ class AuthController extends Controller
             $account !== null => 'login-account|'.$account->id,
             default => 'login-account|name:'.hash('sha256', Str::transliterate(Str::lower($identifier))),
         };
-        // The 10th failure inside the counting window starts a full 15-minute lock of its own.
+        // Two fixed windows: 10 failures per 15 minutes, and 30 per day so slow guessing timed around the short window
+        // also stops. Reaching either starts a full 15-minute lock of its own.
         $lockKey = $accountKey.'|lock';
         if (RateLimiter::tooManyAttempts($lockKey, 1)) {
             return $this->lockedOut($lockKey, $field);
         }
-        $attempts = RateLimiter::hit($accountKey, self::ACCOUNT_LOCK_SECONDS);
-        if ($attempts > self::ACCOUNT_ATTEMPTS) {
-            RateLimiter::hit($lockKey, self::ACCOUNT_LOCK_SECONDS);
+        $windows = [[$accountKey, self::ACCOUNT_LOCK_SECONDS, self::ACCOUNT_ATTEMPTS], [$accountKey.'|day', 86400, self::ACCOUNT_DAILY_ATTEMPTS]];
+        $reached = false;
+        foreach ($windows as [$key, $decay, $limit]) {
+            $count = RateLimiter::hit($key, $decay);
+            if ($count > $limit) {
+                RateLimiter::hit($lockKey, self::ACCOUNT_LOCK_SECONDS);
 
-            return $this->lockedOut($lockKey, $field);
+                return $this->lockedOut($lockKey, $field);
+            }
+            $reached = $reached || $count === $limit;
         }
 
         if (Auth::attempt([$column => $value, 'password' => $request->input('password'), 'is_active' => true], false)) {
@@ -75,8 +83,10 @@ class AuthController extends Controller
             // Only failures count: this attempt is taken back out. A known device's bucket is reset; the shared stranger
             // bucket keeps the strangers' failures (a sign-in must not hand them fresh tries), and is cleared rather than
             // left at 0 or below so its counter and timer always expire together.
-            if ($deviceToken !== null || RateLimiter::decrement($accountKey, self::ACCOUNT_LOCK_SECONDS) <= 0) {
-                RateLimiter::clear($accountKey);
+            foreach ($windows as [$key, $decay]) {
+                if ($deviceToken !== null || RateLimiter::decrement($key, $decay) <= 0) {
+                    RateLimiter::clear($key);
+                }
             }
             $request->session()->regenerate();
 
@@ -90,7 +100,7 @@ class AuthController extends Controller
                 ->withCookie(AdminKnownDevice::cookie($request, $user, $deviceToken));
         }
 
-        if ($attempts === self::ACCOUNT_ATTEMPTS) {
+        if ($reached) {
             RateLimiter::hit($lockKey, self::ACCOUNT_LOCK_SECONDS);
             Log::warning('admin_login_account_locked', ['user_id' => $account?->id, 'known_device' => $deviceToken !== null]);
         }
