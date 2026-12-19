@@ -109,6 +109,40 @@ class LoginThrottleTest extends TestCase
         $this->assertSame(0, RateLimiter::attempts($this->throttleKey($user->email)));
     }
 
+    public function test_an_account_is_locked_after_ten_failures_from_changing_ips(): void
+    {
+        $user = User::factory()->create(['email' => 'owner@example.com', 'password' => 'correct-password', 'role' => 'admin']);
+
+        for ($attempt = 1; $attempt <= 10; $attempt++) {
+            $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.'.$attempt])
+                ->post(route('login.perform'), ['email' => $user->email, 'password' => 'wrong-password'])
+                ->assertSessionHasErrors('email', fn (string $message): bool => $message === 'Email/username atau password salah.');
+        }
+
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.200'])
+            ->post(route('login.perform'), ['email' => $user->email, 'password' => 'correct-password'])
+            ->assertSessionHasErrors('email', fn (string $message): bool => str_contains($message, 'coba lagi dalam 15 menit'));
+        $this->assertGuest();
+
+        $this->travel(16)->minutes();
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.200'])
+            ->post(route('login.perform'), ['email' => $user->email, 'password' => 'correct-password'])
+            ->assertRedirect(route('admin.dashboard'));
+        $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_an_unknown_name_gets_the_same_lock_message(): void
+    {
+        for ($attempt = 1; $attempt <= 10; $attempt++) {
+            $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.'.$attempt])
+                ->post(route('login.perform'), ['email' => 'nobody@example.com', 'password' => 'wrong-password']);
+        }
+
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.200'])
+            ->post(route('login.perform'), ['email' => 'nobody@example.com', 'password' => 'whatever'])
+            ->assertSessionHasErrors('email', fn (string $message): bool => str_contains($message, 'coba lagi dalam 15 menit'));
+    }
+
     private function throttleKey(string $email): string
     {
         return Str::transliterate(Str::lower(trim($email))).'|'.self::IP_ADDRESS;
