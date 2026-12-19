@@ -56,7 +56,7 @@ class AuthController extends Controller
         $accountKey = match (true) {
             $deviceToken !== null => 'login-device|'.hash('sha256', $account->id.'|'.$deviceToken),
             $account !== null => 'login-account|'.$account->id,
-            default => 'login-account|name:'.hash('sha256', Str::lower($identifier)),
+            default => 'login-account|name:'.hash('sha256', Str::transliterate(Str::lower($identifier))),
         };
         // The 10th failure inside the counting window starts a full 15-minute lock of its own.
         $lockKey = $accountKey.'|lock';
