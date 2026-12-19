@@ -8,6 +8,8 @@ Schedule::command('qammaris-app:sync')->everyThirtyMinutes()->withoutOverlapping
 // Order API v1 (ORD-02e): webhook retries every minute; idempotency/outbox housekeeping daily.
 Schedule::command('qammaris:orders:deliver-webhooks')->everyMinute()->withoutOverlapping();
 Schedule::command('qammaris:orders:prune-api')->dailyAt('03:30');
+// W8: scheduler, worker and Laravel logs never stop growing on their own.
+Schedule::command('qammaris:logs:trim')->dailyAt('03:40');
 // WAIT-01: "Kabari saya saat ready" requests to the App Daftar Tunggu.
 Schedule::command('qammaris:restock-requests:deliver')->everyMinute()->withoutOverlapping();
 // ORD-15: payment deadlines (48 hours) and automatic cancellation of unpaid orders.
