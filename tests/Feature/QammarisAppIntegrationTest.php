@@ -363,7 +363,7 @@ class QammarisAppIntegrationTest extends TestCase
         $this->assertDatabaseHas('qammaris_app_products', ['id' => $bad, 'revision' => 5]);
     }
 
-    public function test_a_linked_product_with_an_unreadable_row_stops_claiming_its_old_availability(): void
+    public function test_a_linked_product_with_an_unreadable_row_keeps_its_last_status_and_is_listed(): void
     {
         $id = (string) Str::uuid();
         $fixedLater = (string) Str::uuid();
@@ -384,7 +384,8 @@ class QammarisAppIntegrationTest extends TestCase
         ], 5));
         app(SyncQammarisAppFeed::class)->handle();
 
-        $this->assertSame('unknown', $product->fresh()->availability_status);
+        // No automatic downgrade: the last accepted status stays until the App sends a valid row.
+        $this->assertSame('available', $product->fresh()->availability_status);
         $this->assertSame('sold_out', $other->fresh()->availability_status);
         $listed = json_decode(DB::table('qammaris_app_sync_states')->value('skipped_products'), true);
         $this->assertSame([[$id, ['restock_eta']]], array_map(fn ($entry) => [$entry['id'], $entry['fields']], $listed));
@@ -394,6 +395,31 @@ class QammarisAppIntegrationTest extends TestCase
         app(SyncQammarisAppFeed::class)->handle();
         $this->assertSame('sold_out', $product->fresh()->availability_status);
         $this->assertNull(DB::table('qammaris_app_sync_states')->value('skipped_products'));
+    }
+
+    public function test_a_page_of_mostly_bad_rows_is_refused_and_keeps_the_checkpoint(): void
+    {
+        $rows = [];
+        foreach (range(1, 11) as $seq) {
+            $rows[] = $this->row((string) Str::uuid(), $seq, ['stock_status_at' => 'not a date']);
+        }
+        $rows[] = $this->row((string) Str::uuid(), 12);
+        $lone = (string) Str::uuid();
+        Http::fakeSequence()->push($this->page($rows, 12))->push($this->page([$this->row($lone, 1, ['availability' => 'in_stock'])], 1));
+
+        try {
+            app(SyncQammarisAppFeed::class)->handle();
+            $this->fail('A page of bad rows should be refused.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('qammaris_app_invalid_product', $exception->getMessage());
+            $this->assertSame(0, $this->checkpoint());
+            $this->assertDatabaseCount('qammaris_app_products', 0);
+        }
+
+        // One bad product alone in a page (a webhook wake) is skipped, not a block.
+        app(SyncQammarisAppFeed::class)->handle();
+        $this->assertSame(1, $this->checkpoint());
+        $this->assertSame($lone, json_decode(DB::table('qammaris_app_sync_states')->value('skipped_products'), true)[0]['id']);
     }
 
     public function test_the_same_product_twice_in_one_page_ends_on_its_newer_row(): void

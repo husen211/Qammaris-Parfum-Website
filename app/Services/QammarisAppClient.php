@@ -15,6 +15,9 @@ use Throwable;
 
 class QammarisAppClient
 {
+    /** W2: at most this many invalid product rows are skipped in one page; more refuses the page. */
+    private const MAX_SKIPPED_PER_PAGE = 10;
+
     private const PRODUCT_FIELDS = ['id', 'sku', 'name', 'brand', 'department_code', 'price', 'source', 'availability',
         'restock_eta', 'stock_status_at', 'active', 'merged_into', 'hidden', 'revision', 'change_seq'];
 
@@ -88,6 +91,10 @@ class QammarisAppClient
             $data[] = Arr::only($row, self::PRODUCT_FIELDS);
         }
 
+        // Many bad rows means the feed's shape changed, not one odd product: refuse the page and keep the checkpoint.
+        if (count($skipped) > self::MAX_SKIPPED_PER_PAGE) {
+            throw new RuntimeException('qammaris_app_invalid_product');
+        }
         if ($more && $data === [] && $skipped === []) {
             throw new RuntimeException('qammaris_app_empty_continuation');
         }

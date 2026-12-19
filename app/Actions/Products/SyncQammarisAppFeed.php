@@ -2,7 +2,6 @@
 
 namespace App\Actions\Products;
 
-use App\Models\Product;
 use App\Models\ProductExternalIdentity;
 use App\Services\QammarisAppClient;
 use Illuminate\Support\Facades\DB;
@@ -50,12 +49,6 @@ class SyncQammarisAppFeed
                         $this->drafts->createFromSnapshot($snapshot);
                     }
                 }
-                foreach ($feed['skipped'] ?? [] as $skipped) {
-                    $later = array_filter($feed['data'], fn ($row) => Str::lower($row['id']) === $skipped['id'] && $row['change_seq'] > $skipped['change_seq']);
-                    if ($later === []) {
-                        $this->markUnknown($skipped);
-                    }
-                }
                 DB::table('qammaris_app_sync_states')->where('id', 'products')->update([
                     'checkpoint' => $feed['next_seq'], 'last_synced_at' => now(), 'last_error' => null,
                     'skipped_products' => self::skippedAfter($state->skipped_products ?? null, $feed),
@@ -69,28 +62,6 @@ class SyncQammarisAppFeed
         }
 
         return true;
-    }
-
-    /**
-     * W2: a linked product whose newest App row could not be read no longer claims its last known availability; it
-     * shows "unknown" until the App sends a valid row (that row's higher revision then applies as usual).
-     */
-    private function markUnknown(array $skipped): void
-    {
-        if ($skipped['id'] === null) {
-            return;
-        }
-        $identity = ProductExternalIdentity::query()->where('provider', ProductExternalIdentity::PROVIDER_QAMMARIS_APP)
-            ->whereRaw('LOWER(external_product_id) = ?', [$skipped['id']])->first();
-        $product = $identity ? Product::query()->lockForUpdate()->find($identity->product_id) : null;
-        if (! $product || $product->availability_source !== 'qammaris_app' || $product->availability_status === 'unknown') {
-            return;
-        }
-        $before = $product->availability_status;
-        $product->forceFill(['availability_status' => 'unknown', 'availability_checked_at' => now()])->save();
-        // Not in qammaris_app_changes: that history is one row per applied App revision, and none was applied here.
-        Log::warning('qammaris_app_product_marked_unknown', ['id' => $skipped['id'], 'product_id' => $product->id,
-            'before' => $before, 'fields' => $skipped['fields']]);
     }
 
     /**

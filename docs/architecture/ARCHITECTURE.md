@@ -60,9 +60,8 @@ Job / 30-minute schedule -> SyncQammarisAppFeed -> read-only HTTPS cursor feed
                             an invalid product row is skipped and logged
                             as qammaris_app_product_skipped and listed in
                             qammaris_app_sync_states.skipped_products until it
-                            arrives valid; shown on Data Qammaris App; a linked
-                            product whose newest row was skipped shows
-                            availability unknown until a valid row, W2)
+                            arrives valid; shown on Data Qammaris App; more
+                            than 10 skipped rows refuse the page, W2)
                          -> checkpoint/source/product locks
                          -> cached UUID snapshots + identity lookup
                          -> visible new UUID: PrepareQammarisAppDrafts
