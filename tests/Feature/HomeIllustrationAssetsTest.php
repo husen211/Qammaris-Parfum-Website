@@ -46,6 +46,9 @@ class HomeIllustrationAssetsTest extends TestCase
         $this->assertSame(1, substr_count($html, 'Kunjungi toko di Palu'));
         $this->assertSame(1, preg_match('/id="how-to-order".*?<\/section>/s', $html, $steps));
         $this->assertSame(0, substr_count($steps[0], '<img'));
+        // UI-AUDIT-04: step 3 describes the checkout as it works now, not a WhatsApp hand-off.
+        $this->assertStringContainsString('bayar dengan QRIS atau transfer', $steps[0]);
+        $this->assertStringNotContainsString('kirim pesanan ke WhatsApp', $steps[0]);
         foreach (['1', '2', '3'] as $number) {
             $this->assertMatchesRegularExpression('/<span class="font-mayluxa[^"]*">'.$number.'<\/span>/', $steps[0]);
         }

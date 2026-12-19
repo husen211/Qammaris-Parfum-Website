@@ -35,7 +35,7 @@
                 <span class="font-mayluxa text-5xl leading-none tabular-nums text-brand-gold-ink">3</span>
                 <h3 class="font-mayluxa text-2xl text-brand-black mt-4">Checkout</h3>
                 <p class="text-sm text-brand-black/60 mt-3">
-                    Isi data penerima, lalu kirim pesanan ke WhatsApp admin untuk dikonfirmasi.
+                    Isi data penerima, pilih pengiriman, lalu bayar dengan QRIS atau transfer.
                 </p>
             </div>
         </div>
