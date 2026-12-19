@@ -23,9 +23,9 @@ return [
     'stock_check' => (bool) env('ORDERS_STOCK_CHECK', true),
 
     // POS-02 (Owner 2026-12-02, ADR-063): true = the store still uses the Majoo cashier, so Tandai Lunas needs
-    // "Sudah dicatat di kasir (Majoo)" (ADM-03). Set false on the cutover night to Qammaris POS: a paid order is only
-    // marked paid on the Website and never recorded in the POS. Removed with the old code in POS-04.
-    'majoo_cashier' => (bool) env('ORDERS_MAJOO_CASHIER', true),
+    // "Sudah dicatat di kasir (Majoo)" (ADM-03). The store moved to Qammaris POS on 2026-12-13, so the default is off
+    // (W10): a lost .env line no longer brings the Majoo tick back. Removed with the old code in POS-04.
+    'majoo_cashier' => (bool) env('ORDERS_MAJOO_CASHIER', false),
 
     /*
      * MEMBER-01 (Owner 2026-12-09, ADR-067; flag, needs ORDERS_SHIPPING_QUOTES and the Qammaris App key): the checkout

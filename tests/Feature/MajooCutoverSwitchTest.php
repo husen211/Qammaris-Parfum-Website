@@ -25,13 +25,14 @@ class MajooCutoverSwitchTest extends TestCase
         $this->withoutVite();
     }
 
-    public function test_the_switch_defaults_to_the_majoo_cashier(): void
+    public function test_the_switch_defaults_to_off_after_the_move_to_qammaris_pos(): void
     {
-        $this->assertTrue(config('orders.majoo_cashier'));
+        $this->assertFalse(config('orders.majoo_cashier'));
     }
 
     public function test_switch_on_still_requires_the_majoo_check_and_records_majoo(): void
     {
+        config(['orders.majoo_cashier' => true]);
         $order = $this->v2Order('pickup');
         $this->actingAs($this->orderOwner);
         $this->get(route('admin.orders.show', $order))->assertSee('data-paid-open', false)->assertSee('Sudah dicatat di kasir (Majoo)');
@@ -81,6 +82,7 @@ class MajooCutoverSwitchTest extends TestCase
 
     public function test_an_order_paid_in_majoo_before_the_switch_keeps_its_flag_and_history(): void
     {
+        config(['orders.majoo_cashier' => true]); // the Majoo cashier flow (before the move to Qammaris POS)
         $order = $this->v2Order('pickup');
         $this->actingAs($this->orderOwner);
         $this->pay($order, ['recorded_in_majoo' => '1'])->assertSessionHas('order_notice.type', 'success');
@@ -104,6 +106,7 @@ class MajooCutoverSwitchTest extends TestCase
 
     public function test_the_legacy_order_form_hides_majoo_and_keeps_the_flag_after_the_switch(): void
     {
+        config(['orders.majoo_cashier' => true]); // the Majoo cashier flow (before the move to Qammaris POS)
         config(['orders.v2_enabled' => false]);
         $super = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN])->fresh();
         $this->actingAs($super)->post(route('admin.orders.store'), ['items' => [['variant_id' => $this->legacyOffer()->id, 'quantity' => 1]], 'fill_customer' => 1] + $this->legacyDetails())

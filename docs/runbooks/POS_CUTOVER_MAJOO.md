@@ -6,7 +6,7 @@ Path di server: `root=/home/u429527638/domains/qammarisparfum.id`, `shared=$root
 
 ## 1. Sebelum malam pindah
 
-1. PR saklar Majoo (`lepas-majoo`) sudah di-merge dan dirilis atas izin Owner. Tanpa baris `ORDERS_MAJOO_CASHIER`, saklarnya **nyala** (default), jadi admin tetap sama persis dengan sekarang.
+1. PR saklar Majoo (`lepas-majoo`) sudah di-merge dan dirilis atas izin Owner. Sebelum malam pindah, tanpa baris `ORDERS_MAJOO_CASHIER` saklarnya **nyala** (default saat itu). Sejak W10 (2026-12-19) default-nya **mati**: tanpa baris, centang Majoo tidak muncul.
 2. Cek tanpa menampilkan isi `.env`: `grep -c '^ORDERS_MAJOO_CASHIER=' "$shared/.env"` harus `0` (belum ada baris), atau baris yang ada bernilai `true`.
 3. Beri tahu Staff Order: mulai malam pindah, centang "Sudah dicatat di kasir (Majoo)" hilang dan pesanan Website tidak diinput ke POS.
 
@@ -34,7 +34,7 @@ php artisan config:show orders.majoo_cashier                 # harus: false
 
 ## 4. Batal / kembali
 
-Ubah baris menjadi `ORDERS_MAJOO_CASHIER=true` (atau hapus barisnya), lalu `php artisan config:cache` (atau rilis berikutnya). Centang Majoo muncul lagi. Tidak ada data yang perlu dipulihkan: saklar hanya mengubah tampilan dan aturan Tandai Lunas.
+Ubah atau tambahkan baris `ORDERS_MAJOO_CASHIER=true` (sejak W10 menghapus baris **tidak** lagi menyalakan saklar), lalu `php artisan config:cache` (atau rilis berikutnya). Centang Majoo muncul lagi. Tidak ada data yang perlu dipulihkan: saklar hanya mengubah tampilan dan aturan Tandai Lunas.
 
 ## 5. Sesudahnya
 

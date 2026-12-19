@@ -162,6 +162,7 @@ class AdminOrderV2PagesTest extends TestCase
 
     public function test_payment_packing_courier_handover_and_delivery_through_the_pages(): void
     {
+        config(['orders.majoo_cashier' => true]); // the Majoo cashier flow (before the move to Qammaris POS)
         $order = $this->activeOrder('local_delivery');
         $this->actingAs($this->staff);
 
