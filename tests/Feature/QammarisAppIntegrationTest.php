@@ -457,17 +457,20 @@ class QammarisAppIntegrationTest extends TestCase
             // Linked before its first feed row, which is bad: still hidden. A row missing merged_into is unreadable.
             $this->row($fresh, 7, ['active' => false, 'hidden' => true, 'price' => '1']),
             array_diff_key($this->row($absent, 8, ['active' => true, 'hidden' => false]), ['merged_into' => true]),
-        ], 8));
+            // An unreadable hidden flag never shows a product.
+            $this->row($absent, 9, ['active' => true, 'hidden' => 1]),
+        ], 9));
         app(SyncQammarisAppFeed::class)->handle();
         $this->assertTrue($third->fresh()->qammaris_app_hidden);
         $this->assertTrue($fourth->fresh()->qammaris_app_hidden);
 
         $this->assertSame([true, 'available'], [$product->fresh()->qammaris_app_hidden, $product->fresh()->availability_status]);
         $this->assertFalse($second->fresh()->qammaris_app_hidden);
-        $this->assertSame(8, $this->checkpoint());
+        $this->assertSame(9, $this->checkpoint());
         $this->assertDatabaseHas('qammaris_app_changes', ['external_id' => $id, 'revision' => 3, 'product_id' => $product->id]);
         // Only visibility moved: the cached App snapshot and its revision stay, so the next valid row applies in full.
         $this->assertDatabaseHas('qammaris_app_products', ['id' => $id, 'revision' => 1]);
+        $this->assertTrue(json_decode(DB::table('qammaris_app_products')->where('id', $id)->value('snapshot'), true)['hidden']);
         // A row without a readable ID is only logged; it would never leave the staff list.
         $this->assertSame([$id, $other, $fresh, $absent], array_column(json_decode(DB::table('qammaris_app_sync_states')->value('skipped_products'), true), 'id'));
     }

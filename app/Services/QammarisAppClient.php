@@ -168,7 +168,7 @@ class QammarisAppClient
             return null;
         }
         [$active, $merged, $department] = [$row['active'], $row['merged_into'], $row['department_code']];
-        if (! is_bool($active) || ! ($merged === null || (is_string($merged) && Str::isUuid($merged)))
+        if ((array_key_exists('hidden', $row) && ! is_bool($row['hidden'])) || ! is_bool($active) || ! ($merged === null || (is_string($merged) && Str::isUuid($merged)))
             || ! ($department === null || is_string($department))) {
             return null;
         }

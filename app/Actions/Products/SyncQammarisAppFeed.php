@@ -86,6 +86,15 @@ class SyncQammarisAppFeed
         }
         $before = ['qammaris_app_hidden' => $product->qammaris_app_hidden];
         $product->forceFill(['qammaris_app_hidden' => $entry['hidden_only']])->save();
+        // Admin tabs and the price rule read the cached snapshot's hidden flag; its revision stays, so the next valid
+        // row still applies in full.
+        $cached = DB::table('qammaris_app_products')->where('id', $identity->external_product_id)->lockForUpdate()->value('snapshot');
+        if ($cached !== null) {
+            DB::table('qammaris_app_products')->where('id', $identity->external_product_id)->update([
+                'snapshot' => json_encode(['hidden' => $entry['hidden_only']] + json_decode($cached, true, flags: JSON_THROW_ON_ERROR), JSON_THROW_ON_ERROR),
+                'updated_at' => now(),
+            ]);
+        }
         DB::table('qammaris_app_changes')->insert([
             'external_id' => $identity->external_product_id, 'revision' => $entry['revision'],
             'product_id' => $product->id, 'actor' => 'qammaris_app',
