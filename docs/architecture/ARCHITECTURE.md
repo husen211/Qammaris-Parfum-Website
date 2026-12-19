@@ -64,8 +64,8 @@ Job / 30-minute schedule -> SyncQammarisAppFeed -> read-only HTTPS cursor feed
                             row whose active/merged_into/department are readable
                             only sets qammaris_app_hidden on the linked product,
                             audited in qammaris_app_changes; listed products
-                            label stale;
-                            more than 10 skipped rows refuse the page, W2)
+                            label stale; more than 10 skipped rows in a page or
+                            20 listed products refuse the page, W2)
                          -> checkpoint/source/product locks
                          -> cached UUID snapshots + identity lookup
                          -> visible new UUID: PrepareQammarisAppDrafts

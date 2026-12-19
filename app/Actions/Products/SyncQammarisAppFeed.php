@@ -8,9 +8,13 @@ use App\Services\QammarisAppClient;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use RuntimeException;
 
 class SyncQammarisAppFeed
 {
+    /** W2: more products than this waiting on the skipped list stops the sync (shown as needing review). */
+    private const MAX_SKIPPED_PRODUCTS = 20;
+
     public function __construct(
         private QammarisAppClient $client,
         private ApplyQammarisAppAvailability $apply,
@@ -55,9 +59,15 @@ class SyncQammarisAppFeed
                         $this->drafts->createFromSnapshot($snapshot);
                     }
                 }
+                $skippedList = self::skippedAfter($state->skipped_products ?? null, $feed);
+                if (($feed['skipped'] ?? []) !== [] && count(json_decode((string) $skippedList, true) ?: []) > self::MAX_SKIPPED_PRODUCTS) {
+                    // Small pages (webhook wakes) never reach the per-page limit; this catches a feed shape change
+                    // across pages before more changes are passed by. Rolled back: the checkpoint stays.
+                    throw new RuntimeException('qammaris_app_too_many_skipped');
+                }
                 DB::table('qammaris_app_sync_states')->where('id', 'products')->update([
                     'checkpoint' => $feed['next_seq'], 'last_synced_at' => now(), 'last_error' => null,
-                    'skipped_products' => self::skippedAfter($state->skipped_products ?? null, $feed),
+                    'skipped_products' => $skippedList,
                 ]);
 
                 return true;

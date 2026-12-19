@@ -475,6 +475,26 @@ class QammarisAppIntegrationTest extends TestCase
         $this->assertSame([$id, $other, $fresh, $absent], array_column(json_decode(DB::table('qammaris_app_sync_states')->value('skipped_products'), true), 'id'));
     }
 
+    public function test_many_products_skipped_across_small_pages_stop_the_sync(): void
+    {
+        $feed = Http::fakeSequence();
+        foreach (range(1, 21) as $seq) {
+            $feed->push($this->page([$this->row((string) Str::uuid(), $seq, ['availability' => 'in_stock'])], $seq));
+        }
+        foreach (range(1, 20) as $ignored) {
+            app(SyncQammarisAppFeed::class)->handle();
+        }
+        $this->assertSame(20, $this->checkpoint());
+
+        try {
+            app(SyncQammarisAppFeed::class)->handle();
+            $this->fail('The 21st skipped product should stop the sync.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('qammaris_app_too_many_skipped', $exception->getMessage());
+            $this->assertSame(20, $this->checkpoint());
+        }
+    }
+
     public function test_the_same_product_twice_in_one_page_ends_on_its_newer_row(): void
     {
         $id = (string) Str::uuid();
