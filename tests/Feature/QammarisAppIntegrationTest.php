@@ -489,10 +489,18 @@ class QammarisAppIntegrationTest extends TestCase
     public function test_many_products_skipped_across_small_pages_mark_the_sync_for_review_without_stopping_it(): void
     {
         $feed = Http::fakeSequence();
-        $first = (string) Str::uuid();
+        $ids = [];
         foreach (range(1, 21) as $seq) {
-            $feed->push($this->page([$this->row($seq === 1 ? $first : (string) Str::uuid(), $seq, ['availability' => 'in_stock'])], $seq));
+            $ids[$seq] = (string) Str::uuid();
+            app(MapExternalProductIdentity::class)->handle($this->product(), 'qammaris_app', $ids[$seq]);
+            $feed->push($this->page([$this->row($ids[$seq], $seq, ['availability' => 'in_stock'])], $seq));
         }
+        $first = $ids[1];
+        // Unlinked or App-hidden products on the list do not count toward the limit.
+        $feed->push($this->page([
+            $this->row((string) Str::uuid(), 22, ['availability' => 'in_stock']),
+            $this->row($ids[2], 23, ['active' => false, 'price' => '1']),
+        ], 23));
         foreach (range(1, 20) as $ignored) {
             app(SyncQammarisAppFeed::class)->handle();
         }
@@ -504,10 +512,17 @@ class QammarisAppIntegrationTest extends TestCase
         Once::flush();
         $this->assertTrue(CatalogAvailability::syncIsStale());
 
-        // A valid row brings the list back under the limit and clears the error; nothing needs a manual reset.
-        $feed->push($this->page([$this->row($first, 22)], 22));
         app(SyncQammarisAppFeed::class)->handle();
-        $this->assertSame(22, $this->checkpoint());
+        $this->assertSame(23, $this->checkpoint());
+        $this->assertNull(DB::table('qammaris_app_sync_states')->value('last_error'));
+
+        // Back over the limit, then a valid row clears it again; nothing needs a manual reset.
+        $feed->push($this->page([$this->row($ids[2], 24, ['availability' => 'in_stock'])], 24));
+        app(SyncQammarisAppFeed::class)->handle();
+        $this->assertSame('qammaris_app_too_many_skipped', DB::table('qammaris_app_sync_states')->value('last_error'));
+        $feed->push($this->page([$this->row($first, 25)], 25));
+        app(SyncQammarisAppFeed::class)->handle();
+        $this->assertSame(25, $this->checkpoint());
         $this->assertNull(DB::table('qammaris_app_sync_states')->value('last_error'));
     }
 
@@ -532,6 +547,33 @@ class QammarisAppIntegrationTest extends TestCase
         $this->assertDatabaseHas('qammaris_app_products', ['id' => $new, 'revision' => 8]);
         $this->assertSame('sold_out', $product->fresh()->availability_status);
         $this->assertDatabaseHas('qammaris_app_products', ['id' => $id, 'revision' => 7]);
+    }
+
+    public function test_a_newer_broken_row_supersedes_an_older_valid_row_in_the_same_page(): void
+    {
+        $id = (string) Str::uuid();
+        $upper = Str::upper((string) Str::uuid());
+        $product = $this->product();
+        $shown = $this->product();
+        app(MapExternalProductIdentity::class)->handle($product, 'qammaris_app', $id);
+        // An identity stored in uppercase still matches skipped rows (keyed in lowercase).
+        app(MapExternalProductIdentity::class)->handle($shown, 'qammaris_app', $upper);
+        $feed = Http::fakeSequence();
+        $feed->push($this->page([$this->row($id, 1)], 1));
+        app(SyncQammarisAppFeed::class)->handle();
+        $feed->push($this->page([
+            $this->row($id, 3, ['availability' => 'sold_out']),
+            $this->row($id, 5, ['availability' => 'in_stock']),
+            $this->row($upper, 6, ['active' => false, 'price' => '1']),
+        ], 6));
+
+        app(SyncQammarisAppFeed::class)->handle();
+
+        $this->assertSame('available', $product->fresh()->availability_status);
+        $this->assertDatabaseHas('qammaris_app_products', ['id' => $id, 'revision' => 1]);
+        $this->assertTrue($shown->fresh()->qammaris_app_hidden);
+        Once::flush();
+        $this->assertSame('Tersedia · stok belum diperbarui', CatalogAvailability::label($product->fresh()));
     }
 
     public function test_filter_parity_and_outage_do_not_expire_app_availability(): void

@@ -61,9 +61,8 @@ final class CatalogAvailability
                 $stored = DB::table('qammaris_app_sync_states')->where('id', 'products')->value('skipped_products');
                 $ids = array_values(array_filter(array_column(json_decode((string) $stored, true) ?: [], 'id'), 'is_string'));
 
-                return $ids === [] ? [] : ProductExternalIdentity::query()
-                    ->where('provider', ProductExternalIdentity::PROVIDER_QAMMARIS_APP)
-                    ->whereIn('external_product_id', $ids)->pluck('product_id')->map(fn ($id) => (int) $id)->all();
+                return $ids === [] ? [] : ProductExternalIdentity::query()->forAppIds($ids)
+                    ->pluck('product_id')->map(fn ($id) => (int) $id)->all();
             } catch (Throwable) {
                 return [];
             }

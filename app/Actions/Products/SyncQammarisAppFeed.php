@@ -59,10 +59,11 @@ class SyncQammarisAppFeed
                     }
                 }
                 $skippedList = self::skippedAfter($state->skipped_products ?? null, $feed);
-                // Small pages (webhook wakes) never reach the per-page limit; many skipped products across pages
-                // means the feed's shape changed. The sync keeps going (valid rows still apply and later valid rows
-                // clear the list), but the error marks every App product as not freshly updated until it drops.
-                $tooMany = count(json_decode((string) $skippedList, true) ?: []) > self::MAX_SKIPPED_PRODUCTS;
+                // Small pages (webhook wakes) never reach the per-page limit; many skipped shop products across
+                // pages means the feed's shape changed. The sync keeps going (valid rows still apply and later valid
+                // rows clear the list), but the error marks every App product as not freshly updated until it drops.
+                // Hidden or unlinked entries do not count: the App may never touch those again.
+                $tooMany = self::visibleLinkedCount($skippedList) > self::MAX_SKIPPED_PRODUCTS;
                 DB::table('qammaris_app_sync_states')->where('id', 'products')->update([
                     'checkpoint' => $feed['next_seq'], 'last_synced_at' => now(),
                     'last_error' => $tooMany ? 'qammaris_app_too_many_skipped' : null,
@@ -87,17 +88,16 @@ class SyncQammarisAppFeed
      */
     private function applyHidden(array $entry): void
     {
-        $cached = DB::table('qammaris_app_products')->where('id', $entry['id'])->lockForUpdate()->first();
+        $cached = DB::table('qammaris_app_products')->where(DB::raw('lower(id)'), $entry['id'])->lockForUpdate()->first();
         if ($cached && (int) $cached->revision < $entry['revision']) {
             $snapshot = json_decode($cached->snapshot, true, flags: JSON_THROW_ON_ERROR);
             if (($snapshot['hidden'] ?? null) !== true) {
-                DB::table('qammaris_app_products')->where('id', $entry['id'])->update([
+                DB::table('qammaris_app_products')->where('id', $cached->id)->update([
                     'snapshot' => json_encode(['hidden' => true] + $snapshot, JSON_THROW_ON_ERROR), 'updated_at' => now(),
                 ]);
             }
         }
-        $identity = ProductExternalIdentity::query()->where('provider', ProductExternalIdentity::PROVIDER_QAMMARIS_APP)
-            ->where('external_product_id', $entry['id'])->first();
+        $identity = ProductExternalIdentity::query()->forAppIds([$entry['id']])->first();
         $product = $identity ? Product::query()->lockForUpdate()->find($identity->product_id) : null;
         if (! $product || $product->qammaris_app_hidden
             || DB::table('qammaris_app_changes')->where('external_id', $identity->external_product_id)
@@ -133,6 +133,15 @@ class SyncQammarisAppFeed
         return $rows;
     }
 
+    /** W2: skipped entries for linked products the App did not hide (the ones the shop shows as possibly stale). */
+    private static function visibleLinkedCount(?string $list): int
+    {
+        $ids = array_values(array_unique(array_column(array_filter(json_decode((string) $list, true) ?: [],
+            fn ($entry) => is_array($entry) && ($entry['hidden'] ?? false) !== true && is_string($entry['id'] ?? null)), 'id')));
+
+        return $ids === [] ? 0 : ProductExternalIdentity::query()->forAppIds($ids)->count();
+    }
+
     /**
      * W2: skipped products stay listed for staff (Data Qammaris App) until the App sends them again in a valid shape;
      * rows without a readable ID are only logged. Rows are replayed in feed order, so a valid row after a skipped one
@@ -155,7 +164,8 @@ class SyncQammarisAppFeed
                 $list = array_values(array_filter($list, fn ($entry) => Str::lower((string) ($entry['id'] ?? '')) !== $event['id']));
             }
             if ($event['skipped'] !== null && $event['id'] !== null) {
-                $list[] = ['id' => $event['id'], 'fields' => $event['skipped']['fields'], 'change_seq' => $event['seq'], 'at' => now()->toIso8601String()];
+                $list[] = ['id' => $event['id'], 'fields' => $event['skipped']['fields'], 'change_seq' => $event['seq'],
+                    'hidden' => ($event['skipped']['hidden'] ?? null) === true, 'at' => now()->toIso8601String()];
             }
         }
 

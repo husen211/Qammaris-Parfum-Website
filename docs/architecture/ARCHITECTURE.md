@@ -65,8 +65,10 @@ Job / 30-minute schedule -> SyncQammarisAppFeed -> read-only HTTPS cursor feed
                             hidden only hides (cached snapshot + linked product,
                             audited in qammaris_app_changes), never shows; listed
                             products label stale; same ID twice in a page = newest
-                            row only; more than 10 skipped rows refuse the page;
-                            more than 20 listed products set last_error
+                            row only (a newer skipped row drops the older valid
+                            one); IDs compared lowercase; more than 10 skipped
+                            rows refuse the page; more than 20 listed linked,
+                            not-hidden products set last_error
                             qammaris_app_too_many_skipped while sync goes on, W2)
                          -> checkpoint/source/product locks
                          -> cached UUID snapshots + identity lookup

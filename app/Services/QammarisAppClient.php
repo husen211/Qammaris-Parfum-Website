@@ -86,10 +86,12 @@ class QammarisAppClient
                 // A broken row may still hide its product, never show it: showing needs a valid row (price, stock).
                 $skipped[] = ['index' => $index, 'id' => $id, 'change_seq' => $seq, 'fields' => $problems,
                     'hidden' => $id !== null && self::readableHidden($row) === true ? true : null];
+                // An older valid row of the same product in this page is superseded by this one: not applied.
+                unset($data[$id]);
 
                 continue;
             }
-            // The same product twice in one page: only its newest row is applied (rows are in change_seq order).
+            // The same product twice in one page: only its newest row counts (rows are in change_seq order).
             $data[Str::lower($row['id'])] = Arr::only($row, self::PRODUCT_FIELDS);
         }
         $data = array_values($data);
