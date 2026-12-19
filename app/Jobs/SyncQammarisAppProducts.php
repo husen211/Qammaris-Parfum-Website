@@ -7,6 +7,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Throwable;
 
@@ -40,10 +41,13 @@ class SyncQammarisAppProducts implements ShouldQueue
             if ($sync->handle()) {
                 self::dispatch();
             }
-        } catch (Throwable) {
-            DB::table('qammaris_app_sync_states')->where('id', 'products')->update([
-                'last_error' => 'feed_sync_failed',
-            ]);
+        } catch (Throwable $failure) {
+            // W2: keep the reason. Client failures are fixed codes (qammaris_app_*); anything else is named by class only,
+            // because its message can carry SQL bindings or data from the feed.
+            $reason = $failure instanceof RuntimeException && preg_match('/^qammaris_app_[a-z_]{1,50}$/', $failure->getMessage())
+                ? $failure->getMessage() : 'feed_sync_failed';
+            Log::warning('qammaris_app_sync_failed', ['reason' => $reason, 'exception' => $failure::class, 'attempt' => $this->attempts()]);
+            DB::table('qammaris_app_sync_states')->where('id', 'products')->update(['last_error' => $reason]);
             throw new RuntimeException('Qammaris app synchronization failed; checkpoint retained.');
         }
     }

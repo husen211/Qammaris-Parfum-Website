@@ -8,12 +8,19 @@ use Illuminate\Http\Client\Response;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use RuntimeException;
 use Throwable;
 
 class QammarisAppClient
 {
+    /** W2: at most this many invalid product rows are skipped in one page; more refuses the page. */
+    private const MAX_SKIPPED_PER_PAGE = 10;
+
+    private const PRODUCT_FIELDS = ['id', 'sku', 'name', 'brand', 'department_code', 'price', 'source', 'availability',
+        'restock_eta', 'stock_status_at', 'active', 'merged_into', 'hidden', 'revision', 'change_seq'];
+
     public function configured(): bool
     {
         $base = (string) config('qammaris_app.base_url');
@@ -63,49 +70,108 @@ class QammarisAppClient
         }
 
         $previous = $checkpoint;
-        $ids = [];
         $data = [];
-        foreach ($payload['data'] as $row) {
-            $rules = [
-                'id' => ['required', 'uuid'],
-                'sku' => ['present', 'nullable', 'string', 'max:4096'],
-                'name' => ['required', 'string', 'max:4096'],
-                'brand' => ['present', 'nullable', 'string', 'max:4096'],
-                'department_code' => ['present', 'nullable', 'string', 'max:191'],
-                'price' => ['present', 'nullable', 'integer', 'min:0', 'max:9007199254740991'],
-                'source' => ['required', Rule::in(['majoo', 'app'])],
-                'availability' => ['required', Rule::in(['available', 'sold_out', 'unknown'])],
-                'restock_eta' => ['present', 'nullable', 'date_format:Y-m-d'],
-                'stock_status_at' => ['present', 'nullable', 'date'],
-                'active' => ['required', 'boolean'],
-                'merged_into' => ['present', 'nullable', 'uuid'],
-                'hidden' => ['required', 'boolean'],
-                'revision' => ['required', 'integer', 'min:1', 'max:9007199254740991'],
-                'change_seq' => ['required', 'integer', 'min:1', 'max:9007199254740991'],
-            ];
-            if (! is_array($row) || Validator::make($row, $rules)->fails()
-                || ! is_int($row['revision']) || ! is_int($row['change_seq'])
-                || ! is_bool($row['active']) || ! is_bool($row['hidden'])
-                || ($row['price'] !== null && ! is_int($row['price']))
-                || $row['revision'] !== $row['change_seq']
-                || $row['change_seq'] <= $previous || $row['change_seq'] > $next
-                || isset($ids[$row['id']])
-                || $row['hidden'] !== (! $row['active'] || $row['merged_into'] !== null || $row['department_code'] === 'lainnya')) {
-                throw new RuntimeException('qammaris_app_invalid_product');
+        $skipped = [];
+        foreach ($payload['data'] as $index => $row) {
+            // Order is the feed's own structure: a row that is not an object or has no usable change_seq makes the
+            // page untrustworthy as a whole (refused, checkpoint kept, error shown); W2 skips only rows in order.
+            $seq = is_array($row) ? ($row['change_seq'] ?? null) : null;
+            if (! is_int($seq) || $seq <= $previous || $seq > $next) {
+                throw new RuntimeException('qammaris_app_invalid_checkpoint');
             }
-            $previous = $row['change_seq'];
-            $ids[$row['id']] = true;
-            $data[] = Arr::only($row, array_keys($rules));
-        }
+            $previous = $seq;
+            $problems = $this->productProblems($row);
+            $id = is_string($row['id'] ?? null) && Str::isUuid($row['id']) ? Str::lower($row['id']) : null;
+            if ($problems !== []) {
+                // W2: one bad product must not hold every price and stock behind it; it is skipped and reported.
+                // A broken row may still hide its product, never show it: showing needs a valid row (price, stock).
+                // An older valid row of the same product in this page is superseded by this one and not applied,
+                // except that a hide it carried still holds (tombstone fields are never ignored).
+                $hides = $id !== null && (self::saysHidden($row) || (isset($data[$id]) && self::saysHidden($data[$id])));
+                $skipped[] = ['index' => $index, 'id' => $id, 'change_seq' => $seq, 'fields' => $problems,
+                    'hidden' => $hides ? true : null];
+                unset($data[$id]);
 
-        if ($more && $data === []) {
+                continue;
+            }
+            // The same product twice in one page: only its newest row counts (rows are in change_seq order).
+            $data[Str::lower($row['id'])] = Arr::only($row, self::PRODUCT_FIELDS);
+        }
+        $data = array_values($data);
+
+        // Many bad rows means the feed's shape changed, not one odd product: refuse the page and keep the checkpoint.
+        if (count($skipped) > self::MAX_SKIPPED_PER_PAGE) {
+            throw new RuntimeException('qammaris_app_invalid_product');
+        }
+        if ($more && $data === [] && $skipped === []) {
             throw new RuntimeException('qammaris_app_empty_continuation');
         }
         if ($more && $next !== $previous) {
             throw new RuntimeException('qammaris_app_invalid_checkpoint');
         }
 
-        return ['data' => $data, 'next_seq' => $next, 'has_more' => $more];
+        return ['data' => $data, 'next_seq' => $next, 'has_more' => $more, 'skipped' => $skipped];
+    }
+
+    /**
+     * Names of the fields that make a feed row unusable (empty = valid). Values are never returned: they come from
+     * outside and may be large.
+     *
+     * @return list<string>
+     */
+    private function productProblems(array $row): array
+    {
+        $rules = [
+            'id' => ['required', 'uuid'],
+            'sku' => ['present', 'nullable', 'string', 'max:4096'],
+            'name' => ['required', 'string', 'max:4096'],
+            'brand' => ['present', 'nullable', 'string', 'max:4096'],
+            'department_code' => ['present', 'nullable', 'string', 'max:191'],
+            'price' => ['present', 'nullable', 'integer', 'min:0', 'max:9007199254740991'],
+            'source' => ['required', Rule::in(['majoo', 'app'])],
+            'availability' => ['required', Rule::in(['available', 'sold_out', 'unknown'])],
+            'restock_eta' => ['present', 'nullable', 'date_format:Y-m-d'],
+            'stock_status_at' => ['present', 'nullable', 'date'],
+            'active' => ['required', 'boolean'],
+            'merged_into' => ['present', 'nullable', 'uuid'],
+            'hidden' => ['required', 'boolean'],
+            'revision' => ['required', 'integer', 'min:1', 'max:9007199254740991'],
+            'change_seq' => ['required', 'integer', 'min:1', 'max:9007199254740991'],
+        ];
+        $problems = Validator::make($row, $rules)->errors()->keys();
+        foreach (['revision', 'change_seq', 'active', 'hidden'] as $field) {
+            $strict = in_array($field, ['active', 'hidden'], true) ? is_bool($row[$field] ?? null) : is_int($row[$field] ?? null);
+            if (! $strict) {
+                $problems[] = $field;
+            }
+        }
+        if (array_key_exists('price', $row) && $row['price'] !== null && ! is_int($row['price'])) {
+            $problems[] = 'price';
+        }
+        $problems = array_values(array_unique($problems));
+        if ($problems !== []) {
+            return $problems;
+        }
+        if ($row['revision'] !== $row['change_seq']) {
+            return ['revision'];
+        }
+        if ($row['hidden'] !== (! $row['active'] || $row['merged_into'] !== null || $row['department_code'] === 'lainnya')) {
+            return ['hidden'];
+        }
+
+        return [];
+    }
+
+    /**
+     * W2: whether a row says its product is hidden through any one field that can be read (BUSINESS_RULES: active,
+     * merged_into and hidden are never ignored). Only hiding is taken from a broken row, so one clear signal is enough.
+     */
+    private static function saysHidden(array $row): bool
+    {
+        $merged = $row['merged_into'] ?? null;
+
+        return ($row['hidden'] ?? null) === true || ($row['active'] ?? null) === false
+            || (is_string($merged) && Str::isUuid($merged)) || ($row['department_code'] ?? null) === 'lainnya';
     }
 
     /**
