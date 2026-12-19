@@ -337,6 +337,37 @@ class PublicProductDetailTrustTest extends TestCase
             ->assertDontSee('aria-labelledby="related-title"', false);
     }
 
+    /** UI-AUDIT-03: the phone bar exists only where the page itself offers the add button. */
+    public function test_phone_add_bar_shows_only_for_a_product_that_can_be_added(): void
+    {
+        $available = $this->createProduct('Bar Available Detail', [
+            'availability_status' => Product::AVAILABILITY_AVAILABLE,
+            'availability_checked_at' => now()->subHour(),
+        ]);
+        $soldOut = $this->createProduct('Bar Sold Out Detail', [
+            'availability_status' => Product::AVAILABILITY_SOLD_OUT,
+            'availability_checked_at' => now()->subHour(),
+        ]);
+        $stale = $this->createProduct('Bar Stale Detail', [
+            'availability_status' => Product::AVAILABILITY_AVAILABLE,
+            'availability_checked_at' => now()->subHours(37),
+        ]);
+        $this->createOffer($available, price: 425000);
+        $this->createOffer($soldOut);
+        $this->createOffer($stale);
+        $withoutOffer = $this->createProduct('Bar No Offer Detail');
+
+        $html = $this->get(route('products.show', $available))->assertOk()->getContent();
+        $this->assertSame(1, preg_match('/<div data-sticky-cart hidden class="[^"]*\blg:hidden\b[^"]*">(.*?)<\/button>/s', $html, $bar));
+        $this->assertStringContainsString('Bar Available Detail', $bar[1]);
+        $this->assertStringContainsString('Rp 425.000', $bar[1]);
+        $this->assertStringContainsString('<button type="button" data-sticky-cart-button', $bar[1]);
+
+        foreach ([$soldOut, $stale, $withoutOffer] as $product) {
+            $this->get(route('products.show', $product))->assertOk()->assertDontSee('data-sticky-cart', false);
+        }
+    }
+
     public function test_section_titles_stand_without_a_repeating_label_above_them(): void
     {
         $product = $this->createProduct('Plain Titles Detail', [

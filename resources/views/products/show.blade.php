@@ -329,6 +329,21 @@
             </div>
         </section>
     @endif
+
+    @if ($offer && $effectiveAvailability === \App\Models\Product::AVAILABILITY_AVAILABLE)
+        {{-- UI-AUDIT-03: on phones the add button follows the scroll in a bar fixed to the bottom, like the checkout
+             total bar. It shows only while the page's own button is off screen and presses that same button. --}}
+        <div data-sticky-cart hidden class="fixed inset-x-0 bottom-0 z-40 border-t border-gray-200 bg-white px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 shadow-[0_-6px_16px_rgba(0,0,0,0.06)] lg:hidden">
+            <p data-sticky-cart-error role="alert" hidden class="mx-auto mb-2 max-w-5xl text-xs text-red-700"></p>
+            <div class="mx-auto flex max-w-5xl items-center gap-3">
+                <div class="min-w-0 flex-1">
+                    <p class="truncate text-xs text-gray-600">{{ $product->name }}</p>
+                    <p class="text-lg font-semibold leading-6 tabular-nums text-brand-black">{{ format_rupiah($offer->price) }}</p>
+                </div>
+                <button type="button" data-sticky-cart-button class="flex min-h-12 shrink-0 items-center justify-center whitespace-nowrap bg-brand-black px-4 text-xs font-semibold uppercase tracking-wider text-white [touch-action:manipulation] active:bg-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black disabled:cursor-wait disabled:bg-gray-700">Tambah ke keranjang</button>
+            </div>
+        </div>
+    @endif
 @endsection
 
 @push('jsonld')

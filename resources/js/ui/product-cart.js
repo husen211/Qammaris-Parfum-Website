@@ -19,6 +19,12 @@ export function initProductCart() {
   if (!button || !quantity) return;
   const feedback = document.querySelector('[data-cart-feedback]');
   const controls = [...document.querySelectorAll('[data-quantity-change]')];
+  // Phone bar (UI-AUDIT-03): a second way to press the same button while it is off screen.
+  const sticky = document.querySelector('[data-sticky-cart]');
+  const stickyButton = sticky?.querySelector('[data-sticky-cart-button]');
+  const stickyError = sticky?.querySelector('[data-sticky-cart-error]');
+  const stickyLabels = { idle: 'Tambah ke keranjang', loading: 'Menambahkan…', added: 'Ditambahkan' };
+  const showStickyError = message => { if (stickyError) { stickyError.textContent = message; stickyError.hidden = message === ''; } };
   let resetTimer;
   const setPhase = phase => {
     button.dataset.phase = phase;
@@ -27,6 +33,7 @@ export function initProductCart() {
     const labels = { idle: 'Tambah ke keranjang', loading: 'Menambahkan…', added: 'Ditambahkan ke keranjang' };
     button.setAttribute('aria-label', labels[phase]);
     button.querySelectorAll('[data-cart-state]').forEach(element => { element.hidden = element.dataset.cartState !== phase; });
+    if (stickyButton) { stickyButton.disabled = phase !== 'idle'; stickyButton.textContent = stickyLabels[phase]; }
     controls.forEach(control => { control.disabled = phase === 'loading' || (control.dataset.quantityChange === '-1' ? quantity.value <= 1 : quantity.value >= 99); });
   };
   controls.forEach(control => control.addEventListener('click', () => {
@@ -39,6 +46,7 @@ export function initProductCart() {
     if (button.disabled) return;
     clearTimeout(resetTimer);
     setPhase('loading');
+    showStickyError('');
     if (feedback) { feedback.textContent = 'Menambahkan produk…'; feedback.classList.remove('text-red-700'); }
     try {
       const data = await addCartItem(button.dataset.cartAddUrl, { variant_id: Number(button.dataset.variantId), quantity: Number(quantity.value) }, document.querySelector('meta[name="csrf-token"]')?.content || '');
@@ -46,13 +54,24 @@ export function initProductCart() {
       setPhase('added');
       if (feedback) feedback.textContent = 'Produk ditambahkan. Buka keranjang untuk melanjutkan.';
       // Decoration must never turn a completed mutation into a retry/error.
-      try { flyIntoBasket(button); } catch { /* Successful addition remains visible without motion. */ }
+      try { flyIntoBasket(sticky && !sticky.hidden && stickyButton ? stickyButton : button); } catch { /* Successful addition remains visible without motion. */ }
       resetTimer = setTimeout(() => setPhase('idle'), 1600);
     } catch (error) {
       setPhase('idle');
-      if (feedback) { feedback.textContent = error.message || 'Produk belum dapat ditambahkan. Coba lagi.'; feedback.classList.add('text-red-700'); }
+      const message = error.message || 'Produk belum dapat ditambahkan. Coba lagi.';
+      if (feedback) { feedback.textContent = message; feedback.classList.add('text-red-700'); }
+      showStickyError(message);
     }
   });
+  if (sticky && stickyButton && typeof IntersectionObserver !== 'undefined') {
+    stickyButton.addEventListener('click', () => button.click());
+    // Shown only while the page's own button is out of view; the page keeps room for the bar so it never covers the footer.
+    new IntersectionObserver(([entry]) => {
+      sticky.hidden = entry.isIntersecting;
+      if (sticky.hidden) showStickyError('');
+      document.body.style.paddingBottom = sticky.hidden ? '' : `${sticky.offsetHeight}px`;
+    }).observe(button);
+  }
   window.addEventListener('pageshow', () => { clearTimeout(resetTimer); setPhase('idle'); });
   setPhase('idle');
 }

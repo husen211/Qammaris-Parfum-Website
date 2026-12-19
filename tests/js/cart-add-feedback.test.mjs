@@ -84,3 +84,46 @@ test('reduced motion skips both quantity animation and the flying overlay', () =
     }
   }
 });
+
+test('phone bar presses the page button, mirrors its state and error, and hides while that button is in view', async () => {
+  const original = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch, IntersectionObserver: globalThis.IntersectionObserver };
+  const handlers = {};
+  const stickyHandlers = {};
+  const pageHandlers = {};
+  let observed;
+  let observerCallback;
+  const button = { dataset: { cartAddUrl: '/cart/add', variantId: '12' }, disabled: false,
+    setAttribute: () => {}, querySelectorAll: () => [],
+    addEventListener: (key, callback) => { handlers[key] = callback; }, click: () => handlers.click() };
+  const stickyButton = { disabled: false, textContent: '', addEventListener: (key, callback) => { stickyHandlers[key] = callback; } };
+  const stickyError = { textContent: '', hidden: true };
+  const sticky = { hidden: true, offsetHeight: 76,
+    querySelector: selector => selector === '[data-sticky-cart-button]' ? stickyButton : selector === '[data-sticky-cart-error]' ? stickyError : null };
+  const body = { style: { paddingBottom: '' } };
+  globalThis.document = { body, getElementById: () => ({ value: '1' }), querySelectorAll: () => [],
+    querySelector: selector => selector === '[data-add-to-cart]' ? button : selector === '[data-sticky-cart]' ? sticky : null };
+  globalThis.window = { addEventListener: (key, callback) => { pageHandlers[key] = callback; }, dispatchEvent: () => {}, matchMedia: () => ({ matches: true }) };
+  globalThis.IntersectionObserver = class { constructor(callback) { observerCallback = callback; } observe(target) { observed = target; } };
+  globalThis.fetch = async () => ({ ok: false, json: async () => ({ success: false, message: 'Stok tinggal 1.' }) });
+  try {
+    initProductCart();
+    assert.equal(observed, button);
+    assert.equal(stickyButton.textContent, 'Tambah ke keranjang');
+    observerCallback([{ isIntersecting: false }]);
+    assert.equal(sticky.hidden, false);
+    assert.equal(body.style.paddingBottom, '76px');
+    await stickyHandlers.click();
+    assert.equal(stickyButton.disabled, false);
+    assert.equal(stickyError.textContent, 'Stok tinggal 1.');
+    assert.equal(stickyError.hidden, false);
+    observerCallback([{ isIntersecting: true }]);
+    assert.equal(sticky.hidden, true);
+    assert.equal(stickyError.hidden, true);
+    assert.equal(body.style.paddingBottom, '');
+  } finally {
+    pageHandlers.pageshow?.();
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) delete globalThis[key]; else globalThis[key] = value;
+    }
+  }
+});
