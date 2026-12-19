@@ -2,7 +2,6 @@
 
 namespace App\Actions\Products;
 
-use App\Models\Product;
 use App\Models\ProductExternalIdentity;
 use App\Services\QammarisAppClient;
 use Illuminate\Support\Facades\DB;
@@ -31,8 +30,17 @@ class SyncQammarisAppFeed
                 if ((int) $state->checkpoint !== $checkpoint) {
                     return false;
                 }
-                foreach ($feed['data'] as $snapshot) {
+                foreach (self::snapshotsInOrder($feed) as $snapshot) {
                     $current = DB::table('qammaris_app_products')->where('id', $snapshot['id'])->lockForUpdate()->first();
+                    if (isset($snapshot['visibility_only'])) {
+                        // W2: a skipped row of a known product still moves its visibility, on top of the last accepted
+                        // snapshot (price, stock status and the rest stay as they were), through the audited path.
+                        if (! $current) {
+                            continue;
+                        }
+                        $snapshot = array_replace(json_decode($current->snapshot, true, flags: JSON_THROW_ON_ERROR), $snapshot['visibility_only'],
+                            ['revision' => $snapshot['revision'], 'change_seq' => $snapshot['change_seq']]);
+                    }
                     if ($current && (int) $current->revision >= $snapshot['revision']) {
                         continue;
                     }
@@ -50,11 +58,6 @@ class SyncQammarisAppFeed
                         $this->drafts->createFromSnapshot($snapshot);
                     }
                 }
-                foreach ($feed['skipped'] ?? [] as $skipped) {
-                    if ($skipped['hides'] ?? false) {
-                        $this->hide($skipped, $feed['data']);
-                    }
-                }
                 DB::table('qammaris_app_sync_states')->where('id', 'products')->update([
                     'checkpoint' => $feed['next_seq'], 'last_synced_at' => now(), 'last_error' => null,
                     'skipped_products' => self::skippedAfter($state->skipped_products ?? null, $feed),
@@ -70,20 +73,23 @@ class SyncQammarisAppFeed
         return true;
     }
 
-    /** W2: a skipped row that still says the App hid the product takes the linked product off the shop. */
-    private function hide(array $skipped, array $data): void
+    /**
+     * Valid rows, plus a visibility-only entry for each skipped row whose tombstone fields could be read, in feed order.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function snapshotsInOrder(array $feed): array
     {
-        foreach ($data as $row) {
-            if (Str::lower($row['id']) === $skipped['id'] && $row['change_seq'] > $skipped['change_seq']) {
-                return; // a later valid row in this page already decided
+        $rows = $feed['data'];
+        foreach ($feed['skipped'] ?? [] as $skipped) {
+            if (($skipped['visibility'] ?? null) !== null) {
+                $rows[] = ['id' => $skipped['id'], 'revision' => $skipped['change_seq'], 'change_seq' => $skipped['change_seq'],
+                    'visibility_only' => $skipped['visibility']];
             }
         }
-        $identity = ProductExternalIdentity::query()->where('provider', ProductExternalIdentity::PROVIDER_QAMMARIS_APP)
-            ->where('external_product_id', $skipped['id'])->first();
-        if ($identity && Product::query()->whereKey($identity->product_id)->where('qammaris_app_hidden', false)
-            ->update(['qammaris_app_hidden' => true, 'updated_at' => now()]) > 0) {
-            Log::warning('qammaris_app_product_hidden_from_skipped_row', ['id' => $skipped['id'], 'product_id' => $identity->product_id]);
-        }
+        usort($rows, fn ($a, $b) => $a['change_seq'] <=> $b['change_seq']);
+
+        return $rows;
     }
 
     /**

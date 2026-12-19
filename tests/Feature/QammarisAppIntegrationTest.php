@@ -429,22 +429,35 @@ class QammarisAppIntegrationTest extends TestCase
         $this->assertSame($lone, json_decode(DB::table('qammaris_app_sync_states')->value('skipped_products'), true)[0]['id']);
     }
 
-    public function test_a_skipped_row_that_hides_the_product_still_takes_it_off_the_shop(): void
+    public function test_a_skipped_row_still_moves_the_products_visibility_through_the_audited_path(): void
     {
         $id = (string) Str::uuid();
+        $other = (string) Str::uuid();
         $product = $this->product();
+        $second = $this->product();
         app(MapExternalProductIdentity::class)->handle($product, 'qammaris_app', $id);
-        Http::fakeSequence()->push($this->page([
-            $this->row($id, 1, ['active' => false, 'hidden' => true, 'restock_eta' => '19-12-2026']),
-            $this->row('not-a-uuid', 2),
-        ], 2));
-
+        app(MapExternalProductIdentity::class)->handle($second, 'qammaris_app', $other);
+        $feed = Http::fakeSequence();
+        $feed->push($this->page([$this->row($id, 1), $this->row($other, 2)], 2));
         app(SyncQammarisAppFeed::class)->handle();
 
-        $this->assertTrue($product->fresh()->qammaris_app_hidden);
-        $this->assertSame(2, $this->checkpoint());
+        $feed->push($this->page([
+            // Hidden by the App, with a bad restock date: still hidden, price and status kept.
+            $this->row($id, 3, ['active' => false, 'hidden' => true, 'restock_eta' => '19-12-2026', 'availability' => 'sold_out']),
+            // Hidden then shown again, both rows bad elsewhere: the newer readable state wins.
+            $this->row($other, 4, ['active' => false, 'hidden' => true, 'price' => '1']),
+            $this->row($other, 5, ['active' => true, 'hidden' => false, 'price' => '1']),
+            $this->row('not-a-uuid', 6),
+        ], 6));
+        app(SyncQammarisAppFeed::class)->handle();
+
+        $this->assertSame([true, 'available'], [$product->fresh()->qammaris_app_hidden, $product->fresh()->availability_status]);
+        $this->assertFalse($second->fresh()->qammaris_app_hidden);
+        $this->assertSame(6, $this->checkpoint());
+        $this->assertDatabaseHas('qammaris_app_changes', ['external_id' => $id, 'revision' => 3, 'product_id' => $product->id]);
+        $this->assertDatabaseHas('qammaris_app_products', ['id' => $id, 'revision' => 3]);
         // A row without a readable ID is only logged; it would never leave the staff list.
-        $this->assertSame([$id], array_column(json_decode(DB::table('qammaris_app_sync_states')->value('skipped_products'), true), 'id'));
+        $this->assertSame([$id, $other], array_column(json_decode(DB::table('qammaris_app_sync_states')->value('skipped_products'), true), 'id'));
     }
 
     public function test_the_same_product_twice_in_one_page_ends_on_its_newer_row(): void

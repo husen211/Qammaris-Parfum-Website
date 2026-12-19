@@ -83,10 +83,8 @@ class QammarisAppClient
             $id = is_string($row['id'] ?? null) && Str::isUuid($row['id']) ? Str::lower($row['id']) : null;
             if ($problems !== []) {
                 // W2: one bad product must not hold every price and stock behind it; it is skipped and reported.
-                // A readable "hide" (inactive, merged or hidden) must not be lost with the bad field (tombstone rule).
-                $hides = $id !== null && (($row['hidden'] ?? null) === true || ($row['active'] ?? null) === false
-                    || (is_string($row['merged_into'] ?? null) && Str::isUuid($row['merged_into'])));
-                $skipped[] = ['index' => $index, 'id' => $id, 'change_seq' => $seq, 'fields' => $problems, 'hides' => $hides];
+                $skipped[] = ['index' => $index, 'id' => $id, 'change_seq' => $seq, 'fields' => $problems,
+                    'visibility' => $id === null ? null : self::readableVisibility($row)];
 
                 continue;
             }
@@ -158,6 +156,26 @@ class QammarisAppClient
         }
 
         return [];
+    }
+
+    /**
+     * W2: the tombstone fields of an otherwise unusable row, when all of them can be read, so the product's visibility
+     * still follows the App (BUSINESS_RULES: active, merged_into and hidden are never ignored). Null when unreadable.
+     *
+     * @return array{active: bool, merged_into: ?string, department_code: ?string, hidden: bool}|null
+     */
+    private static function readableVisibility(array $row): ?array
+    {
+        $active = $row['active'] ?? null;
+        $merged = $row['merged_into'] ?? null;
+        $department = $row['department_code'] ?? null;
+        if (! is_bool($active) || ! ($merged === null || (is_string($merged) && Str::isUuid($merged)))
+            || ! ($department === null || (is_string($department) && mb_strlen($department) <= 191))) {
+            return null;
+        }
+
+        return ['active' => $active, 'merged_into' => $merged === null ? null : Str::lower($merged),
+            'department_code' => $department, 'hidden' => ! $active || $merged !== null || $department === 'lainnya'];
     }
 
     /**
