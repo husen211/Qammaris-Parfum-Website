@@ -67,7 +67,6 @@ class QammarisAppClient
         }
 
         $previous = $checkpoint;
-        $ids = [];
         $data = [];
         $skipped = [];
         foreach ($payload['data'] as $index => $row) {
@@ -77,7 +76,7 @@ class QammarisAppClient
                 throw new RuntimeException('qammaris_app_invalid_checkpoint');
             }
             $previous = $seq;
-            $problems = $this->productProblems($row, $ids);
+            $problems = $this->productProblems($row);
             $id = is_string($row['id'] ?? null) ? Str::limit($row['id'], 64, '') : null;
             if ($problems !== []) {
                 // W2: one bad product must not hold every price and stock behind it; it is skipped and reported.
@@ -85,7 +84,7 @@ class QammarisAppClient
 
                 continue;
             }
-            $ids[$row['id']] = true;
+            // The same product twice in one page is applied in order; the revision guard keeps the newer one.
             $data[] = Arr::only($row, self::PRODUCT_FIELDS);
         }
 
@@ -103,10 +102,9 @@ class QammarisAppClient
      * Names of the fields that make a feed row unusable (empty = valid). Values are never returned: they come from
      * outside and may be large.
      *
-     * @param  array<string, true>  $seen  product IDs already taken from this page
      * @return list<string>
      */
-    private function productProblems(mixed $row, array $seen): array
+    private function productProblems(mixed $row): array
     {
         if (! is_array($row)) {
             return ['row'];
@@ -144,9 +142,6 @@ class QammarisAppClient
         }
         if ($row['revision'] !== $row['change_seq']) {
             return ['revision'];
-        }
-        if (isset($seen[$row['id']])) {
-            return ['id'];
         }
         if ($row['hidden'] !== (! $row['active'] || $row['merged_into'] !== null || $row['department_code'] === 'lainnya')) {
             return ['hidden'];

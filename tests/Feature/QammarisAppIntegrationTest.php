@@ -10,6 +10,7 @@ use App\Jobs\SyncQammarisAppProducts;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Models\ProductVariant;
+use App\Models\User;
 use DomainException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -330,7 +331,8 @@ class QammarisAppIntegrationTest extends TestCase
         $bad = (string) Str::uuid();
         $product = $this->product();
         app(MapExternalProductIdentity::class)->handle($product, 'qammaris_app', $good);
-        Http::fakeSequence()->push($this->page([
+        $feed = Http::fakeSequence();
+        $feed->push($this->page([
             $this->row($bad, 1, ['availability' => 'in_stock']),
             $this->row((string) Str::uuid(), 2, ['hidden' => true]),
             $this->row((string) Str::uuid(), 3, ['revision' => 2]),
@@ -347,6 +349,35 @@ class QammarisAppIntegrationTest extends TestCase
             fn (array $context) => $context['id'] === $bad && $context['fields'] === ['availability'] && $context['change_seq'] === 1
         ))->once();
         Log::shouldHaveReceived('warning')->with('qammaris_app_product_skipped', \Mockery::any())->times(3);
+        $listed = json_decode(DB::table('qammaris_app_sync_states')->value('skipped_products'), true);
+        $this->assertSame([$bad, ['availability']], [$listed[0]['id'], $listed[0]['fields']]);
+        $this->assertCount(3, $listed);
+
+        // Staff see the skipped products on Data Qammaris App until the App sends them again in a valid shape.
+        $admin = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN])->fresh();
+        $this->actingAs($admin)->get(route('admin.app-products.index'))->assertOk()
+            ->assertSee('3 produk App dilewati')->assertSee($bad);
+        $feed->push($this->page([$this->row($bad, 5)], 5));
+        app(SyncQammarisAppFeed::class)->handle();
+        $this->assertCount(2, json_decode(DB::table('qammaris_app_sync_states')->value('skipped_products'), true));
+        $this->assertDatabaseHas('qammaris_app_products', ['id' => $bad, 'revision' => 5]);
+    }
+
+    public function test_the_same_product_twice_in_one_page_ends_on_its_newer_row(): void
+    {
+        $id = (string) Str::uuid();
+        $product = $this->product();
+        app(MapExternalProductIdentity::class)->handle($product, 'qammaris_app', $id);
+        Http::fakeSequence()->push($this->page([
+            $this->row($id, 5, ['availability' => 'available']),
+            $this->row($id, 6, ['availability' => 'sold_out']),
+        ], 6));
+
+        app(SyncQammarisAppFeed::class)->handle();
+
+        $this->assertSame(6, $this->checkpoint());
+        $this->assertSame('sold_out', $product->fresh()->availability_status);
+        $this->assertDatabaseHas('qammaris_app_products', ['id' => $id, 'revision' => 6]);
     }
 
     public function test_filter_parity_and_outage_do_not_expire_app_availability(): void

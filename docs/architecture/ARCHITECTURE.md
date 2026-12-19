@@ -58,7 +58,9 @@ Internal app -> POST /integrations/qammaris-app/webhook
 Job / 30-minute schedule -> SyncQammarisAppFeed -> read-only HTTPS cursor feed
                          -> validate page (bad change_seq order = whole page refused;
                             an invalid product row is skipped and logged
-                            as qammaris_app_product_skipped, W2)
+                            as qammaris_app_product_skipped and listed in
+                            qammaris_app_sync_states.skipped_products until it
+                            arrives valid; shown on Data Qammaris App, W2)
                          -> checkpoint/source/product locks
                          -> cached UUID snapshots + identity lookup
                          -> visible new UUID: PrepareQammarisAppDrafts

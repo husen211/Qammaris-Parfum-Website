@@ -50,6 +50,7 @@ class SyncQammarisAppFeed
                 }
                 DB::table('qammaris_app_sync_states')->where('id', 'products')->update([
                     'checkpoint' => $feed['next_seq'], 'last_synced_at' => now(), 'last_error' => null,
+                    'skipped_products' => self::skippedAfter($state->skipped_products ?? null, $feed),
                 ]);
 
                 return true;
@@ -60,5 +61,24 @@ class SyncQammarisAppFeed
         }
 
         return true;
+    }
+
+    /**
+     * W2: skipped products stay listed for staff (Data Qammaris App) until the App sends them again in a valid shape;
+     * the newest 50 are kept.
+     */
+    private static function skippedAfter(?string $stored, array $feed): ?string
+    {
+        $list = json_decode((string) $stored, true);
+        $list = is_array($list) ? $list : [];
+        $valid = array_column($feed['data'], 'id');
+        $list = array_values(array_filter($list, fn ($entry) => is_array($entry) && ! in_array($entry['id'] ?? null, $valid, true)));
+        foreach ($feed['skipped'] ?? [] as $skipped) {
+            $list = array_values(array_filter($list, fn ($entry) => $skipped['id'] === null || ($entry['id'] ?? null) !== $skipped['id']));
+            $list[] = ['id' => $skipped['id'], 'fields' => $skipped['fields'], 'change_seq' => $skipped['change_seq'], 'at' => now()->toIso8601String()];
+        }
+        $list = array_slice($list, -50);
+
+        return $list === [] ? null : json_encode($list, JSON_THROW_ON_ERROR);
     }
 }

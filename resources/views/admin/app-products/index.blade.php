@@ -17,6 +17,17 @@
                 @if($state?->last_synced_at)
                     <p class="mt-1">Sinkron terakhir: {{ \Carbon\Carbon::parse($state->last_synced_at)->format('d M Y H:i') }} · checkpoint {{ $state->checkpoint }}</p>
                 @endif
+                @php($skipped = json_decode((string) ($state?->skipped_products ?? ''), true) ?: [])
+                @if($skipped !== [])
+                    <details class="my-2" data-app-skipped>
+                        <summary class="inline-flex min-h-11 cursor-pointer items-center font-semibold text-amber-800">{{ count($skipped) }} produk App dilewati</summary>
+                        <ul class="mt-1 space-y-1 text-xs">
+                            @foreach($skipped as $entry)
+                                <li class="break-all"><span class="font-mono">{{ $entry['id'] ?? 'tanpa ID' }}</span> · {{ implode(', ', (array) ($entry['fields'] ?? [])) }}</li>
+                            @endforeach
+                        </ul>
+                    </details>
+                @endif
                 <p class="mt-1 text-xs">Webhook memperbarui data; rekonsiliasi berjalan tiap 30 menit. Koneksi terputus mempertahankan data terakhir.</p>
             </div>
             <form method="POST" action="{{ route('admin.app-products.sync') }}">
