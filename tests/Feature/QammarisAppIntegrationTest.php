@@ -458,7 +458,7 @@ class QammarisAppIntegrationTest extends TestCase
             $this->row($other, 4, ['active' => false, 'hidden' => true, 'price' => '1']),
             $this->row($other, 5, ['active' => true, 'hidden' => false, 'price' => '1']),
             $this->row('not-a-uuid', 6),
-            // Linked before its first feed row, which is bad: still hidden. A row missing merged_into is unreadable.
+            // Linked before its first feed row, which is bad: still hidden. A row with no hide signal changes nothing.
             $this->row($fresh, 7, ['active' => false, 'hidden' => true, 'price' => '1']),
             array_diff_key($this->row($absent, 8, ['active' => true, 'hidden' => false]), ['merged_into' => true]),
             // An unreadable hidden flag never shows a product.
@@ -561,6 +561,9 @@ class QammarisAppIntegrationTest extends TestCase
         $tomb = (string) Str::uuid();
         $tombProduct = $this->product();
         app(MapExternalProductIdentity::class)->handle($tombProduct, 'qammaris_app', $tomb);
+        $signal = (string) Str::uuid();
+        $signalProduct = $this->product();
+        app(MapExternalProductIdentity::class)->handle($signalProduct, 'qammaris_app', $signal);
         $feed = Http::fakeSequence();
         $feed->push($this->page([$this->row($id, 1)], 1));
         app(SyncQammarisAppFeed::class)->handle();
@@ -571,7 +574,9 @@ class QammarisAppIntegrationTest extends TestCase
             // A valid hide followed by an unreadable row still hides.
             $this->row($tomb, 7, ['active' => false]),
             $this->row($tomb, 8, ['active' => 'no']),
-        ], 8));
+            // One clear signal is enough to hide, even when other tombstone fields are broken.
+            $this->row($signal, 9, ['active' => false, 'merged_into' => 'not-a-uuid']),
+        ], 9));
 
         app(SyncQammarisAppFeed::class)->handle();
 
@@ -579,6 +584,7 @@ class QammarisAppIntegrationTest extends TestCase
         $this->assertDatabaseHas('qammaris_app_products', ['id' => $id, 'revision' => 1]);
         $this->assertTrue($shown->fresh()->qammaris_app_hidden);
         $this->assertTrue($tombProduct->fresh()->qammaris_app_hidden);
+        $this->assertTrue($signalProduct->fresh()->qammaris_app_hidden);
         Once::flush();
         $this->assertSame('Tersedia · stok belum diperbarui', CatalogAvailability::label($product->fresh()));
     }
