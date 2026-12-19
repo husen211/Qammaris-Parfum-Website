@@ -24,20 +24,23 @@ class ExpireUnpaidOrders extends Command
     public function handle(OnlineOrderFulfillment $fulfillment): int
     {
         $hours = (int) config('orders.unpaid_cancel_hours', 48);
-        if ($hours <= 0) {
+        $abandonDays = (int) config('orders.abandoned_draft_days', 7);
+        if ($hours <= 0 && $abandonDays <= 0) {
             $this->info('Automatic cancellation is off.');
 
             return self::SUCCESS;
         }
-        $abandonDays = (int) config('orders.abandoned_draft_days', 7);
         $set = $cleared = $cancelled = $abandoned = 0;
         OnlineOrder::query()->where('state_model', OnlineOrder::STATE_V2)
             ->whereIn('lifecycle', ['draft', 'active'])->where('payment_status', 'unpaid')
             ->with('items')->chunkById(max(1, (int) $this->option('chunk')), function ($orders) use ($fulfillment, $hours, $abandonDays, &$set, &$cleared, &$cancelled, &$abandoned): void {
                 foreach ($orders as $order) {
                     $payable = self::expirable($order);
+                    if ($payable && $hours <= 0) {
+                        continue;
+                    }
                     if (! $payable) {
-                        if ($order->payment_due_at !== null) {
+                        if ($hours > 0 && $order->payment_due_at !== null) {
                             OnlineOrder::query()->whereKey($order->getKey())->update(['payment_due_at' => null]);
                             $cleared++;
                         }

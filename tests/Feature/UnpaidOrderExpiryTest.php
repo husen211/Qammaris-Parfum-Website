@@ -125,6 +125,17 @@ class UnpaidOrderExpiryTest extends TestCase
         $this->assertSame(['cancelled', 'draft'], [$touched->fresh()->lifecycle, $paidSome->fresh()->lifecycle]);
     }
 
+    public function test_abandoned_drafts_are_cancelled_even_with_the_48_hour_switch_off(): void
+    {
+        config(['orders.unpaid_cancel_hours' => 0, 'orders.abandoned_draft_days' => 7]);
+        $draft = $this->websiteDraft();
+        $payable = $this->payableOrder();
+        $this->travel(8)->days();
+        $this->sweep();
+        $this->assertSame('cancelled', $draft->fresh()->lifecycle);
+        $this->assertSame(['active', null], [$payable->fresh()->lifecycle, $payable->fresh()->payment_due_at]);
+    }
+
     public function test_abandoned_drafts_are_kept_when_switched_off(): void
     {
         config(['orders.abandoned_draft_days' => 0]);
