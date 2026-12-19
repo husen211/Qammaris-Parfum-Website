@@ -8,11 +8,10 @@ use App\Services\QammarisAppClient;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
-use RuntimeException;
 
 class SyncQammarisAppFeed
 {
-    /** W2: more products than this waiting on the skipped list stops the sync (shown as needing review). */
+    /** W2: more products than this on the skipped list marks the sync as needing review (it keeps running). */
     private const MAX_SKIPPED_PRODUCTS = 20;
 
     public function __construct(
@@ -60,13 +59,13 @@ class SyncQammarisAppFeed
                     }
                 }
                 $skippedList = self::skippedAfter($state->skipped_products ?? null, $feed);
-                if (($feed['skipped'] ?? []) !== [] && count(json_decode((string) $skippedList, true) ?: []) > self::MAX_SKIPPED_PRODUCTS) {
-                    // Small pages (webhook wakes) never reach the per-page limit; this catches a feed shape change
-                    // across pages before more changes are passed by. Rolled back: the checkpoint stays.
-                    throw new RuntimeException('qammaris_app_too_many_skipped');
-                }
+                // Small pages (webhook wakes) never reach the per-page limit; many skipped products across pages
+                // means the feed's shape changed. The sync keeps going (valid rows still apply and later valid rows
+                // clear the list), but the error marks every App product as not freshly updated until it drops.
+                $tooMany = count(json_decode((string) $skippedList, true) ?: []) > self::MAX_SKIPPED_PRODUCTS;
                 DB::table('qammaris_app_sync_states')->where('id', 'products')->update([
-                    'checkpoint' => $feed['next_seq'], 'last_synced_at' => now(), 'last_error' => null,
+                    'checkpoint' => $feed['next_seq'], 'last_synced_at' => now(),
+                    'last_error' => $tooMany ? 'qammaris_app_too_many_skipped' : null,
                     'skipped_products' => $skippedList,
                 ]);
 
@@ -81,41 +80,42 @@ class SyncQammarisAppFeed
     }
 
     /**
-     * W2: a skipped row of a linked product still hides or shows it, and nothing else (no price, status, merge or
-     * draft work); recorded in qammaris_app_changes under the row's revision like any applied App change.
+     * W2: a skipped row that says the product is hidden hides it, and nothing else (no price, status, merge or draft
+     * work). The cached snapshot's hidden flag follows, linked or not, because draft preview and the price rule read
+     * it; its revision stays, so the next valid row still applies in full. Linked changes are recorded in
+     * qammaris_app_changes under the row's revision like any applied App change.
      */
     private function applyHidden(array $entry): void
     {
+        $cached = DB::table('qammaris_app_products')->where('id', $entry['id'])->lockForUpdate()->first();
+        if ($cached && (int) $cached->revision < $entry['revision']) {
+            $snapshot = json_decode($cached->snapshot, true, flags: JSON_THROW_ON_ERROR);
+            if (($snapshot['hidden'] ?? null) !== true) {
+                DB::table('qammaris_app_products')->where('id', $entry['id'])->update([
+                    'snapshot' => json_encode(['hidden' => true] + $snapshot, JSON_THROW_ON_ERROR), 'updated_at' => now(),
+                ]);
+            }
+        }
         $identity = ProductExternalIdentity::query()->where('provider', ProductExternalIdentity::PROVIDER_QAMMARIS_APP)
             ->where('external_product_id', $entry['id'])->first();
         $product = $identity ? Product::query()->lockForUpdate()->find($identity->product_id) : null;
-        if (! $product || $product->qammaris_app_hidden === $entry['hidden_only']
+        if (! $product || $product->qammaris_app_hidden
             || DB::table('qammaris_app_changes')->where('external_id', $identity->external_product_id)
                 ->where('product_id', $product->id)->where('revision', '>=', $entry['revision'])->exists()) {
             return;
         }
-        $before = ['qammaris_app_hidden' => $product->qammaris_app_hidden];
-        $product->forceFill(['qammaris_app_hidden' => $entry['hidden_only']])->save();
-        // Admin tabs and the price rule read the cached snapshot's hidden flag; its revision stays, so the next valid
-        // row still applies in full.
-        $cached = DB::table('qammaris_app_products')->where('id', $identity->external_product_id)->lockForUpdate()->value('snapshot');
-        if ($cached !== null) {
-            DB::table('qammaris_app_products')->where('id', $identity->external_product_id)->update([
-                'snapshot' => json_encode(['hidden' => $entry['hidden_only']] + json_decode($cached, true, flags: JSON_THROW_ON_ERROR), JSON_THROW_ON_ERROR),
-                'updated_at' => now(),
-            ]);
-        }
+        $product->forceFill(['qammaris_app_hidden' => true])->save();
         DB::table('qammaris_app_changes')->insert([
             'external_id' => $identity->external_product_id, 'revision' => $entry['revision'],
             'product_id' => $product->id, 'actor' => 'qammaris_app',
-            'before' => json_encode($before, JSON_THROW_ON_ERROR),
-            'after' => json_encode(['qammaris_app_hidden' => $entry['hidden_only'], 'from_skipped_row' => true], JSON_THROW_ON_ERROR),
+            'before' => json_encode(['qammaris_app_hidden' => false], JSON_THROW_ON_ERROR),
+            'after' => json_encode(['qammaris_app_hidden' => true, 'from_skipped_row' => true], JSON_THROW_ON_ERROR),
             'created_at' => now(),
         ]);
     }
 
     /**
-     * Valid rows, plus a hide/show-only entry for each skipped row whose hidden state could be read, in feed order.
+     * Valid rows, plus a hide-only entry for each skipped row that says the product is hidden, in feed order.
      *
      * @return list<array<string, mixed>>
      */
@@ -123,9 +123,9 @@ class SyncQammarisAppFeed
     {
         $rows = $feed['data'];
         foreach ($feed['skipped'] ?? [] as $skipped) {
-            if (($skipped['hidden'] ?? null) !== null) {
+            if (($skipped['hidden'] ?? null) === true) {
                 $rows[] = ['id' => $skipped['id'], 'revision' => $skipped['change_seq'], 'change_seq' => $skipped['change_seq'],
-                    'hidden_only' => $skipped['hidden']];
+                    'hidden_only' => true];
             }
         }
         usort($rows, fn ($a, $b) => $a['change_seq'] <=> $b['change_seq']);

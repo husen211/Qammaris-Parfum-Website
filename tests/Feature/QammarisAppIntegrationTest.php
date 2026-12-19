@@ -8,6 +8,7 @@ use App\Actions\Products\MapExternalProductIdentity;
 use App\Actions\Products\SyncQammarisAppFeed;
 use App\Jobs\SyncQammarisAppProducts;
 use App\Models\Product;
+use App\Models\ProductExternalIdentity;
 use App\Models\ProductImage;
 use App\Models\ProductVariant;
 use App\Models\User;
@@ -429,7 +430,7 @@ class QammarisAppIntegrationTest extends TestCase
         $this->assertSame($lone, json_decode(DB::table('qammaris_app_sync_states')->value('skipped_products'), true)[0]['id']);
     }
 
-    public function test_a_skipped_row_still_moves_the_products_visibility_through_the_audited_path(): void
+    public function test_a_skipped_row_can_hide_a_product_through_the_audited_path_but_never_show_it(): void
     {
         $id = (string) Str::uuid();
         $other = (string) Str::uuid();
@@ -443,14 +444,17 @@ class QammarisAppIntegrationTest extends TestCase
         $fourth->forceFill(['qammaris_app_hidden' => true])->save();
         app(MapExternalProductIdentity::class)->handle($third, 'qammaris_app', $fresh);
         app(MapExternalProductIdentity::class)->handle($fourth, 'qammaris_app', $absent);
+        $unlinked = (string) Str::uuid();
         $feed = Http::fakeSequence();
         $feed->push($this->page([$this->row($id, 1), $this->row($other, 2)], 2));
         app(SyncQammarisAppFeed::class)->handle();
+        DB::table('qammaris_app_products')->insert(['id' => $unlinked, 'revision' => 1, 'created_at' => now(), 'updated_at' => now(),
+            'snapshot' => json_encode($this->row($unlinked, 1))]);
 
         $feed->push($this->page([
             // Hidden by the App, with a bad restock date: still hidden, price and status kept.
             $this->row($id, 3, ['active' => false, 'hidden' => true, 'restock_eta' => '19-12-2026', 'availability' => 'sold_out']),
-            // Hidden then shown again, both rows bad elsewhere: the newer readable state wins.
+            // Hidden then shown again, both rows bad elsewhere: showing needs a valid row (current price and stock).
             $this->row($other, 4, ['active' => false, 'hidden' => true, 'price' => '1']),
             $this->row($other, 5, ['active' => true, 'hidden' => false, 'price' => '1']),
             $this->row('not-a-uuid', 6),
@@ -459,40 +463,52 @@ class QammarisAppIntegrationTest extends TestCase
             array_diff_key($this->row($absent, 8, ['active' => true, 'hidden' => false]), ['merged_into' => true]),
             // An unreadable hidden flag never shows a product.
             $this->row($absent, 9, ['active' => true, 'hidden' => 1]),
-        ], 9));
+            // Not linked: the cached snapshot still learns the hide (draft preview reads it).
+            $this->row($unlinked, 10, ['active' => false, 'price' => '1']),
+        ], 10));
         app(SyncQammarisAppFeed::class)->handle();
         $this->assertTrue($third->fresh()->qammaris_app_hidden);
         $this->assertTrue($fourth->fresh()->qammaris_app_hidden);
 
         $this->assertSame([true, 'available'], [$product->fresh()->qammaris_app_hidden, $product->fresh()->availability_status]);
-        $this->assertFalse($second->fresh()->qammaris_app_hidden);
-        $this->assertSame(9, $this->checkpoint());
+        $this->assertTrue($second->fresh()->qammaris_app_hidden);
+        $this->assertTrue(json_decode(DB::table('qammaris_app_products')->where('id', $unlinked)->value('snapshot'), true)['hidden']);
+        $this->assertSame(10, $this->checkpoint());
         $this->assertDatabaseHas('qammaris_app_changes', ['external_id' => $id, 'revision' => 3, 'product_id' => $product->id]);
         // Only visibility moved: the cached App snapshot and its revision stay, so the next valid row applies in full.
         $this->assertDatabaseHas('qammaris_app_products', ['id' => $id, 'revision' => 1]);
         $this->assertTrue(json_decode(DB::table('qammaris_app_products')->where('id', $id)->value('snapshot'), true)['hidden']);
         // A row without a readable ID is only logged; it would never leave the staff list.
-        $this->assertSame([$id, $other, $fresh, $absent], array_column(json_decode(DB::table('qammaris_app_sync_states')->value('skipped_products'), true), 'id'));
+        $this->assertSame([$id, $other, $fresh, $absent, $unlinked], array_column(json_decode(DB::table('qammaris_app_sync_states')->value('skipped_products'), true), 'id'));
+
+        $feed->push($this->page([$this->row($other, 11)], 11));
+        app(SyncQammarisAppFeed::class)->handle();
+        $this->assertFalse($second->fresh()->qammaris_app_hidden);
     }
 
-    public function test_many_products_skipped_across_small_pages_stop_the_sync(): void
+    public function test_many_products_skipped_across_small_pages_mark_the_sync_for_review_without_stopping_it(): void
     {
         $feed = Http::fakeSequence();
+        $first = (string) Str::uuid();
         foreach (range(1, 21) as $seq) {
-            $feed->push($this->page([$this->row((string) Str::uuid(), $seq, ['availability' => 'in_stock'])], $seq));
+            $feed->push($this->page([$this->row($seq === 1 ? $first : (string) Str::uuid(), $seq, ['availability' => 'in_stock'])], $seq));
         }
         foreach (range(1, 20) as $ignored) {
             app(SyncQammarisAppFeed::class)->handle();
         }
-        $this->assertSame(20, $this->checkpoint());
+        $this->assertNull(DB::table('qammaris_app_sync_states')->value('last_error'));
 
-        try {
-            app(SyncQammarisAppFeed::class)->handle();
-            $this->fail('The 21st skipped product should stop the sync.');
-        } catch (RuntimeException $exception) {
-            $this->assertSame('qammaris_app_too_many_skipped', $exception->getMessage());
-            $this->assertSame(20, $this->checkpoint());
-        }
+        app(SyncQammarisAppFeed::class)->handle();
+        $this->assertSame(21, $this->checkpoint());
+        $this->assertSame('qammaris_app_too_many_skipped', DB::table('qammaris_app_sync_states')->value('last_error'));
+        Once::flush();
+        $this->assertTrue(CatalogAvailability::syncIsStale());
+
+        // A valid row brings the list back under the limit and clears the error; nothing needs a manual reset.
+        $feed->push($this->page([$this->row($first, 22)], 22));
+        app(SyncQammarisAppFeed::class)->handle();
+        $this->assertSame(22, $this->checkpoint());
+        $this->assertNull(DB::table('qammaris_app_sync_states')->value('last_error'));
     }
 
     public function test_the_same_product_twice_in_one_page_ends_on_its_newer_row(): void
@@ -500,16 +516,22 @@ class QammarisAppIntegrationTest extends TestCase
         $id = (string) Str::uuid();
         $product = $this->product();
         app(MapExternalProductIdentity::class)->handle($product, 'qammaris_app', $id);
+        $new = (string) Str::uuid();
         Http::fakeSequence()->push($this->page([
             $this->row($id, 5, ['availability' => 'available']),
-            $this->row($id, 6, ['availability' => 'sold_out']),
-        ], 6));
+            $this->row($new, 6, ['name' => 'Baru lama']),
+            $this->row($id, 7, ['availability' => 'sold_out']),
+            $this->row($new, 8, ['name' => 'Baru']),
+        ], 8));
 
         app(SyncQammarisAppFeed::class)->handle();
 
-        $this->assertSame(6, $this->checkpoint());
+        $this->assertSame(8, $this->checkpoint());
+        // A new product listed twice is drafted once, from its newer row.
+        $this->assertSame(1, ProductExternalIdentity::query()->where('external_product_id', $new)->count());
+        $this->assertDatabaseHas('qammaris_app_products', ['id' => $new, 'revision' => 8]);
         $this->assertSame('sold_out', $product->fresh()->availability_status);
-        $this->assertDatabaseHas('qammaris_app_products', ['id' => $id, 'revision' => 6]);
+        $this->assertDatabaseHas('qammaris_app_products', ['id' => $id, 'revision' => 7]);
     }
 
     public function test_filter_parity_and_outage_do_not_expire_app_availability(): void

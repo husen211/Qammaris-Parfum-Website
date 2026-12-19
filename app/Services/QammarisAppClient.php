@@ -83,14 +83,16 @@ class QammarisAppClient
             $id = is_string($row['id'] ?? null) && Str::isUuid($row['id']) ? Str::lower($row['id']) : null;
             if ($problems !== []) {
                 // W2: one bad product must not hold every price and stock behind it; it is skipped and reported.
+                // A broken row may still hide its product, never show it: showing needs a valid row (price, stock).
                 $skipped[] = ['index' => $index, 'id' => $id, 'change_seq' => $seq, 'fields' => $problems,
-                    'hidden' => $id === null ? null : self::readableHidden($row)];
+                    'hidden' => $id !== null && self::readableHidden($row) === true ? true : null];
 
                 continue;
             }
-            // The same product twice in one page is applied in order; the revision guard keeps the newer one.
-            $data[] = Arr::only($row, self::PRODUCT_FIELDS);
+            // The same product twice in one page: only its newest row is applied (rows are in change_seq order).
+            $data[Str::lower($row['id'])] = Arr::only($row, self::PRODUCT_FIELDS);
         }
+        $data = array_values($data);
 
         // Many bad rows means the feed's shape changed, not one odd product: refuse the page and keep the checkpoint.
         if (count($skipped) > self::MAX_SKIPPED_PER_PAGE) {

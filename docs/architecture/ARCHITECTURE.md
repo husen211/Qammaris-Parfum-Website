@@ -61,11 +61,13 @@ Job / 30-minute schedule -> SyncQammarisAppFeed -> read-only HTTPS cursor feed
                             as qammaris_app_product_skipped and listed in
                             qammaris_app_sync_states.skipped_products until it
                             arrives valid; shown on Data Qammaris App; a skipped
-                            row whose active/merged_into/department are readable
-                            only sets qammaris_app_hidden on the linked product,
-                            audited in qammaris_app_changes; listed products
-                            label stale; more than 10 skipped rows in a page or
-                            20 listed products refuse the page, W2)
+                            row whose readable active/merged_into/department say
+                            hidden only hides (cached snapshot + linked product,
+                            audited in qammaris_app_changes), never shows; listed
+                            products label stale; same ID twice in a page = newest
+                            row only; more than 10 skipped rows refuse the page;
+                            more than 20 listed products set last_error
+                            qammaris_app_too_many_skipped while sync goes on, W2)
                          -> checkpoint/source/product locks
                          -> cached UUID snapshots + identity lookup
                          -> visible new UUID: PrepareQammarisAppDrafts
