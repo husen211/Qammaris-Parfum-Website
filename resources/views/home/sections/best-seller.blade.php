@@ -14,7 +14,7 @@
             <div class="w-full md:w-auto text-center md:text-left">
                 <div class="flex items-center justify-center md:justify-start gap-3 mb-3">
                     <span class="h-px w-8 bg-brand-gold md:hidden"></span>
-                        <span class="text-brand-gold text-[10px] md:text-xs font-bold uppercase tracking-[0.25em]">
+                        <span class="text-brand-gold-ink text-[11px] md:text-xs font-bold uppercase tracking-[0.25em]">
                             Pilihan Eksklusif
                         </span>
                     <span class="h-px w-8 bg-brand-gold md:hidden"></span>

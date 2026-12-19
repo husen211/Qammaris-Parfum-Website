@@ -2,7 +2,7 @@
 @if ($distributorBrands->isNotEmpty())
 <section aria-labelledby="brands-heading" class="bg-white border-b border-gray-100 py-8 md:py-10">
     <div class="container mx-auto px-6">
-        <h2 id="brands-heading" class="text-center text-[10px] md:text-xs text-gray-400 uppercase tracking-[0.2em] mb-6 font-normal" data-reveal>
+        <h2 id="brands-heading" class="text-center text-[11px] md:text-xs text-gray-600 uppercase tracking-[0.2em] mb-6 font-normal" data-reveal>
             Brand pilihan di Qammaris
         </h2>
 

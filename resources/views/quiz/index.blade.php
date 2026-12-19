@@ -50,7 +50,7 @@
                                         <h3 class="font-mayluxa text-2xl text-brand-black mt-2">{{ $question['label'] }}</h3>
                                         <p class="mt-2 text-sm text-brand-black/60">{{ $question['helper'] }}</p>
                                     </div>
-                                    <span class="text-xs uppercase tracking-[0.2em] text-brand-gold">Q{{ $loop->iteration }}</span>
+                                    <span class="text-xs uppercase tracking-[0.2em] text-brand-gold-ink">Q{{ $loop->iteration }}</span>
                                 </div>
 
                                 <div class="mt-6 grid gap-4 sm:grid-cols-2">

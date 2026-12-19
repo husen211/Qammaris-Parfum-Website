@@ -137,11 +137,11 @@
                                 class="h-full w-full object-contain object-center opacity-95 transition-opacity duration-300 motion-reduce:transition-none {{ $hasProductImage ? '' : 'p-8 lg:p-12' }} {{ $effectiveAvailability === \App\Models\Product::AVAILABILITY_SOLD_OUT ? 'grayscale-[25%]' : '' }}">
 
                             @if ($product->is_best_seller)
-                                <span class="absolute left-0 top-0 bg-brand-black px-3 py-2 text-[10px] font-bold uppercase tracking-widest text-white">Terlaris</span>
+                                <span class="absolute left-0 top-0 bg-brand-black px-3 py-2 text-[11px] font-bold uppercase tracking-widest text-white">Terlaris</span>
                             @endif
 
                             @unless ($hasProductImage)
-                                <span class="absolute inset-x-3 bottom-3 bg-white/90 px-3 py-2 text-center text-[10px] font-semibold uppercase tracking-[0.16em] text-gray-600 backdrop-blur-sm">
+                                <span class="absolute inset-x-3 bottom-3 bg-white/90 px-3 py-2 text-center text-[11px] font-semibold uppercase tracking-[0.16em] text-gray-600 backdrop-blur-sm">
                                     Foto sedang dilengkapi
                                 </span>
                             @endunless
@@ -191,7 +191,7 @@
                     @if ($offer)
                         <div class="mt-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b border-gray-200 pb-5 md:mt-6 md:pb-6">
                             <div>
-                                <p class="text-[10px] font-semibold uppercase tracking-[0.18em] text-gray-400">Ukuran</p>
+                                <p class="text-[11px] font-semibold uppercase tracking-[0.18em] text-gray-600">Ukuran</p>
                                 <p class="mt-1 text-base font-medium text-brand-black">{{ $offer->volume }} ml</p>
                             </div>
                             <div class="text-right">
@@ -227,7 +227,7 @@
                         @if ($offer && $effectiveAvailability === \App\Models\Product::AVAILABILITY_AVAILABLE)
                             <div class="flex items-end justify-between gap-4">
                                 <div>
-                                    <label for="quantity" class="block text-[10px] font-bold uppercase tracking-[0.18em] text-gray-500">Jumlah</label>
+                                    <label for="quantity" class="block text-[11px] font-bold uppercase tracking-[0.18em] text-gray-600">Jumlah</label>
                                     <div class="quantity-stepper mt-2">
                                         <button type="button" data-quantity-change="-1" aria-label="Kurangi jumlah" class="flex h-11 w-11 items-center justify-center text-lg text-gray-500 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-black">−</button>
                                         <input type="number" id="quantity" value="1" min="1" max="99" class="focus:ring-0" readonly>
