@@ -160,6 +160,12 @@ class CheckoutStockTest extends TestCase
         // Packed: the App already took them off the shelf, so the shelf count alone decides.
         $order->forceFill(['keep_status' => null, 'keep_stock_confirmed_at' => null, 'preparation_status' => 'packed'])->save();
         $this->assertCanAdd($variant, 5);
+
+        // W3: a legacy (ORD-01) order left "active" never holds bottles.
+        $order->forceFill(['preparation_status' => 'not_started'])->save();
+        $this->assertCanAdd($variant, 2);
+        OnlineOrder::query()->whereKey($order->id)->update(['state_model' => OnlineOrder::STATE_LEGACY]);
+        $this->assertCanAdd($variant, 5);
     }
 
     public function test_when_the_app_cannot_answer_or_the_switch_is_off_nothing_is_refused(): void

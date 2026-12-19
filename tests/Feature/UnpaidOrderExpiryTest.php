@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Actions\Orders\RecordOnlineOrderMoney;
 use App\Models\OnlineOrder;
+use App\Models\OnlineOrderPayment;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Concerns\BuildsV2Orders;
@@ -83,6 +84,65 @@ class UnpaidOrderExpiryTest extends TestCase
         $this->travel(5)->days();
         $this->sweep();
         $this->assertSame(['active', null], [$order->fresh()->lifecycle, $order->fresh()->payment_due_at]);
+    }
+
+    public function test_unpayable_drafts_past_one_batch_do_not_stop_new_orders_getting_a_deadline(): void
+    {
+        foreach (range(1, 3) as $ignored) {
+            $this->websiteDraft();
+        }
+        $order = $this->payableOrder();
+        $this->artisan('qammaris:orders:expire-unpaid', ['--chunk' => 2])->assertSuccessful();
+        $this->assertNotNull($order->fresh()->payment_due_at);
+    }
+
+    public function test_a_website_draft_left_untouched_for_seven_days_is_cancelled(): void
+    {
+        config(['orders.abandoned_draft_days' => 7]);
+        $draft = $this->websiteDraft();
+        $staffDraft = $this->v2Order('local_delivery');
+        $staffDraft->forceFill(['lifecycle' => 'draft'])->saveQuietly();
+        $touched = $this->websiteDraft();
+        $paidSome = $this->websiteDraft();
+
+        $this->travel(6)->days();
+        $touched->events()->create(['kind' => 'customer_changed', 'stage' => $touched->stage, 'actor_type' => 'customer', 'source' => 'customer', 'note' => 'Ubah alamat']);
+        // Money that came in before staff confirmed (a payable draft) is never thrown away by the sweep.
+        $paidSome->payments()->create(['type' => OnlineOrderPayment::TYPE_PAYMENT, 'amount' => '10000.00', 'method' => 'transfer', 'recorded_by' => $this->orderOwner->id]);
+        $this->sweep();
+        $this->assertSame('draft', $draft->fresh()->lifecycle);
+
+        $this->travel(2)->days();
+        $this->sweep();
+        $draft->refresh();
+        $this->assertSame(['cancelled', 'Tidak ada kelanjutan dalam 7 hari'], [$draft->lifecycle, $draft->cancel_reason]);
+        $event = $draft->events()->reorder('id', 'desc')->first();
+        $this->assertSame(['cancelled', 'system'], [$event->kind, $event->actor_type]);
+        $this->assertSame(['draft', 'draft', 'draft'], [$staffDraft->fresh()->lifecycle, $touched->fresh()->lifecycle, $paidSome->fresh()->lifecycle]);
+
+        $this->travel(6)->days();
+        $this->sweep();
+        $this->assertSame(['cancelled', 'draft'], [$touched->fresh()->lifecycle, $paidSome->fresh()->lifecycle]);
+    }
+
+    public function test_abandoned_drafts_are_kept_when_switched_off(): void
+    {
+        config(['orders.abandoned_draft_days' => 0]);
+        $draft = $this->websiteDraft();
+        $this->travel(30)->days();
+        $this->sweep();
+        $this->assertSame('draft', $draft->fresh()->lifecycle);
+    }
+
+    /** A Website draft still waiting for ongkir: it cannot be paid, so it never gets a payment deadline. */
+    private function websiteDraft(): OnlineOrder
+    {
+        $order = $this->v2Order('local_delivery');
+        $order->forceFill(['lifecycle' => 'draft', 'source' => 'website'])->saveQuietly();
+        $order = $order->fresh(['items']);
+        $this->assertFalse($order->customerCanPay());
+
+        return $order;
     }
 
     private function payableOrder(): OnlineOrder

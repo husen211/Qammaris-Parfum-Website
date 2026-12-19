@@ -76,6 +76,8 @@ return [
      */
     // ORD-15 (Owner 2026-11-11): hours an order may stay unpaid once it can be paid; then it is cancelled. 0 = off.
     'unpaid_cancel_hours' => (int) env('ORDERS_UNPAID_CANCEL_HOURS', 48),
+    // Owner 2026-12-19: days a Website draft that cannot be paid may sit with no event and no money; then cancelled. 0 = off.
+    'abandoned_draft_days' => (int) env('ORDERS_ABANDONED_DRAFT_DAYS', 7),
 
     'shipping_quotes' => [
         'enabled' => (bool) env('ORDERS_SHIPPING_QUOTES', false),
