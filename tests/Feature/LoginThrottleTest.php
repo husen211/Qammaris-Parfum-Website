@@ -205,6 +205,29 @@ class LoginThrottleTest extends TestCase
         $this->assertGuest();
     }
 
+    public function test_the_accounts_own_password_change_keeps_the_device_known(): void
+    {
+        $user = User::factory()->create(['email' => 'owner@example.com', 'password' => 'correct-password', 'role' => 'admin']);
+        $response = $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9'])
+            ->post(route('login.perform'), ['email' => $user->email, 'password' => 'correct-password']);
+        $device = $response->getCookie('qammaris_admin_device')->getValue();
+        $device = $this->withCookie('qammaris_admin_device', $device)->put(route('admin.account.password.update'), [
+            'current_password' => 'correct-password', 'password' => 'new-password-1', 'password_confirmation' => 'new-password-1',
+        ])->assertSessionHasNoErrors()->getCookie('qammaris_admin_device')->getValue();
+        $this->post(route('logout'));
+        $this->defaultCookies = [];
+
+        for ($attempt = 1; $attempt <= 10; $attempt++) {
+            $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.'.$attempt])
+                ->post(route('login.perform'), ['email' => $user->email, 'password' => 'wrong-password']);
+        }
+
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9'])->withCookie('qammaris_admin_device', $device)
+            ->post(route('login.perform'), ['email' => $user->email, 'password' => 'new-password-1'])
+            ->assertRedirect(route('admin.dashboard'));
+        $this->assertAuthenticatedAs($user);
+    }
+
     private function throttleKey(string $email): string
     {
         return Str::transliterate(Str::lower(trim($email))).'|'.self::IP_ADDRESS;

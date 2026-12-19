@@ -5,13 +5,13 @@ namespace App\Http\Controllers;
 use App\Http\Middleware\AdminMiddleware;
 use App\Models\User;
 use App\Support\AdminHome;
+use App\Support\AdminKnownDevice;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
-use Symfony\Component\HttpFoundation\Cookie;
 
 class AuthController extends Controller
 {
@@ -19,14 +19,6 @@ class AuthController extends Controller
     private const ACCOUNT_ATTEMPTS = 10;
 
     private const ACCOUNT_LOCK_SECONDS = 900;
-
-    /**
-     * W6: encrypted cookie listing the accounts (max 5) that signed in on this device, each with its auth version and a
-     * random token; such a device has its own account-lock bucket.
-     */
-    private const DEVICE_COOKIE = 'qammaris_admin_device';
-
-    private const DEVICE_COOKIE_MINUTES = 60 * 24 * 365;
 
     // Tampilkan Form Login
     public function showLoginForm()
@@ -60,7 +52,7 @@ class AuthController extends Controller
         // auth version, counts in its own bucket: a stranger's guesses cannot keep the Owner out, and guesses on that
         // device are still limited. A password reset or role change makes every device a stranger again.
         $account = User::query()->where($column, $value)->first(['id', 'auth_version']);
-        $deviceToken = $account ? $this->deviceToken($request, $account) : null;
+        $deviceToken = $account ? AdminKnownDevice::token($request, $account) : null;
         $accountKey = match (true) {
             $deviceToken !== null => 'login-device|'.hash('sha256', $account->id.'|'.$deviceToken),
             $account !== null => 'login-account|'.$account->id,
@@ -84,7 +76,7 @@ class AuthController extends Controller
             $request->session()->put(AdminMiddleware::SESSION_LAST_ACTIVITY, now()->timestamp);
 
             return redirect()->intended(AdminHome::url($user))
-                ->withCookie($this->deviceCookie($request, $user, $deviceToken ?? Str::random(40)));
+                ->withCookie(AdminKnownDevice::cookie($request, $user, $deviceToken));
         }
 
         if ($attempts === self::ACCOUNT_ATTEMPTS) {
@@ -119,40 +111,6 @@ class AuthController extends Controller
         return back()->withErrors([
             $field => "Terlalu banyak percobaan masuk. Silakan coba lagi dalam {$wait}.",
         ])->onlyInput($field);
-    }
-
-    /** @return list<array{0: string, 1: string, 2: string}> [user id, auth version, token] entries of this device */
-    private function deviceEntries(Request $request): array
-    {
-        $entries = [];
-        foreach (explode(',', (string) $request->cookie(self::DEVICE_COOKIE)) as $entry) {
-            $parts = explode('.', $entry);
-            if (count($parts) === 3 && $parts[2] !== '') {
-                $entries[] = $parts;
-            }
-        }
-
-        return $entries;
-    }
-
-    private function deviceToken(Request $request, User $account): ?string
-    {
-        foreach ($this->deviceEntries($request) as [$id, $version, $token]) {
-            if ($id === (string) $account->id && $version === (string) (int) ($account->auth_version ?? 1)) {
-                return $token;
-            }
-        }
-
-        return null;
-    }
-
-    private function deviceCookie(Request $request, User $user, string $token): Cookie
-    {
-        $entries = array_filter($this->deviceEntries($request), fn ($entry) => $entry[0] !== (string) $user->id);
-        $entries[] = [(string) $user->id, (string) (int) ($user->auth_version ?? 1), $token];
-        $value = implode(',', array_map(fn ($entry) => implode('.', $entry), array_slice(array_values($entries), -5)));
-
-        return cookie(self::DEVICE_COOKIE, $value, self::DEVICE_COOKIE_MINUTES, httpOnly: true);
     }
 
     private function throttleKey(Request $request, string $identifier): string
