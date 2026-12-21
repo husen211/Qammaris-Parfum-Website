@@ -35,7 +35,8 @@ final class MetaCatalogFeed
     /**
      * CAT-GOOGLE-02: in-store availability for the one physical store (free local listings on Google Maps). Price and
      * the rest come from the product file. Only App-linked products are listed: their Tersedia/Habis is the store's
-     * shelf stock, while a manual Website product's status is set by hand and may not be on the shelf.
+     * shelf stock, while a manual Website product's status is set by hand and may not be on the shelf. A linked product
+     * whose status is unknown is left out too (CAT-GOOGLE-03): the product page claims nothing for it either.
      */
     public const GOOGLE_LOCAL_COLUMNS = ['store_code', 'id', 'availability'];
 
@@ -196,7 +197,7 @@ final class MetaCatalogFeed
             'size' => $offer->volume > 0 ? $offer->volume.' ml' : '',
             'product_type' => $this->text((string) $product->category?->name, 750),
             'google_product_category' => self::GOOGLE_CATEGORY,
-            'in_store' => $product->availability_source === 'qammaris_app' ? '1' : '',
+            'in_store' => CatalogAvailability::storeStatus($product) !== null ? '1' : '',
         ];
     }
 

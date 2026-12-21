@@ -130,6 +130,8 @@ class MetaCatalogFeedTest extends TestCase
         $this->product('Inception 100ml', ['availability_status' => Product::AVAILABILITY_SOLD_OUT, 'availability_source' => 'qammaris_app']);
         $this->product('Online only 50ml', ['availability_source' => 'manual', 'availability_checked_at' => now()]);
         $this->product('Tester Khamrah 100ml', ['availability_source' => 'qammaris_app']);
+        // CAT-GOOGLE-03: an unknown status claims nothing on the product page, so it claims nothing for the store either.
+        $this->product('Unknown shelf 50ml', ['availability_status' => Product::AVAILABILITY_UNKNOWN, 'availability_source' => 'qammaris_app']);
 
         $this->get('/feeds/google-local-inventory.txt')->assertStatus(503);
         $this->artisan('qammaris:catalog-images')->assertSuccessful();
@@ -144,7 +146,7 @@ class MetaCatalogFeedTest extends TestCase
         $google = $this->parse($this->get('/feeds/google-merchant.txt')->getContent(), "\t");
 
         $this->assertSame(MetaCatalogFeed::GOOGLE_LOCAL_COLUMNS, array_keys($local[0]));
-        $this->assertCount(3, $google);
+        $this->assertCount(4, $google);
         // Only App-linked products: their status is the store shelf; a manual Website product may not be in the store.
         $this->assertSame(array_slice(array_column($google, 'id'), 0, 2), array_column($local, 'id'), 'testers stay out');
         $this->assertSame(['in_stock', 'out_of_stock'], array_column($local, 'availability'));
