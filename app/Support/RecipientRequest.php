@@ -7,6 +7,7 @@ use App\Models\OnlineOrder;
 /**
  * Card #211 (Owner 2026-12-06): the WhatsApp message staff send to ask a customer for the recipient data. One short
  * labelled line per item, so the customer copies it and fills it in; it is read by a person, not by the form.
+ * Staff type the answers, the paperbag choice included, into the fields below it.
  */
 final class RecipientRequest
 {
@@ -37,9 +38,18 @@ final class RecipientRequest
         foreach (self::ASKS[$kind] as $label) {
             $lines[] = $label.':';
         }
+        $lines[] = self::paperbagAsk();
         array_push($lines, '', self::CLOSINGS[$kind]);
 
         return implode("\n", $lines);
+    }
+
+    /** ORD-36 (Owner 2026-12-21): every order needs the paperbag choice, so the customer is asked it with its price. */
+    private static function paperbagAsk(): string
+    {
+        $fee = (int) config('orders.paperbag_fee');
+
+        return 'Paperbag'.($fee > 0 ? ' '.Rupiah::format($fee) : '').' (pakai/tidak):';
     }
 
     /** The message for each choice of "cara menerima" ('' = nothing chosen yet), for the page to show and copy. */

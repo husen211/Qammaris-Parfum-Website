@@ -20,7 +20,7 @@
     </summary>
     <div class="pb-3">
         <label for="recipient-ask-message" class="block text-sm text-gray-600">Pesan WhatsApp siap kirim. Isinya mengikuti cara menerima yang dipilih.</label>
-        <textarea id="recipient-ask-message" readonly rows="8" data-ask-message class="mt-2 w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2.5 text-sm leading-6 focus:border-black focus:outline-none focus:ring-2 focus:ring-black/10">{{ $askMessages[old('fulfillment', '')] ?? $askMessages[''] }}</textarea>
+        <textarea id="recipient-ask-message" readonly rows="9" data-ask-message class="mt-2 w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2.5 text-sm leading-6 focus:border-black focus:outline-none focus:ring-2 focus:ring-black/10">{{ $askMessages[old('fulfillment', '')] ?? $askMessages[''] }}</textarea>
         <div class="mt-2 flex flex-wrap items-center gap-2">
             <button type="button" hidden data-ask-copy class="{{ $askButton }}">Salin pesan</button>
             <a data-ask-whatsapp @if ($askUrl) href="{{ $askUrl }}" @else hidden @endif target="_blank" rel="noopener noreferrer" class="{{ $askButton }}">Buka WhatsApp<span class="sr-only"> (tab baru)</span></a>
