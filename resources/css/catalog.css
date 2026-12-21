@@ -483,6 +483,29 @@ select.catalog-filter-control {
     display: none;
 }
 
+/* CAT-SOLDOUT-01: a sold-out photo is greyed and labelled; filter (not opacity) so the balanced canvas swap keeps working. */
+.catalog-card[data-effective-availability="sold_out"] :is(.catalog-media__image, .catalog-media__balanced) {
+    filter: grayscale(1) opacity(.45);
+}
+
+.catalog-media__sold-out {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    /* Above the balanced canvas, which is appended after this label. */
+    z-index: 1;
+    transform: translate(-50%, -50%);
+    padding: 7px 16px;
+    background: var(--color-brand-black);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
 .catalog-card__details {
     display: flex;
     flex: 1;

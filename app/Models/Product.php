@@ -224,6 +224,14 @@ class Product extends Model
     }
 
     /**
+     * CAT-SOLDOUT-01 (Owner 2026-12-21): sold-out products come after every other product in public lists.
+     */
+    public function scopeSoldOutLast($query)
+    {
+        return $query->orderByRaw('CASE WHEN products.availability_status = ? THEN 1 ELSE 0 END', [self::AVAILABILITY_SOLD_OUT]);
+    }
+
+    /**
      * ORD-12: admin orders also accept an App draft the App still shows, so a product can be sold before its photo.
      */
     public function scopeOrderableByAdmin($query)

@@ -77,6 +77,9 @@ class ProductController extends Controller
             $this->applyAvailabilityFilter($query, $catalogState->availability);
         }
 
+        // CAT-SOLDOUT-01: ahead of search relevance and every sort, so sold-out products fill the last pages.
+        $query->soldOutLast();
+
         if ($catalogState->search !== null) {
             $query->search($catalogState->search, $catalogState->sort === ProductCatalogState::DEFAULT_SORT);
         }
@@ -113,6 +116,7 @@ class ProductController extends Controller
             ->published()
             ->where('brand_id', $product->brand_id)
             ->where('id', '!=', $product->id)
+            ->soldOutLast()
             ->orderByDesc('is_best_seller')
             ->orderByDesc('id')
             ->take(4)

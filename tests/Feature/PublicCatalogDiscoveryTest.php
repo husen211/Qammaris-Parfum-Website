@@ -339,6 +339,52 @@ class PublicCatalogDiscoveryTest extends TestCase
         $this->assertSame([100000, 189000], array_slice($low, 0, 2));
     }
 
+    public function test_sold_out_products_come_last_in_every_sort_search_and_page(): void
+    {
+        // CAT-SOLDOUT-01 (Owner 2026-12-21): a sold-out product never leads, whatever would otherwise rank it first.
+        $soldOut = ['availability_status' => Product::AVAILABILITY_SOLD_OUT];
+        $soldOutBestSeller = $this->createProduct('Amber', $soldOut + ['is_best_seller' => true, 'view_count' => 99], price: 50000);
+        $ready = $this->createProduct('Amber Night', ['availability_status' => Product::AVAILABILITY_AVAILABLE, 'availability_checked_at' => now()], price: 200000);
+        $unknown = $this->createProduct('Amber Unknown', ['published_at' => now()->subDay()], price: 300000);
+        $soldOutOrdinary = $this->createProduct('Amber Gone', $soldOut + ['published_at' => now()->addMinute()], price: 900000);
+        $ids = fn (array $query) => $this->get(route('products.index', $query))->viewData('products')->pluck('id')->all();
+
+        $this->assertSame([$ready->id, $unknown->id, $soldOutBestSeller->id, $soldOutOrdinary->id], $ids([]));
+        $this->assertSame([$ready->id, $unknown->id, $soldOutOrdinary->id, $soldOutBestSeller->id], $ids(['sort' => 'latest']));
+        $this->assertSame([$ready->id, $unknown->id, $soldOutBestSeller->id, $soldOutOrdinary->id], $ids(['sort' => 'price_low']));
+        $this->assertSame([$unknown->id, $ready->id, $soldOutOrdinary->id, $soldOutBestSeller->id], $ids(['sort' => 'price_high']));
+        $this->assertSame([$unknown->id, $ready->id, $soldOutBestSeller->id, $soldOutOrdinary->id], $ids(['sort' => 'popular']));
+        // The exact name match is sold out, so the partial matches that can be bought come first.
+        $this->assertSame([$soldOutBestSeller->id, $soldOutOrdinary->id], array_slice($ids(['search' => 'Amber']), 2));
+        $this->assertNotContains($soldOutBestSeller->id, array_slice($ids(['search' => 'Amber']), 0, 2));
+        // Still listed, and the Habis filter still finds them.
+        $this->assertEqualsCanonicalizing([$soldOutBestSeller->id, $soldOutOrdinary->id], $ids(['availability' => 'sold_out']));
+
+        foreach (range(1, 23) as $index) {
+            $this->createProduct('Filler '.$index, ['published_at' => now()->subDays(2)]);
+        }
+        $firstPage = $ids([]);
+        $this->assertCount(24, $firstPage);
+        $this->assertNotContains($soldOutBestSeller->id, $firstPage);
+        $this->assertNotContains($soldOutOrdinary->id, $firstPage);
+        $this->assertSame([$soldOutBestSeller->id, $soldOutOrdinary->id], array_slice($ids(['page' => 2]), -2));
+
+        // Back in stock: the best seller leads again.
+        $soldOutBestSeller->update(['availability_status' => Product::AVAILABILITY_AVAILABLE, 'availability_checked_at' => now()]);
+        $this->assertSame($soldOutBestSeller->id, $ids([])[0]);
+    }
+
+    public function test_related_products_show_sold_out_last(): void
+    {
+        $current = $this->createProduct('Current');
+        $soldOut = $this->createProduct('Related Gone', ['availability_status' => Product::AVAILABILITY_SOLD_OUT, 'is_best_seller' => true]);
+        $older = $this->createProduct('Related Older');
+        $newer = $this->createProduct('Related Newer');
+
+        $related = $this->get(route('products.show', $current->slug))->assertOk()->viewData('relatedProducts');
+        $this->assertSame([$newer->id, $older->id, $soldOut->id], $related->pluck('id')->all());
+    }
+
     public function test_price_filter_accepts_thousands_separators(): void
     {
         $this->createProduct('Under Range', [], 150000);

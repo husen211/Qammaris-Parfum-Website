@@ -89,6 +89,24 @@ class HomeBestSellersTest extends TestCase
         $this->assertSame(2, substr_count($response->getContent(), '<h3 class="catalog-card__name">'));
     }
 
+    public function test_sold_out_best_sellers_only_follow_the_ready_ones(): void
+    {
+        // CAT-SOLDOUT-01: ready best sellers fill the rail first; sold-out ones close it when fewer than 10 are ready.
+        $soldOut = collect(range(1, 3))->map(fn ($index) => $this->product('Gone '.$index, ['availability_status' => Product::AVAILABILITY_SOLD_OUT]));
+        $ready = collect(range(1, 8))->map(fn ($index) => $this->product('Ready '.$index));
+        foreach (range(0, 8) as $day) {
+            $this->travelTo(Carbon::parse('2026-10-06 10:00:00', 'Asia/Makassar')->addDays($day));
+            $shown = $this->get(route('home'))->viewData('bestSellers')->pluck('id');
+            $this->assertCount(10, $shown);
+            $this->assertEqualsCanonicalizing($ready->pluck('id')->all(), $shown->take(8)->all());
+            $this->assertCount(2, $shown->slice(8)->intersect($soldOut->pluck('id')));
+        }
+
+        $this->product('Ready 9');
+        $this->product('Ready 10');
+        $this->assertEmpty($this->get(route('home'))->viewData('bestSellers')->pluck('id')->intersect($soldOut->pluck('id')));
+    }
+
     public function test_empty_selection_does_not_promote_unmarked_or_draft_products(): void
     {
         $this->product('Not Marked', ['is_best_seller' => false]);
