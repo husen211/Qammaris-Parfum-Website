@@ -29,7 +29,7 @@ class OnlineOrderStaffController extends Controller
             'order' => $order,
             'token' => $token,
             'timeline' => OnlineOrderTimeline::items($order, 'staff'),
-            'customerChatUrl' => $order->customer_phone ? $whatsApp->textUrl($order->customer_phone, 'Halo Kak '.$whatsApp->plainText((string) $order->customer_name).', kami dari Qammaris terkait pesanan '.$order->code.'.') : null,
+            'customerChatUrl' => $order->customer_phone ? $whatsApp->textUrl($order->customer_phone, $whatsApp->customerGreeting($order->customer_name).', kami dari Qammaris terkait pesanan '.$order->code.'.') : null,
             'staffStep' => in_array($order->nextStage(), [OnlineOrder::STAGE_SHIPPED, OnlineOrder::STAGE_COMPLETED], true)
                 && $order->stepIndex() >= $order->stepIndex(OnlineOrder::STAGE_PAID),
         ]));

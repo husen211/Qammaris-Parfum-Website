@@ -225,6 +225,7 @@ Keputusan Owner 2026-10-07; implementasi belum dirilis. [ADR-048](../architectur
 - Ongkir memisahkan sisi customer (ditambahkan ke transfer / bayar ke driver / gratis) dari dana toko ke driver (cash kasir / GoPay staf dari admin / talangan staf → diganti admin).
 - **Kasir (Owner 2026-12-02, [POS-02](../planning/BACKLOG.md#pos-02--majoo-leaves-the-payment-flow-at-the-pos-cutover--in_review), [ADR-063](../architecture/decisions/ADR-063-majoo-switch-removed-after-cutover.md)):** sebelum pindah ke Qammaris POS (data dipindah malam 12–13 Des 2026), Majoo dipakai untuk QRIS, member, struk, dan poin, dan website hanya menandai "Sudah dicatat di Majoo". **Sejak pindah:** pesanan Website yang dibayar hanya ditandai Lunas di Website dan **tidak dicatat di POS**; tidak ada lagi tanda atau centang Majoo. Pesanan lama yang sudah bertanda Majoo tetap menyimpan tanda itu (App memakainya agar stok tidak terpotong dua kali).
 - Pesan grup disalin manual, tidak dikirim otomatis. Customer tidak melihat nama staf, talangan, atau catatan internal.
+- **Sapaan pesan WhatsApp ke customer (WA-GREET-01, Owner 2026-12-21):** pesan yang menyebut nama menyapa "Halo {nama}" persis seperti nama tersimpan, tanpa tambahan "Kak", "Pak", atau "Bu", karena sapaan itu biasanya sudah ada di namanya ("Halo Pak Abdul Rahman", bukan "Halo Kak Pak Abdul Rahman"). Sama dengan aturan Qammaris App. "Halo Kak" hanya dipakai bila namanya belum ada.
 
 ## Akses admin dan data pelanggan (ORD-02a, branch review)
 
