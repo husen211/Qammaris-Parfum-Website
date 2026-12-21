@@ -325,6 +325,55 @@ class PublicProductDetailTrustTest extends TestCase
         $this->assertStringNotContainsString('Pemeriksaan terakhir', $section);
     }
 
+    public function test_app_linked_product_states_the_store_stock_and_links_the_store(): void
+    {
+        $available = $this->createProduct('Store Shelf Detail', [
+            'availability_source' => 'qammaris_app', 'availability_status' => Product::AVAILABILITY_AVAILABLE,
+        ]);
+        $soldOut = $this->createProduct('Store Empty Detail', [
+            'availability_source' => 'qammaris_app', 'availability_status' => Product::AVAILABILITY_SOLD_OUT,
+        ]);
+        $this->createOffer($available);
+        $this->createOffer($soldOut);
+
+        $this->get(route('products.show', $available))->assertOk()
+            ->assertSee('data-detail-store="Tersedia"', false)
+            ->assertSeeInOrder(['Tersedia juga di', 'href="'.route('store.location').'"', 'toko Qammaris Palu'], false);
+        $this->get(route('products.show', $soldOut))->assertOk()
+            ->assertSee('data-detail-store="Habis"', false)
+            ->assertSee('Habis juga di');
+    }
+
+    public function test_store_stock_line_is_only_shown_where_the_status_is_the_store_shelf(): void
+    {
+        $manual = $this->createProduct('Manual Shelf Detail', [
+            'availability_status' => Product::AVAILABILITY_AVAILABLE, 'availability_checked_at' => now(),
+        ]);
+        $tester = $this->createProduct('Tester Shelf Detail', [
+            'availability_source' => 'qammaris_app', 'availability_status' => Product::AVAILABILITY_AVAILABLE,
+        ]);
+        $unknown = $this->createProduct('Unknown Shelf Detail', [
+            'availability_source' => 'qammaris_app', 'availability_status' => Product::AVAILABILITY_UNKNOWN,
+        ]);
+        foreach ([$manual, $tester, $unknown] as $product) {
+            $this->createOffer($product);
+            $this->get(route('products.show', $product))->assertOk()->assertDontSee('data-detail-store', false);
+        }
+    }
+
+    public function test_store_stock_line_stays_while_the_app_feed_is_stale_like_the_google_file(): void
+    {
+        $stale = $this->createProduct('Stale Shelf Detail', [
+            'availability_source' => 'qammaris_app', 'availability_status' => Product::AVAILABILITY_AVAILABLE,
+        ]);
+        $this->createOffer($stale);
+
+        DB::table('qammaris_app_sync_states')->where('id', 'products')->update(['last_synced_at' => now()->subDay()]);
+        $this->get(route('products.show', $stale))->assertOk()
+            ->assertSee('Tersedia · stok belum diperbarui')
+            ->assertSee('data-detail-store="Tersedia"', false);
+    }
+
     public function test_related_section_is_absent_when_no_other_visible_same_brand_product_exists(): void
     {
         $product = $this->createProduct('Only Visible Detail');

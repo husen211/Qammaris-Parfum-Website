@@ -47,6 +47,34 @@ final class CatalogAvailability
         return 'Stok dicek manual oleh admin, bukan real-time. Admin mengonfirmasi ulang saat memproses pesanan.';
     }
 
+    /**
+     * CAT-GOOGLE-03: whether Tersedia/Habis is the Palu store's shelf stock. True for App-linked products that are not
+     * testers; a manual product's status is set by hand and may not be on the shelf.
+     */
+    public static function followsStore(Product $product): bool
+    {
+        return $product->availability_source === 'qammaris_app' && ! MetaCatalogFeed::isTester((string) $product->name);
+    }
+
+    /**
+     * CAT-GOOGLE-03: the store's status for the product page line "… juga di toko Qammaris Palu". The Google local
+     * inventory file lists exactly the products this returns a value for, with the same value, so the page and the
+     * file never disagree (a stale App feed keeps the last status on both, as the Website itself does). Null when
+     * nothing is claimed: a product that does not follow the store, or an unknown status.
+     */
+    public static function storeStatus(Product $product): ?string
+    {
+        if (! self::followsStore($product)) {
+            return null;
+        }
+
+        return match ($product->effective_availability) {
+            Product::AVAILABILITY_AVAILABLE => 'Tersedia',
+            Product::AVAILABILITY_SOLD_OUT => 'Habis',
+            default => null,
+        };
+    }
+
     /** Stale feed, or this product's newest App row was skipped as unreadable (W2), so its status may be old. */
     public static function isStale(Product $product): bool
     {

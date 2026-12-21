@@ -35,6 +35,7 @@
         $availability['detail'] = $effectiveAvailability === \App\Models\Product::AVAILABILITY_UNKNOWN
             ? 'Tanyakan melalui WhatsApp.' : '';
     }
+    $storeStatus = \App\Support\CatalogAvailability::storeStatus($product);
     $availabilityCheckedLabel = ! $managedByApp && $product->availability_checked_at
         ? $product->availability_checked_at->locale('id')->diffForHumans()
         : null;
@@ -218,6 +219,12 @@
                                     @if ($availabilityCheckedLabel && $effectiveAvailability !== \App\Models\Product::AVAILABILITY_UNKNOWN)
                                         <span class="block">Pemeriksaan terakhir {{ $availabilityCheckedLabel }}.</span>
                                     @endif
+                                </p>
+                            @endif
+                            {{-- CAT-GOOGLE-03: in-store availability and the store, as Google's local listings require on the product page. --}}
+                            @if ($storeStatus)
+                                <p class="mt-0.5 text-xs leading-5 text-gray-500" data-detail-store="{{ $storeStatus }}">
+                                    {{ $storeStatus }} juga di <a href="{{ route('store.location') }}" class="-my-3.5 inline-block py-3.5 text-brand-black underline decoration-gray-300 underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black">toko Qammaris Palu</a>
                                 </p>
                             @endif
                         </div>
