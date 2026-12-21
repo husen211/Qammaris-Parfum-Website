@@ -17,6 +17,10 @@
                 data-fallback-src="{{ asset('images/product-placeholder.svg') }}">
             {{-- SEO-01: the placeholder text exists in the HTML only when the card has no photo; a failed load adds it. --}}
             <span class="catalog-media__fallback" data-image-fallback @if ($hasImage) hidden @endif>{{ $hasImage ? '' : 'Foto sedang dilengkapi' }}</span>
+            {{-- CAT-SOLDOUT-01: the status line below already says it for screen readers. --}}
+            @if ($availability === \App\Models\Product::AVAILABILITY_SOLD_OUT)
+                <span class="catalog-media__sold-out" aria-hidden="true">Habis</span>
+            @endif
         </div>
         <div class="catalog-card__details">
             <div class="catalog-card__brand-row">

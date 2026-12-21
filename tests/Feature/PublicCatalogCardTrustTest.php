@@ -116,6 +116,22 @@ class PublicCatalogCardTrustTest extends TestCase
             ->assertSee(route('products.show', $soldOut->slug), false);
     }
 
+    public function test_only_a_sold_out_card_carries_the_photo_label(): void
+    {
+        // CAT-SOLDOUT-01: the grey photo and its label hang on the card's availability attribute.
+        $ready = $this->createProduct('Ready Product', ['availability_status' => Product::AVAILABILITY_AVAILABLE, 'availability_checked_at' => now()]);
+        $this->createOffer($ready, volume: 100, price: 250000);
+        $label = '<span class="catalog-media__sold-out" aria-hidden="true">Habis</span>';
+        $this->get(route('products.index'))->assertOk()->assertDontSee($label, false);
+
+        $soldOut = $this->createProduct('Sold Out Product', ['availability_status' => Product::AVAILABILITY_SOLD_OUT]);
+        $this->createOffer($soldOut, volume: 100, price: 250000);
+        $html = $this->get(route('products.index'))->assertOk()->getContent();
+        $this->assertSame(1, substr_count($html, $label));
+        $this->assertLessThan(strpos($html, $label), strpos($html, 'data-effective-availability="sold_out"'));
+        $this->assertLessThan(strpos($html, 'data-effective-availability="sold_out"'), strpos($html, 'data-effective-availability="available"'));
+    }
+
     public function test_best_seller_and_loading_hints_are_presented_without_duplicate_card_actions(): void
     {
         $products = collect(range(1, 5))->map(function (int $index): Product {

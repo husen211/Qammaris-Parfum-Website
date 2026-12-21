@@ -40,6 +40,10 @@ Open limits after this reconciliation (none blocks current use):
 | TEST-MYSQL-02 | `ProductSeeder` fails on duplicate SKU `AFNAN-9PM-50ML` (local seeding only) |
 | P9-01 | Limits listed in its own section |
 
+## CAT-SOLDOUT-01 — Sold-out products greyed and sorted last — IN_REVIEW
+
+Owner 2026-12-21 (project thread "Tandai produk habis di katalog Website", card #299): after testing the storefront, a sold-out product was easy to miss (only a small "Habis" under the price) and sold-out best sellers led the first catalog page. Now a sold-out card has a grey photo with "Habis" written across it, and sold-out products come after every other product in the catalog, collection and brand pages, search results and every sort, so they only appear on the last pages; a product that is ready again returns to its normal place by itself. Related products list ready ones first, and the homepage Produk Terlaris rail shows sold-out best sellers only when fewer than 10 are ready. Rules in [BUSINESS_RULES](../product/BUSINESS_RULES.md#katalog-search-dan-beranda), [ADR-072](../architecture/decisions/ADR-072-sold-out-products-sort-last.md). Branch `claude/project-thread-quz6ez`; `PublicCatalogDiscoveryTest`, `PublicCatalogCardTrustTest`, `HomeBestSellersTest`. No migration, no data change. Screenshots 390 and 1440: [docs/verification/cat-soldout-01](../verification/cat-soldout-01/README.md). Agent's choices the Owner may change: the rule also applies when the visitor picks a price or newest sort and in search; the product page photo is unchanged. Not checked: real phone, production.
+
 ## BUG-SWEEP-2026-12 — Website bug sweep of 2026-12-19 — IN_REVIEW
 
 Owner 2026-12-19 ("oke gass fix", project thread "Perbaiki temuan bug Website"): fixes from the read-only sweep (findings W1–W14, report in the project). Released, each QC'd and merged after green CI:

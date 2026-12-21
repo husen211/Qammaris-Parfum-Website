@@ -16,20 +16,27 @@ class HomeController extends Controller
 
     public function index()
     {
-        $eligibleIds = Product::query()
+        $eligible = Product::query()
             ->published()
             ->bestSellers()
             ->orderBy('id')
-            ->pluck('id');
+            ->pluck('availability_status', 'id');
 
         $bestSellers = collect();
-        if ($eligibleIds->isNotEmpty()) {
+        if ($eligible->isNotEmpty()) {
             // Rotate one place per Palu calendar day; requests never mutate merchandising data.
             $today = now('Asia/Makassar')->startOfDay();
             $dayIndex = (int) $today->copy()->setDate(2000, 1, 1)->diffInDays($today);
-            $offset = $dayIndex % $eligibleIds->count();
-            $selectedIds = $eligibleIds->slice($offset)
-                ->concat($eligibleIds->take($offset))
+            $rotate = function (Collection $ids) use ($dayIndex): Collection {
+                $offset = $ids->isEmpty() ? 0 : $dayIndex % $ids->count();
+
+                return $ids->slice($offset)->concat($ids->take($offset));
+            };
+            // CAT-SOLDOUT-01: sold-out best sellers only follow the ready ones, so they show when fewer than 10 are ready.
+            [$soldOutIds, $readyIds] = $eligible->keys()
+                ->partition(fn ($id) => $eligible[$id] === Product::AVAILABILITY_SOLD_OUT);
+            $selectedIds = $rotate($readyIds->values())
+                ->concat($rotate($soldOutIds->values()))
                 ->take(10)
                 ->values();
             $positions = $selectedIds->flip();
