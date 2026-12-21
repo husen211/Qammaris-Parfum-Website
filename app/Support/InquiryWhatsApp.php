@@ -173,7 +173,7 @@ final class InquiryWhatsApp
         $driver = $this->plainText((string) ($booking['driver_name'] ?? '')).(! empty($booking['driver_plate']) ? ' ('.$this->plainText($booking['driver_plate']).')' : '');
 
         return implode("\n", array_filter([
-            'Halo Kak '.$this->plainText((string) $order->customer_name).',',
+            $this->customerGreeting($order->customer_name).',',
             $onTheWay
                 ? 'pesanan Qammaris '.$order->code.' sedang diantar '.$courier.'.'
                 : 'kurir '.$courier.' untuk pesanan Qammaris '.$order->code.' sudah ditemukan dan sedang menuju toko.',
@@ -238,6 +238,17 @@ final class InquiryWhatsApp
     private function normalizeNumber(?string $number): ?string
     {
         return PhoneNumber::normalize($number);
+    }
+
+    /**
+     * WA-GREET-01 (Owner 2026-12-21): the saved name already carries Pak/Bu/Kak, so the greeting adds none
+     * ("Halo Pak Abdul Rahman", never "Halo Kak Pak Abdul Rahman"). "Kak" only stands in for a missing name.
+     */
+    public function customerGreeting(?string $name): string
+    {
+        $name = $this->plainText((string) $name);
+
+        return 'Halo '.($name !== '' ? $name : 'Kak');
     }
 
     public function plainText(string $value): string

@@ -106,7 +106,7 @@ class AdminOnlineOrderV2Controller extends Controller
             'groupShareUrl' => $whatsApp->shareUrl($groupMessage),
             'inviteMessage' => $inviteMessage,
             'inviteUrl' => $order->customer_phone ? $whatsApp->textUrl($order->customer_phone, $inviteMessage) : $whatsApp->shareUrl($inviteMessage),
-            'customerChatUrl' => $order->customer_phone ? $whatsApp->textUrl($order->customer_phone, 'Halo Kak, terkait pesanan Qammaris '.$order->code.'.') : null,
+            'customerChatUrl' => $order->customer_phone ? $whatsApp->textUrl($order->customer_phone, $whatsApp->customerGreeting($order->customer_name).', terkait pesanan Qammaris '.$order->code.'.') : null,
             'customerMatches' => $order->customer_id ? collect() : $this->customers->matches($order->customer_phone),
             'courierCost' => $courierCost,
             'courierCostPayers' => $shipped ? OnlineOrderFulfillment::courierCostPayers($viewer, $courierCost) : [],
