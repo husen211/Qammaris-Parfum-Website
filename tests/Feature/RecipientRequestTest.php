@@ -35,6 +35,7 @@ class RecipientRequestTest extends TestCase
             'Nama penerima:',
             'No. HP/WA:',
             'Alamat lengkap:',
+            'Paperbag Rp 4.000 (pakai/tidak):',
             '',
             'Sekalian kirim Sharelok lokasinya ya, Kak. Terima kasih.',
         ]);
@@ -52,9 +53,17 @@ class RecipientRequestTest extends TestCase
             '',
             'Nama penerima:',
             'No. HP/WA:',
+            'Paperbag Rp 4.000 (pakai/tidak):',
             '',
             'Terima kasih, Kak.',
         ]), RecipientRequest::message('pickup'));
+
+        // The price follows the paperbag fee; without a fee the line only asks the choice.
+        config(['orders.paperbag_fee' => 5000]);
+        $this->assertStringContainsString("\nPaperbag Rp 5.000 (pakai/tidak):\n", RecipientRequest::message('pickup'));
+        config(['orders.paperbag_fee' => 0]);
+        $this->assertStringContainsString("\nPaperbag (pakai/tidak):\n", RecipientRequest::message('pickup'));
+        config(['orders.paperbag_fee' => 4000]);
 
         // Luar kota: address and postcode, no Sharelok.
         $this->assertSame(implode("\n", [
@@ -64,6 +73,7 @@ class RecipientRequestTest extends TestCase
             'No. HP/WA:',
             'Alamat lengkap:',
             'Kode pos:',
+            'Paperbag Rp 4.000 (pakai/tidak):',
             '',
             'Terima kasih, Kak.',
         ]), RecipientRequest::message('intercity'));
