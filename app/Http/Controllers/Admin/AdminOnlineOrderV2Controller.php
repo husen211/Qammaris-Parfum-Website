@@ -13,6 +13,7 @@ use App\Actions\Orders\OnlineOrderDetails;
 use App\Actions\Orders\OnlineOrderFulfillment;
 use App\Actions\Orders\RecordOnlineOrderMoney;
 use App\Actions\Orders\ShippingQuotes;
+use App\Actions\Orders\StaffShippingQuotes;
 use App\Exceptions\InvalidOrderTransition;
 use App\Exceptions\OnlineOrderRejected;
 use App\Exceptions\OrderRevisionConflict;
@@ -24,7 +25,6 @@ use App\Http\Requests\Cart\CheckoutRequest;
 use App\Models\Customer;
 use App\Models\OnlineOrder;
 use App\Models\OnlineOrderIssue;
-use App\Models\ProductVariant;
 use App\Models\StorePaymentAccount;
 use App\Services\QammarisAppClient;
 use App\Support\DeliveryPin;
@@ -37,6 +37,8 @@ use App\Support\OnlineOrderStepper;
 use App\Support\OrderActor;
 use App\Support\OrderApi\AppEmployees;
 use App\Support\OrderTaskLink;
+use App\Support\OwnerApi\OrderData;
+use App\Support\OwnerApi\OwnerApi;
 use App\Support\PhoneNumber;
 use App\Support\RecipientRequest;
 use App\Support\Rupiah;
@@ -54,6 +56,8 @@ use RuntimeException;
 /**
  * Admin PWA screens for V2 orders (ORD-02d). Every change goes through the V2 domain operations; the ORD-01
  * workflow is never used for a V2 order. Each form posts the revision it was rendered with.
+ *
+ * OWNER-API-01: the changes in routes/order-actions.php also answer the Owner's assistant, with data instead of a page.
  */
 class AdminOnlineOrderV2Controller extends Controller
 {
@@ -189,7 +193,7 @@ class AdminOnlineOrderV2Controller extends Controller
         return response()->json(['whatsapp_url' => RecipientRequest::whatsappUrl($data['phone'] ?? null, $data['fulfillment'] ?? null)]);
     }
 
-    public function updateDetails(OnlineOrderV2DetailsRequest $request, OnlineOrder $order): RedirectResponse
+    public function updateDetails(OnlineOrderV2DetailsRequest $request, OnlineOrder $order): RedirectResponse|JsonResponse
     {
         return $this->attempt($order, 'detail', fn () => $this->details->updateByAdmin($order, (int) $request->validated('revision'), $request->user(), $request->safe()->except('revision')), $this->saved($order, 'Detail pesanan disimpan.'));
     }
@@ -198,7 +202,7 @@ class AdminOnlineOrderV2Controller extends Controller
      * MEMBER-03: who ordered, when that is not the recipient. "Ya" in the points box sends the order's own buyer back: staff
      * matched that number with the chat. A name is asked in the form, because Qammaris App makes no member without one.
      */
-    public function updateBuyer(Request $request, OnlineOrder $order): RedirectResponse
+    public function updateBuyer(Request $request, OnlineOrder $order): RedirectResponse|JsonResponse
     {
         $matched = $request->input('_section') === 'poin-member';
         if (is_string($request->input('buyer_phone'))) {
@@ -218,12 +222,12 @@ class AdminOnlineOrderV2Controller extends Controller
             $this->saved($order, $matched ? 'Nomor pemesan cocok.' : 'Pemesan disimpan.'));
     }
 
-    public function regenerateCustomerLink(Request $request, OnlineOrder $order): RedirectResponse
+    public function regenerateCustomerLink(Request $request, OnlineOrder $order): RedirectResponse|JsonResponse
     {
         return $this->attempt($order, 'link', fn () => $this->details->regenerateCustomerLink($order, $request->user()), 'Link customer baru dibuat (berlaku 7 hari); link lama tidak berlaku.');
     }
 
-    public function recordPayment(Request $request, OnlineOrder $order): RedirectResponse
+    public function recordPayment(Request $request, OnlineOrder $order): RedirectResponse|JsonResponse
     {
         // POS-02 (ADR-063): Majoo is required only while the store still uses that cashier.
         $majoo = (bool) config('orders.majoo_cashier');
@@ -250,18 +254,18 @@ class AdminOnlineOrderV2Controller extends Controller
     }
 
     /** ORD-04: Staff Order accepts a website checkout after the WhatsApp chat. */
-    public function confirmWebsite(Request $request, OnlineOrder $order): RedirectResponse
+    public function confirmWebsite(Request $request, OnlineOrder $order): RedirectResponse|JsonResponse
     {
         return $this->attempt($order, 'konfirmasi', fn () => $this->fulfillment->confirmWebsiteOrder($order, $this->revision($request), $this->actor($request)),
             fn (OnlineOrder $confirmed): string => 'Pesanan dikonfirmasi. Lanjutkan ke '.($confirmed->payment_status === 'paid' ? 'packing' : 'pembayaran').'.');
     }
 
-    public function startPreparation(Request $request, OnlineOrder $order): RedirectResponse
+    public function startPreparation(Request $request, OnlineOrder $order): RedirectResponse|JsonResponse
     {
         return $this->attempt($order, 'packing', fn () => $this->fulfillment->startPreparation($order, $this->revision($request), $this->actor($request)), 'Pesanan ditandai sedang disiapkan.');
     }
 
-    public function pack(Request $request, OnlineOrder $order): RedirectResponse
+    public function pack(Request $request, OnlineOrder $order): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer'], 'packed' => ['required', 'array'], 'packed.*' => ['nullable', 'integer', 'min:0', 'max:99']],
             ['packed.required' => 'Centang semua barang yang sudah masuk paket.']);
@@ -270,14 +274,14 @@ class AdminOnlineOrderV2Controller extends Controller
         return $this->attempt($order, 'packing', fn () => $this->fulfillment->pack($order, (int) $data['revision'], $this->actor($request), $items), 'Packing dikonfirmasi.');
     }
 
-    public function courierResponsibility(Request $request, OnlineOrder $order): RedirectResponse
+    public function courierResponsibility(Request $request, OnlineOrder $order): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer'], 'responsibility' => ['required', Rule::in(['store', 'customer'])]]);
 
         return $this->attempt($order, 'pengiriman', fn () => $this->fulfillment->setCourierResponsibility($order, (int) $data['revision'], $this->actor($request), $data['responsibility']), 'Pemesan kurir diperbarui.');
     }
 
-    public function courier(Request $request, OnlineOrder $order): RedirectResponse
+    public function courier(Request $request, OnlineOrder $order): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer'], 'provider' => ['required', Rule::in(OnlineOrderFulfillment::COURIER_PROVIDERS)],
             'status' => ['required', Rule::in(['requested', 'arrived'])], 'reference' => ['nullable', 'string', 'max:80']] + self::COST_RULES);
@@ -288,7 +292,7 @@ class AdminOnlineOrderV2Controller extends Controller
             $data['status'] === 'arrived' ? 'Kurir ditandai sudah tiba.' : 'Kurir ditandai sudah dipesan. Ongkir kurir dicatat.');
     }
 
-    public function jnt(Request $request, OnlineOrder $order): RedirectResponse
+    public function jnt(Request $request, OnlineOrder $order): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer'], 'status' => ['nullable', Rule::in(['pickup_requested', 'qr_available', 'picked_up'])],
             'tracking_number' => ['nullable', 'string', 'max:40']] + self::COST_RULES);
@@ -300,7 +304,7 @@ class AdminOnlineOrderV2Controller extends Controller
     }
 
     /** ORD-08: correct the courier fee or whose money paid it after the booking. */
-    public function updateCourierCost(Request $request, OnlineOrder $order): RedirectResponse
+    public function updateCourierCost(Request $request, OnlineOrder $order): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer']] + self::COST_RULES);
 
@@ -311,7 +315,7 @@ class AdminOnlineOrderV2Controller extends Controller
     }
 
     /** ORD-14: book the instant courier through Biteship with the customer's checkout pin. */
-    public function bookBiteship(Request $request, OnlineOrder $order, BiteshipCourier $biteship): RedirectResponse
+    public function bookBiteship(Request $request, OnlineOrder $order, BiteshipCourier $biteship): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer'], 'courier' => ['required', Rule::in(['gojek', 'grab'])], 'checked_biteship' => ['nullable', 'boolean']]);
 
@@ -319,7 +323,7 @@ class AdminOnlineOrderV2Controller extends Controller
             'Kurir dipesan lewat Biteship. Status driver berubah otomatis.');
     }
 
-    public function refreshBiteship(Request $request, OnlineOrder $order, BiteshipCourier $biteship): RedirectResponse
+    public function refreshBiteship(Request $request, OnlineOrder $order, BiteshipCourier $biteship): RedirectResponse|JsonResponse
     {
         return $this->attempt($order, 'pengiriman', function () use ($order, $biteship) {
             try {
@@ -330,7 +334,7 @@ class AdminOnlineOrderV2Controller extends Controller
         }, 'Status kurir diperbarui dari Biteship.');
     }
 
-    public function cancelBiteship(Request $request, OnlineOrder $order, BiteshipCourier $biteship): RedirectResponse
+    public function cancelBiteship(Request $request, OnlineOrder $order, BiteshipCourier $biteship): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['reason' => ['required', 'string', 'max:200']], ['reason.required' => 'Tulis alasan pembatalan kurir.']);
 
@@ -339,7 +343,7 @@ class AdminOnlineOrderV2Controller extends Controller
     }
 
     /** ORD-03: optional J&T QR photo, stored privately; never required for pickup. */
-    public function jntQr(Request $request, OnlineOrder $order): RedirectResponse
+    public function jntQr(Request $request, OnlineOrder $order): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer'], 'qr' => ['required', 'file', 'mimetypes:image/png,image/jpeg', 'max:2048']],
             ['qr.required' => 'Pilih foto QR J&T.', 'qr.mimetypes' => 'QR harus foto PNG atau JPG.', 'qr.max' => 'Foto QR maksimal 2 MB.']);
@@ -363,7 +367,7 @@ class AdminOnlineOrderV2Controller extends Controller
      * OnlineOrderDetails::updateByAdmin (orders.charge-shipping / orders.finance). What the courier is paid, and
      * whose money, is recorded with the courier booking (ORD-08).
      */
-    public function shipping(Request $request, OnlineOrder $order): RedirectResponse
+    public function shipping(Request $request, OnlineOrder $order): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer'], 'shipping_fee' => ['nullable', 'string', 'max:15'],
             'shipping_payer' => ['nullable', Rule::in(array_keys(OnlineOrder::SHIPPING_PAYERS))]], [], ['shipping_fee' => 'ongkir', 'shipping_payer' => 'ongkir dibayar']);
@@ -376,37 +380,15 @@ class AdminOnlineOrderV2Controller extends Controller
         }, 'Ongkir disimpan.');
     }
 
-    /** ORD-26 (Owner 2026-11-16, A): Biteship prices for an order staff filled: instant to the pin, J&T to the kelurahan (ORD-33). */
-    public function priceShipping(Request $request, OnlineOrder $order, ShippingQuotes $quotes): RedirectResponse
+    /** ORD-26: the prices to choose from, shown under the Ongkir form. */
+    public function priceShipping(Request $request, OnlineOrder $order, StaffShippingQuotes $quotes): RedirectResponse|JsonResponse
     {
-        return $this->attempt($order, $this->ongkirSection($request), function () use ($request, $order, $quotes) {
-            if (! $order->staffPricesShipping() || ! $request->user()->can('orders.charge-shipping', $order)) {
-                throw new InvalidOrderTransition('Ongkir pesanan ini tidak bisa dihitung otomatis (sudah ada pembayaran, kurir dipesan, atau titik/daerah pengiriman belum ada).');
-            }
-            // Card #209: an older order may still hold a pin on the store; it is never priced.
-            if ($order->fulfillment === 'local_delivery' && $order->pinAtStore()) {
-                throw new InvalidOrderTransition(DeliveryPin::AT_STORE_STAFF);
-            }
-            $scoped = $quotes->forOrder($order);
-            $items = ShippingQuotes::orderItems($order);
-            $cart = ShippingQuotes::orderCart($order);
-            try {
-                $pin = $order->deliveryPin();
-                $options = $order->fulfillment === 'local_delivery'
-                    ? $scoped->instant($items, $cart, $pin['latitude'], $pin['longitude'])
-                    : $scoped->jntToDestination($items, $cart, $order->wilayah_kode, $order->postcode);
-            } catch (RuntimeException) {
-                throw new InvalidOrderTransition('Biteship belum menjawab. Coba lagi sebentar, atau isi ongkir manual.');
-            }
-            if ($options === []) {
-                throw new InvalidOrderTransition('Tidak ada kurir yang menjangkau tujuan ini. Isi ongkir manual.');
-            }
-            session()->flash('staff_shipping_quotes', ['order' => $order->id, 'options' => array_map([ShippingQuotes::class, 'public'], $options)]);
-        }, 'Pilih ongkir di bawah.');
+        return $this->attempt($order, $this->ongkirSection($request),
+            fn () => session()->flash('staff_shipping_quotes', ['order' => $order->id, 'options' => $quotes->forOrder($order, $request->user())]), 'Pilih ongkir di bawah.');
     }
 
     /** ORD-26 (A): the option staff chose becomes the ongkir; the price is the server's own, never the browser's. */
-    public function useShippingQuote(Request $request, OnlineOrder $order, ShippingQuotes $quotes): RedirectResponse
+    public function useShippingQuote(Request $request, OnlineOrder $order, ShippingQuotes $quotes): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer'], 'option' => ['required', 'string', 'regex:/^[A-Za-z0-9]{20}$/']]);
 
@@ -436,85 +418,57 @@ class AdminOnlineOrderV2Controller extends Controller
         ])->header('Cache-Control', 'no-store, private');
     }
 
-    /** ORD-27: Biteship prices for the edited products and destination, kept for this order only. */
-    public function quoteChange(Request $request, OnlineOrder $order, ShippingQuotes $quotes): JsonResponse
+    /** ORD-27: Biteship prices for the edited products and destination, for the page's own script. */
+    public function quoteChange(Request $request, OnlineOrder $order, StaffShippingQuotes $quotes): JsonResponse
     {
-        $data = $request->validate([
-            'items' => ['required', 'array', 'min:1', 'max:30'],
-            'items.*.line_id' => ['nullable', 'string', 'regex:/^[0-9A-HJKMNP-TV-Z]{26}$/'],
-            'items.*.variant_id' => ['nullable', 'integer', 'min:1'],
-            'items.*.quantity' => ['required', 'integer', 'min:1', 'max:99'],
+        $data = $request->validate(StaffShippingQuotes::LINE_RULES + [
             'mode' => ['required', 'in:instant,jnt'],
             'latitude' => ['exclude_unless:mode,instant', 'required', 'numeric', 'between:-90,90'],
             'longitude' => ['exclude_unless:mode,instant', 'required', 'numeric', 'between:-180,180'],
-            // ORD-33: the kelurahan picked on the page; an older order without one is priced to its stored postcode.
             'wilayah_kode' => ['exclude_unless:mode,jnt', 'nullable', 'string', 'regex:'.Wilayah::KODE_PATTERN],
         ]);
         abort_unless($order->isV2() && ShippingQuotes::pricesOrders(), 409);
-        $lines = array_values(array_map(fn ($item) => [
-            'line_id' => ($item['line_id'] ?? null) ?: null,
-            'variant_id' => isset($item['variant_id']) ? (int) $item['variant_id'] : null,
-            'quantity' => (int) $item['quantity'],
-        ], $data['items']));
-        $kept = $order->items()->get()->keyBy('line_id');
-        $variants = ProductVariant::with('product')->whereIn('id', array_filter(array_column($lines, 'variant_id')))->get()->keyBy('id');
-        $items = [];
-        foreach ($lines as $line) {
-            $source = $line['line_id'] ? $kept->get($line['line_id']) : $variants->get($line['variant_id']);
-            if (! $source) {
-                return response()->json(['options' => [], 'reason' => 'cart'], 409);
-            }
-            $items[] = [
-                'product_name' => $line['line_id'] ? $source->product_name : $source->product->name,
-                'price' => (string) ($line['line_id'] ? $source->unit_price : $source->price),
-                'quantity' => $line['quantity'],
-            ];
-        }
-        $cart = ChangeOrderRequest::cartOf($lines);
-        $scoped = $quotes->forOrder($order);
-        if ($data['mode'] === 'instant') {
-            return response()->json($scoped->answer(['mode' => 'instant', 'latitude' => $data['latitude'], 'longitude' => $data['longitude']], $items, $cart));
-        }
-        $kode = $data['wilayah_kode'] ?? null;
-        if ($kode !== null && Wilayah::find($kode) === null) {
-            return response()->json(['options' => [], 'reason' => 'area'], 422);
-        }
-        if ($kode === null && ($order->wilayah_kode !== null || preg_match('/^[0-9]{5}$/', (string) $order->postcode) !== 1)) {
-            return response()->json(['options' => [], 'reason' => 'area'], 422);
-        }
-        try {
-            $options = $scoped->jntToDestination($items, $cart, $kode, $kode === null ? $order->postcode : null);
-        } catch (RuntimeException) {
-            return response()->json(['options' => [], 'reason' => 'unavailable']);
-        }
+        $pin = $data['mode'] === 'instant' ? ['latitude' => (float) $data['latitude'], 'longitude' => (float) $data['longitude']] : null;
+        $answer = $quotes->forChange($order, ChangeOrderRequest::linesOf($data['items']), $pin, $data['wilayah_kode'] ?? null);
 
-        return response()->json(['options' => array_map([ShippingQuotes::class, 'public'], $options), 'reason' => $options ? null : 'no_courier']);
+        return response()->json($answer, ['cart' => 409, 'area' => 422][$answer['reason']] ?? 200);
     }
 
-    public function change(ChangeOrderRequest $request, OnlineOrder $order, ChangeOnlineOrder $change, OnlineOrderMessages $messages, InquiryWhatsApp $whatsApp): RedirectResponse
+    public function change(ChangeOrderRequest $request, OnlineOrder $order, ChangeOnlineOrder $changes): RedirectResponse|JsonResponse
     {
-        $data = $request->validated();
+        $apply = fn () => $changes->handle($order, (int) $request->validated('revision'), $request->user(), $request->lines(), $request->shipping(), $request->validated('note'));
+        if (OwnerApi::handles($request)) {
+            $changed = $apply();
+
+            return $changed->revision === $order->revision ? OrderData::changed($changed, 'Tidak ada yang berubah.')
+                : OrderData::changed($changed, 'Pesanan diubah.', ['customer_message' => $this->changeMessage($changed)]);
+        }
         try {
-            $changed = $change->handle($order, (int) $data['revision'], $request->user(), $request->lines(), $request->shipping(), $data['note'] ?? null);
+            $changed = $apply();
         } catch (OrderRevisionConflict) {
             return redirect()->route('admin.orders.v2.edit', $order)
                 ->with('change_error', 'Pesanan ini baru saja diubah orang lain atau di tab lain. Data terbaru sudah ditampilkan, periksa lalu ulangi.');
-        } catch (OrderValidationFailed|InvalidOrderTransition|OnlineOrderRejected $error) {
+        } catch (OnlineOrderRejected $error) {
             return redirect()->route('admin.orders.v2.edit', $order)->withInput()->with('change_error', $error->getMessage());
         }
         if ($changed->revision === $order->revision) {
             return redirect()->route('admin.orders.show', $order)->with('order_notice', ['section' => 'ringkasan', 'type' => 'success', 'message' => 'Tidak ada yang berubah.']);
         }
-        $message = $messages->orderChanged($changed->load('items'), route('orders.customer.show', $changed->customer_token_encrypted));
 
-        return redirect()->to(route('admin.orders.show', $order).'#ringkasan')->with('order_change', [
-            'message' => $message,
-            'chat_url' => $changed->buyerPhone() ? $whatsApp->textUrl($changed->buyerPhone(), $message) : $whatsApp->shareUrl($message),
-        ]);
+        return redirect()->to(route('admin.orders.show', $order).'#ringkasan')->with('order_change', $this->changeMessage($changed));
+    }
+
+    /** @return array{message: string, chat_url: ?string} what to tell the customer after "Ubah pesanan" */
+    private function changeMessage(OnlineOrder $changed): array
+    {
+        $message = app(OnlineOrderMessages::class)->orderChanged($changed->load('items'), route('orders.customer.show', $changed->customer_token_encrypted));
+        $whatsApp = app(InquiryWhatsApp::class);
+
+        return ['message' => $message, 'chat_url' => $changed->buyerPhone() ? $whatsApp->textUrl($changed->buyerPhone(), $message) : $whatsApp->shareUrl($message)];
     }
 
     /** ORD-27: the store returned what the customer paid above the changed total. */
-    public function returnOverpayment(Request $request, OnlineOrder $order): RedirectResponse
+    public function returnOverpayment(Request $request, OnlineOrder $order): RedirectResponse|JsonResponse
     {
         $data = $request->validate([
             'revision' => ['required', 'integer'],
@@ -531,19 +485,19 @@ class AdminOnlineOrderV2Controller extends Controller
         return $request->input('_section') === 'konfirmasi' ? 'konfirmasi' : 'pembayaran';
     }
 
-    public function handover(Request $request, OnlineOrder $order): RedirectResponse
+    public function handover(Request $request, OnlineOrder $order): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer'], 'handed_to' => ['required', Rule::in(['customer', 'courier', 'customer_courier'])]]);
 
         return $this->attempt($order, 'pengiriman', fn () => $this->fulfillment->handover($order, (int) $data['revision'], $this->actor($request), $data['handed_to']), 'Pesanan ditandai sudah diserahkan.');
     }
 
-    public function delivery(Request $request, OnlineOrder $order): RedirectResponse
+    public function delivery(Request $request, OnlineOrder $order): RedirectResponse|JsonResponse
     {
         return $this->attempt($order, 'pengiriman', fn () => $this->fulfillment->confirmDelivery($order, $this->revision($request), $this->actor($request)), 'Ditandai sudah diterima customer.');
     }
 
-    public function openIssue(Request $request, OnlineOrder $order): RedirectResponse
+    public function openIssue(Request $request, OnlineOrder $order): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['type' => ['required', Rule::in(array_keys(OnlineOrderIssue::TYPES))], 'note' => ['required', 'string', 'max:500'],
             'line_id' => ['nullable', 'string', 'size:26'], 'reported_quantity' => ['nullable', 'integer', 'min:0', 'max:99']],
@@ -552,7 +506,7 @@ class AdminOnlineOrderV2Controller extends Controller
         return $this->attempt($order, 'kendala', fn () => $this->fulfillment->openIssue($order, null, $this->actor($request), $data['type'], $data['note'], $data['line_id'] ?? null, isset($data['reported_quantity']) ? (int) $data['reported_quantity'] : null), 'Kendala dicatat.');
     }
 
-    public function resolveIssue(Request $request, OnlineOrder $order, string $issue): RedirectResponse
+    public function resolveIssue(Request $request, OnlineOrder $order, string $issue): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['note' => ['nullable', 'string', 'max:500']]);
 
@@ -560,7 +514,7 @@ class AdminOnlineOrderV2Controller extends Controller
     }
 
     /** Super Admin frees a task held in Qammaris App (holder away, App down); the reason is kept on the event. */
-    public function releaseClaim(Request $request, OnlineOrder $order, string $task): RedirectResponse
+    public function releaseClaim(Request $request, OnlineOrder $order, string $task): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer'], 'reason' => ['required', 'string', 'min:3', 'max:200']],
             ['reason.required' => 'Tulis alasan melepas klaim.'], ['reason' => 'alasan']);
@@ -568,7 +522,7 @@ class AdminOnlineOrderV2Controller extends Controller
         return $this->attempt($order, 'klaim', fn () => $this->fulfillment->releaseClaim($order, (int) $data['revision'], $this->actor($request), $task, $data['reason']), 'Klaim dilepas.');
     }
 
-    public function keep(Request $request, OnlineOrder $order, string $action): RedirectResponse
+    public function keep(Request $request, OnlineOrder $order, string $action): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer'], 'hours' => ['nullable', 'integer', 'min:1', 'max:168'], 'reason' => ['nullable', 'string', 'max:200']]);
         $revision = (int) $data['revision'];
@@ -584,7 +538,7 @@ class AdminOnlineOrderV2Controller extends Controller
         });
     }
 
-    public function cancel(Request $request, OnlineOrder $order): RedirectResponse
+    public function cancel(Request $request, OnlineOrder $order): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer'], 'reason' => ['required', 'string', 'max:200'], 'refund_due' => ['nullable', 'string', 'max:15']],
             ['reason.required' => 'Tulis alasan pembatalan.']);
@@ -593,21 +547,21 @@ class AdminOnlineOrderV2Controller extends Controller
         return $this->attempt($order, 'batal', fn () => $this->fulfillment->cancel($order, (int) $data['revision'], $this->actor($request), $data['reason'], filled($data['refund_due'] ?? null) ? $this->rupiah($data['refund_due'], true) : null), 'Pesanan dibatalkan.');
     }
 
-    public function linkCustomer(Request $request, OnlineOrder $order): RedirectResponse
+    public function linkCustomer(Request $request, OnlineOrder $order): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer'], 'customer_id' => ['nullable', 'integer']]);
 
         return $this->attempt($order, 'pelanggan', fn () => $this->customers->link($order, (int) $data['revision'], $request->user(), isset($data['customer_id']) ? (int) $data['customer_id'] : null), 'Pesanan dihubungkan ke pelanggan.');
     }
 
-    public function saveAddress(Request $request, OnlineOrder $order): RedirectResponse
+    public function saveAddress(Request $request, OnlineOrder $order): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer'], 'label' => ['required', 'string', 'max:40']], ['label.required' => 'Beri nama alamat, misalnya Rumah.']);
 
         return $this->attempt($order, 'pelanggan', fn () => $this->customers->saveAddress($order, (int) $data['revision'], $request->user(), $data['label']), 'Alamat disimpan untuk pesanan berikutnya.');
     }
 
-    public function useAddress(Request $request, OnlineOrder $order): RedirectResponse
+    public function useAddress(Request $request, OnlineOrder $order): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer'], 'customer_address_id' => ['required', 'integer']]);
 
@@ -615,7 +569,7 @@ class AdminOnlineOrderV2Controller extends Controller
     }
 
     /** MEMBER-02 step 4: hold these points and App vouchers for the order (none = give everything back). */
-    public function applyMemberRedemption(Request $request, OnlineOrder $order, MemberRedemptions $redemptions): RedirectResponse
+    public function applyMemberRedemption(Request $request, OnlineOrder $order, MemberRedemptions $redemptions): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer'], 'points' => ['nullable', 'integer', 'min:0', 'max:1000000'],
             'voucher_ids' => ['array', 'max:8'], 'voucher_ids.*' => ['uuid', 'distinct:ignore_case']],
@@ -626,7 +580,7 @@ class AdminOnlineOrderV2Controller extends Controller
     }
 
     /** MEMBER-02 step 4: give everything the order holds back to the member. */
-    public function releaseMemberRedemption(Request $request, OnlineOrder $order, MemberRedemptions $redemptions): RedirectResponse
+    public function releaseMemberRedemption(Request $request, OnlineOrder $order, MemberRedemptions $redemptions): RedirectResponse|JsonResponse
     {
         return $this->attempt($order, 'poin-member', fn () => $redemptions->release($order, $this->revision($request), $request->user()),
             $this->saved($order, 'Poin & voucher dikembalikan ke member.'));
@@ -674,7 +628,7 @@ class AdminOnlineOrderV2Controller extends Controller
         ];
     }
 
-    public function requestAdjustment(Request $request, OnlineOrder $order): RedirectResponse
+    public function requestAdjustment(Request $request, OnlineOrder $order): RedirectResponse|JsonResponse
     {
         // MEMBER-02 (Owner 2026-12-13): the ADM-04 "Poin member" type is gone. It lowered the total without touching the
         // member's balance in Qammaris App, so the same points could be spent again at the store.
@@ -686,7 +640,7 @@ class AdminOnlineOrderV2Controller extends Controller
             ($data['direction'] === 'surcharge' ? '' : '-').$this->rupiah($data['amount']), $data['reason']), 'Penyesuaian harga diterapkan. Total pesanan sudah diperbarui.');
     }
 
-    public function decideAdjustment(Request $request, OnlineOrder $order, int $adjustment, string $decision): RedirectResponse
+    public function decideAdjustment(Request $request, OnlineOrder $order, int $adjustment, string $decision): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer'], 'note' => ['nullable', 'string', 'max:300']]);
 
@@ -696,7 +650,7 @@ class AdminOnlineOrderV2Controller extends Controller
             $decision === 'approve' ? 'Penyesuaian harga disetujui.' : 'Penyesuaian harga ditolak.');
     }
 
-    public function decideChange(Request $request, OnlineOrder $order, int $changeRequest, string $decision): RedirectResponse
+    public function decideChange(Request $request, OnlineOrder $order, int $changeRequest, string $decision): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer'], 'note' => ['nullable', 'string', 'max:300']]);
 
@@ -707,7 +661,7 @@ class AdminOnlineOrderV2Controller extends Controller
     }
 
     /** Super Admin money panel (also used for legacy orders that need reconciliation). */
-    public function decideRefund(Request $request, OnlineOrder $order): RedirectResponse
+    public function decideRefund(Request $request, OnlineOrder $order): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer'], 'refund_due' => ['required', 'string', 'max:15'], 'reason' => ['required', 'string', 'max:300']]);
         // On a running order the server only accepts 0 there, which removes the decision (WEB-03).
@@ -716,21 +670,21 @@ class AdminOnlineOrderV2Controller extends Controller
         return $this->attempt($order, 'keuangan', fn () => $this->money->decideRefund($order, (int) $data['revision'], $request->user(), $this->rupiah($data['refund_due'], true), $data['reason']), $removing ? 'Keputusan refund dihapus.' : 'Keputusan refund disimpan.');
     }
 
-    public function recordRefund(Request $request, OnlineOrder $order): RedirectResponse
+    public function recordRefund(Request $request, OnlineOrder $order): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer'], 'amount' => ['required', 'string', 'max:15'], 'refund_method' => ['required', Rule::in(array_keys(OnlineOrder::PAYMENT_METHODS))], 'reference' => ['nullable', 'string', 'max:80']]);
 
         return $this->attempt($order, 'keuangan', fn () => $this->money->recordRefund($order, (int) $data['revision'], $request->user(), $this->rupiah($data['amount']), $data['refund_method'], $data['reference'] ?? null), 'Pengembalian dana dicatat.');
     }
 
-    public function reverseEntry(Request $request, OnlineOrder $order, int $entry): RedirectResponse
+    public function reverseEntry(Request $request, OnlineOrder $order, int $entry): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer'], 'reason' => ['required', 'string', 'max:300']], ['reason.required' => 'Tulis alasan pembatalan entri.']);
 
         return $this->attempt($order, 'keuangan', fn () => $this->money->reverse($order, (int) $data['revision'], $request->user(), $entry, $data['reason']), 'Entri dibatalkan. Entri asli tetap terlihat di riwayat.');
     }
 
-    public function reconcile(Request $request, OnlineOrder $order): RedirectResponse
+    public function reconcile(Request $request, OnlineOrder $order): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer'], 'received' => ['required', 'string', 'max:15'], 'refund_due' => ['required', 'string', 'max:15'],
             'already_refunded' => ['required', 'string', 'max:15'], 'note' => ['required', 'string', 'max:300']]);
@@ -740,8 +694,14 @@ class AdminOnlineOrderV2Controller extends Controller
     }
 
     /** @param  string|Closure  $success  the message, or a closure that writes it from what the change returned */
-    private function attempt(OnlineOrder $order, string $section, Closure $change, string|Closure $success): RedirectResponse
+    private function attempt(OnlineOrder $order, string $section, Closure $change, string|Closure $success): RedirectResponse|JsonResponse
     {
+        if (OwnerApi::handles(request())) {
+            // OWNER-API-01: a refusal goes on to the API's own error answer; a change is answered with the order as it is now.
+            $result = $change();
+
+            return OrderData::changed($order->fresh(), is_string($success) ? $success : $success($result));
+        }
         // Shown inside the section the page jumps back to, so the result is visible on a phone without scrolling.
         $target = route('admin.orders.show', $order).'#'.$section;
         $notice = fn (string $type, string $message) => ['section' => $section, 'type' => $type, 'message' => $message];

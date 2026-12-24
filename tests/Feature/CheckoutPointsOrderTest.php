@@ -14,6 +14,7 @@ use App\Jobs\SendAdminPush;
 use App\Models\OnlineOrder;
 use App\Models\OnlineOrderAdjustment;
 use App\Support\OrderActor;
+use App\Support\OwnerApi\OrderData;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Exceptions;
@@ -128,6 +129,7 @@ class CheckoutPointsOrderTest extends TestCase
         $order->forceFill(['payment_due_at' => now()->subHour()])->save();
         $this->artisan('qammaris:orders:expire-unpaid')->assertSuccessful();
         $this->assertSame(['draft', null], [$order->refresh()->lifecycle, $order->payment_due_at]);
+        $this->assertSame([], OrderData::messages($order), "the Owner's assistant has no total to send either");
 
         // Staff can confirm the order, but not record a payment or pack it yet.
         $order = $this->confirm($order);

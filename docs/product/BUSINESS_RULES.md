@@ -191,7 +191,7 @@ Saat saklar aktif, aturan di bawah menggantikan larangan simpan data pada butir 
 - **Kirim ganda aman.** Tekan dua kali, refresh, atau kirim ulang dengan sesi checkout yang sama menghasilkan satu pesanan yang sama.
 - **Batas kirim:** 6 checkout per menit dan 30 per jam per perangkat/IP.
 - **Pelanggan.** Pesanan checkout website tersimpan sebagai pelanggan saat Staff Order **mengonfirmasi** pesanannya (bukan saat masih draft), dengan aturan nomor WhatsApp yang sama = pelanggan yang sama (ORD-05).
-- **Privasi.** Data penerima checkout (nama, HP, alamat, kelurahan/kecamatan, catatan) disimpan seperti Pesanan Online lain: hanya untuk mengurus pesanan, terlihat oleh tim Qammaris dan detail tugas App setelah aktif. Tidak ada penghapusan otomatis; Super Admin bisa menghapus data pelanggan atas permintaan (ORD-05).
+- **Privasi.** Data penerima checkout (nama, HP, alamat, kelurahan/kecamatan, catatan) disimpan seperti Pesanan Online lain: hanya untuk mengurus pesanan, terlihat oleh tim Qammaris, detail tugas App setelah aktif, dan asisten Claude milik Owner (OWNER-API-01). Tidak ada penghapusan otomatis; Super Admin bisa menghapus data pelanggan atas permintaan (ORD-05).
 - **Ongkir otomatis:** lihat "Ongkir otomatis di checkout (ORD-13)" di bawah. Tanpa saklarnya, ongkir tetap dikonfirmasi staf.
 
 Keputusan: [ADR-044](../architecture/decisions/ADR-044-website-checkout-orders.md).
@@ -227,7 +227,7 @@ Keputusan: [ADR-045](../architecture/decisions/ADR-045-payment-gate-and-order-st
 Keputusan Owner 2026-10-07; implementasi belum dirilis. [ADR-048](../architecture/decisions/ADR-048-online-order-links-and-tracking.md), [program](../planning/ONLINE_ORDERS.md).
 
 - Admin membuat pesanan dari produk published, atau draft yang terhubung ke Qammaris App dan tidak disembunyikan App (ORD-12, Owner 2026-10-29), dengan offer aktif berharga positif. Draft manual, produk arsip, dan produk yang disembunyikan App tidak bisa dipesan; memesan tidak menayangkan draft. Checkout website pelanggan tetap hanya produk published. Status availability hanya informasi karena stok dikonfirmasi di chat. Harga menjadi snapshot dan tidak berubah oleh katalog. Tidak ada reservasi stok. Sejak ORD-27 (Owner 2026-11-17) produk dan pengiriman bisa diubah setelah pesanan dibuat lewat **Ubah pesanan** (lihat bagian Ubah pesanan); tidak perlu batal lalu buat ulang.
-- **Data customer (nama, HP, alamat, catatan) disimpan di DB tanpa hapus otomatis**, hanya terlihat oleh admin dan link tugas staf pesanan itu. Ini pengecualian terarah dari aturan checkout keranjang.
+- **Data customer (nama, HP, alamat, catatan) disimpan di DB tanpa hapus otomatis**, hanya terlihat oleh admin, link tugas staf pesanan itu, dan asisten Claude milik Owner (OWNER-API-01). Ini pengecualian terarah dari aturan checkout keranjang.
 - Link customer: tanpa login. Wajib nama, HP, cara menerima (ambil di toko / kirim dalam Kota Palu / luar kota), dan paperbag. Alamat lengkap wajib hanya untuk luar kota; kode pos opsional. Lokasi dalam kota dikirim lewat share location WhatsApp, bukan GPS browser.
 - Customer boleh mengubah data sampai admin menandai **Dibayar**; sesudahnya hanya status read-only. Link yang belum diisi kedaluwarsa 7 hari; link baru mematikan link lama, termasuk lewat Pesanan Saya dan checkout yang dikirim ulang (ORD-34).
 - Langkah dibuat singkat karena tracking manual: Pesanan dibuat → Data diterima → Dibayar → **Dikirim** (driver/J&T sudah dipesan dan barang jalan; wajib kurir, J&T wajib resi) → **Diterima**. Ambil di toko: Dibayar → **Sudah diambil**. Customer boleh menandai Diterima dari link-nya hanya saat status Dikirim; bila tidak, staf/admin yang menandai. Dibatalkan bersifat terminal tapi bisa dipulihkan admin. Dibayar hanya oleh admin setelah dana benar-benar diterima; bukti transfer bukan otomatis lunas.
@@ -412,7 +412,7 @@ Customer yang belanja sendiri memakai poin dan voucher member-nya tanpa login. T
 - **Risiko yang tersisa:** orang yang dibujuk mengirim kode dari checkout orang lain memberikan poinnya ke checkout itu. Tanpa login ini tidak bisa dicegah; pesannya menulis "saya mau pakai poin saya di website". Owner menerimanya atau tidak saat menyalakan saklar.
 - **Pilihan agen yang belum dikonfirmasi Owner:** poin langsung tercentang dan voucher tidak; bukti paling lama 2 jam; gratis ongkir dan paperbag dihitung sebelum poin; pesanan tetap jadi dengan harga penuh bila App menolak sesudahnya; pesanan Rp0 tidak batal otomatis.
 
-Keputusan: [ADR-074](../architecture/decisions/ADR-074-customers-prove-their-number-with-a-code.md).
+Keputusan: [ADR-075](../architecture/decisions/ADR-075-customers-prove-their-number-with-a-code.md).
 
 ### Pesan kurir instan dari admin lewat Biteship (ORD-14, Owner 2026-11-11, saklar yang sama)
 
@@ -585,6 +585,16 @@ Keputusan: [ADR-058](../architecture/decisions/ADR-058-admin-courier-booking-bit
 - Saklar mati (default): website tampil seperti sebelumnya dan aplikasi yang sudah terpasang melepas dirinya sendiri tanpa menghapus login admin, keranjang, atau Pesanan Saya.
 - [ADR-047](../architecture/decisions/ADR-047-public-website-pwa.md).
 
+## Asisten Claude milik Owner (OWNER-API-01, Owner 2026-12-24)
+
+- Claude milik Owner boleh melakukan di Website apa yang bisa dilakukan akun Owner pada pesanan online, produk, foto, merek, kategori, dan data pelanggan. Perintah Owner di chat adalah persetujuannya; tidak ada tombol setuju lagi.
+- Aturannya sama dengan halaman admin, karena operasinya sama. Yang ditolak di halaman admin juga ditolak lewat Claude.
+- Produk baru selalu mulai sebagai draft. Menyimpan produk tidak pernah menayangkannya; menayangkan adalah perintah tersendiri. Harga dan ketersediaan produk yang terhubung tetap mengikuti Qammaris App.
+- Riwayat pesanan menulis nama Owner dengan "(lewat Claude)". Catatan lengkap semua yang dilakukan Claude ada di Qammaris App.
+- Yang boleh masuk hanya Qammaris App, dan hanya untuk Owner yang ID-nya terdaftar di server Website (`QAMMARIS_APP_OWNER_IDS`). Mengosongkan daftar itu, atau mematikan Order API, langsung menutupnya.
+- Tidak lewat Claude: akun admin, rekening dan QRIS, info toko, Journal, import, tes parfum, dan halaman perawatan.
+- [ADR-074](../architecture/decisions/ADR-074-owner-api-for-the-owners-assistant.md), [kontrak](../integrations/QAMMARIS_OWNER_API_V1.md).
+
 ## UI, akses, dan batas program
 
 ## Journal — implemented; production agent activation separate
@@ -610,7 +620,7 @@ BLOG-04 menambahkan media milik artikel, metadata hak pakai, checksum original, 
 - Feedback pending langsung, reset pageshow/history. Destination skeleton menjaga native Blade navigation/query; bukan fetch/swap router. Invalid/prevented/external/new-tab/download tidak dipaksa loading. Recovery tidak replay POST; reduced motion tetap mendapat feedback.
 - Loading/empty/validation/error/success/disabled/retry jelas; keyboard/focus/label/contrast wajib. Admin kembali ke context daftar valid setelah edit/cancel. UI evidence mobile+desktop dan genuine touch/Safari harus dibedakan.
 - Waiver touch PR4/PR5 hanya release tersebut; bukan gate waiver permanen. Batas P9 masih [terbuka](../verification/p9-01/README.md).
-- Session admin dan automation identity terpisah; credential minimal/revocable, tidak memakai akun/password karyawan/admin untuk machine client. Journal draft API sudah diimplementasikan/default OFF; katalog/order/payment machine-write API tidak disediakan program Journal.
+- Session admin dan automation identity terpisah; credential minimal/revocable, tidak memakai akun/password karyawan/admin untuk machine client. Journal draft API sudah diimplementasikan/default OFF; katalog/order/payment machine-write API tidak disediakan program Journal. Asisten Owner (OWNER-API-01) bukan machine client: ia bekerja atas perintah Owner, lewat Qammaris App, sebagai Super Admin.
 - Scope destructive production, perubahan credential/permission, publikasi/deployment dan keputusan material memerlukan arahan sesuai [AGENTS](../../AGENTS.md). Waiver backup legacy 2026-10-06 hanya cutover itu, bukan izin destructive work berikutnya.
 
 ## About — Owner-approved store identity (2026-10-08)

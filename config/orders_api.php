@@ -15,7 +15,8 @@ return [
     'timestamp_tolerance_seconds' => 300,
     'rate_limit_per_minute' => 120,
     'max_body_bytes' => 64 * 1024,
-    'max_qr_body_bytes' => 2 * 1024 * 1024 + 64 * 1024,
+    // One photo of at most 2 MB (J&T QR, product photo) plus its multipart wrapping.
+    'max_image_body_bytes' => 2 * 1024 * 1024 + 64 * 1024,
     'idempotency_days' => 7,
     // Recipient contact data disappears from closed orders after this many days (contract §6.1).
     'closed_recipient_days' => 30,
@@ -43,11 +44,12 @@ return [
     // WhatsApp group task links: Admin PWA until the App integration is live, then the App order page.
     'app_task_links' => (bool) env('QAMMARIS_ORDER_APP_TASK_LINKS', false),
 
-    // Contract r4.2: App user IDs of the App Owners who may create or change a proof waiver. Set on the server only;
-    // never taken from a request. Empty means no new waiver decision is accepted.
     // ORD-08: active Qammaris App employees for "Uang siapa" (signed like the webhook). Empty = next to the webhook URL.
     'app_employees_url' => env('QAMMARIS_APP_EMPLOYEES_URL', ''),
 
+    // App user IDs of the App Owners. Set on the server only, never taken from a request. They may create or change a proof
+    // waiver (contract r4.2), and their assistant may work through /integrations/qammaris-app/owner/v1 (OWNER-API-01).
+    // Empty means neither is accepted.
     'app_owner_ids' => array_values(array_filter(array_map('trim', explode(',', (string) env('QAMMARIS_APP_OWNER_IDS', ''))))),
 
     // Contract r4.2: Website (Admin PWA) staff may open V2 issues while the API is on, once the App reads

@@ -23,6 +23,7 @@ use App\Support\OnlineOrderMoney;
 use App\Support\OnlineOrderV2State;
 use App\Support\OrderActor;
 use App\Support\OrderApi\AppEmployees;
+use App\Support\OwnerApi\OwnerApi;
 use App\Support\Rupiah;
 use Closure;
 use DateTimeInterface;
@@ -841,7 +842,8 @@ class OnlineOrderFulfillment
     {
         // API v1 (r4.1) requires Issue.opened_by to be an App user, so a Website-opened issue would make the order
         // unreadable for the App. Until r4.2 (nullable opened_by) is approved, issues come from the App while it is on.
-        if (! $actor->isApp() && config('orders_api.enabled') && ! config('orders_api.website_issues')) {
+        // OWNER-API-01: the Owner's assistant asks through an App that reads r4.2.
+        if (! $actor->isApp() && ! OwnerApi::handles(request()) && config('orders_api.enabled') && ! config('orders_api.website_issues')) {
             throw new OrderActionNotAllowed('Selama integrasi Qammaris App aktif, kendala dicatat dari Qammaris App.');
         }
 

@@ -8,6 +8,7 @@ use App\Models\CustomerAddress;
 use App\Models\OnlineOrder;
 use App\Support\DeliveryPin;
 use App\Support\MapsLink;
+use App\Support\OwnerApi\OwnerApi;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -33,7 +34,8 @@ class OnlineOrderStoreRequest extends FormRequest
             'items.*.variant_id' => ['required', 'integer', 'min:1', 'distinct'],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:99'],
             'fill_customer' => ['boolean'],
-            'submission_token' => ['nullable', 'uuid'],
+            // OWNER-API-01: without one, the same order asked again under another Idempotency-Key would be made twice.
+            'submission_token' => [Rule::requiredIf(OwnerApi::handles($this)), 'nullable', 'uuid'],
             // ORD-02d: where the chat came from, and an explicitly chosen repeat customer / saved address.
             'source' => ['nullable', Rule::in(array_keys(CreateOnlineOrder::SOURCES))],
             'customer_id' => ['nullable', 'integer', 'min:1'],

@@ -9,6 +9,7 @@ use App\Models\IntegrationOutbox;
 use App\Models\OnlineOrder;
 use App\Models\OnlineOrderChangeRequest;
 use App\Models\User;
+use App\Support\OrderApi\OrderApiIdempotency;
 use App\Support\PhoneNumber;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -73,6 +74,7 @@ final class AnonymizeCustomer
             IntegrationOutbox::whereIn('online_order_id', $ids)
                 ->where(fn ($rows) => $rows->whereNotNull('delivered_at')->orWhereNotNull('failed_at'))
                 ->update(['body' => json_encode(['redacted' => 'customer_anonymized'])]);
+            OrderApiIdempotency::redact([PhoneNumber::local($customer->phone), "/customers/{$customer->id}/", "/customers/{$customer->id}?", ...$orders->pluck('public_id')]);
             CustomerAddress::where('customer_id', $customer->id)->get()->each(fn (CustomerAddress $address) => $address->forceFill([
                 'label' => 'Dihapus', 'address' => '-', 'postcode' => null, 'wilayah_kode' => null, 'location_url' => null, 'archived_at' => $address->archived_at ?? now(),
             ])->save());

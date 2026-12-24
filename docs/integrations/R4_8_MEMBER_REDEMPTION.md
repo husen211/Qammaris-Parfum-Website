@@ -7,7 +7,7 @@ Owner 2026-12-13 (relayed by the project coordinator). Additive; OpenAPI `1.0.0-
 ## Who uses them
 
 - **Staff**, on an order whose buyer's number is known to be theirs: the box **Poin & voucher member** shows the member (name, tier, balance, App vouchers usable today). Staff type points or press **Pakai semua**, tick vouchers and press **Pakai**; **Lepas** gives everything back.
-- **The customer**, since MEMBER-03 (2026-12-24), in the checkout after proving their number with a code ([contract](MEMBER_BENEFITS_V1_DRAFT.md#a-proven-number-member-03), [ADR-074](../architecture/decisions/ADR-074-customers-prove-their-number-with-a-code.md)).
+- **The customer**, since MEMBER-03 (2026-12-24), in the checkout after proving their number with a code ([contract](MEMBER_BENEFITS_V1_DRAFT.md#a-proven-number-member-03), [ADR-075](../architecture/decisions/ADR-075-customers-prove-their-number-with-a-code.md)).
 
 Switch `ORDERS_MEMBER_REDEEM` (default off); the checkout also needs the Owner's switch at the App.
 

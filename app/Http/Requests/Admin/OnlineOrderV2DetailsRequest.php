@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Admin;
 
 use App\Models\OnlineOrder;
+use App\Support\OwnerApi\OwnerApi;
 use Illuminate\Support\Arr;
 
 /**
@@ -21,6 +22,11 @@ class OnlineOrderV2DetailsRequest extends OnlineOrderUpdateRequest
 
     protected function prepareForValidation(): void
     {
+        if (($order = $this->route('order')) instanceof OnlineOrder) {
+            // The fields the rules read together; any other one may simply be left out.
+            $sameDelivery = $this->input('fulfillment', $order->fulfillment) === $order->fulfillment;
+            OwnerApi::fillUnnamed($this, $order->only(['customer_name', 'customer_phone', 'fulfillment', 'packaging', 'recorded_in_majoo', ...($sameDelivery ? ['address', 'wilayah_kode', 'location_url'] : [])]));
+        }
         parent::prepareForValidation();
         $this->prepareDestination($this->stored());
     }

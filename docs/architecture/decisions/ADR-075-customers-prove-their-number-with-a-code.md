@@ -1,4 +1,4 @@
-# ADR-074 — Customers prove their number with a code they send, and pay with points at the checkout
+# ADR-075 — Customers prove their number with a code they send, and pay with points at the checkout
 
 Status: accepted (MEMBER-03 step 2, Owner 2026-12-24, card #306, relayed by the project coordinator). App side: App ADR 0058. Changes [ADR-067](ADR-067-member-identity-by-whatsapp-number.md) ("there can be no code sent to prove a number") and builds on [ADR-073](ADR-073-buyer-and-recipient-are-two-people.md).
 

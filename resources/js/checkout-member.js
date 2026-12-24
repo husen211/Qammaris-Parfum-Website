@@ -102,10 +102,8 @@ function setup(form, card) {
             if (next.state !== 'hidden' || late()) resent = false;
             if (['off', 'ready', 'member', 'not_member'].includes(next.state)) remember(null);
             if (next.state === 'member') picked = keptPicks(goods, next.vouchers, answer.phone === next.phone ? picked : wanted.vouchers);
-            const was = proven();
             answer = next;
             link = linkOf(next, Date.now());
-            if (was && !proven()) unlockBuyer();
         }
         const tap = busy;
         busy = null;
@@ -255,11 +253,6 @@ function setup(form, card) {
         const before = typed;
         setTyped(null);
         if (before) setBuyer(before.other, before.number, false);
-    };
-    // After two hours, or with points switched off, the number counts as typed: it stays and can be changed again.
-    const unlockBuyer = () => {
-        setTyped(null);
-        buyerPhone.readOnly = false;
     };
     // Ticked by the customer on step 1: whose number goes there is known already.
     other.addEventListener('change', () => {

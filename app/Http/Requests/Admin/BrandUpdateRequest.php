@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Admin;
 
 use App\Models\Brand;
+use App\Support\OwnerApi\OwnerApi;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -11,6 +12,14 @@ class BrandUpdateRequest extends FormRequest
     public function authorize(): bool
     {
         return true;
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $brand = $this->route('brand');
+        if ($brand instanceof Brand) {
+            OwnerApi::fillUnnamed($this, $brand->only(['name', 'description', 'is_active']));
+        }
     }
 
     public function rules(): array

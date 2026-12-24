@@ -46,7 +46,7 @@ Content-Type: application/json
 
 ## A proven number (MEMBER-03)
 
-Since 2026-12-24 (App ADR 0058, Website [ADR-074](../architecture/decisions/ADR-074-customers-prove-their-number-with-a-code.md)) a customer proves their number by sending a code from their own WhatsApp to the store. Same base URL and key.
+Since 2026-12-24 (App ADR 0058, Website [ADR-075](../architecture/decisions/ADR-075-customers-prove-their-number-with-a-code.md)) a customer proves their number by sending a code from their own WhatsApp to the store. Same base URL and key.
 
 | Call | Answer (`data`) | Meaning |
 |---|---|---|
