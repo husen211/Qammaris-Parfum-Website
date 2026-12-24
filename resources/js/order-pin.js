@@ -50,7 +50,7 @@ function setup(root, choose) {
 
             return;
         }
-        message.textContent = 'Mencari lokasimu…';
+        message.textContent = 'Mencari lokasi Anda…';
         navigator.geolocation.getCurrentPosition(
             (position) => {
                 map?.setView([position.coords.latitude, position.coords.longitude], 17);

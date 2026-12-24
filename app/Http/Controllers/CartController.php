@@ -37,6 +37,8 @@ class CartController extends Controller
 {
     private const STOCK_SHORT_MESSAGE = 'Stok tidak cukup. Kurangi jumlah di keranjang.';
 
+    private const UNAVAILABLE_MESSAGE = 'Tinjau keranjang: hanya produk Tersedia yang dapat dipesan.';
+
     /** ORD-13: Biteship areas this session searched (id => label), so a J&T quote uses Biteship's own label. */
     public function __construct(private readonly InquiryWhatsApp $inquiryWhatsApp, private readonly CheckoutStock $stock) {}
 
@@ -160,11 +162,16 @@ class CartController extends Controller
     {
         $items = $this->resolveCartItems(session('cart', []));
         if (! $items || ! $this->canOrder($items)) {
-            return redirect()->route('cart.index')->with('error', 'Tinjau keranjang: hanya produk Tersedia yang dapat dipesan.');
+            return redirect()->route('cart.index')->with('error', self::UNAVAILABLE_MESSAGE);
         }
         $stock = $this->stock->review($items);
         if ($stock['short'] !== []) {
             return redirect()->route('cart.index')->with('error', self::STOCK_SHORT_MESSAGE);
+        }
+        // What the customer typed before the cart had to be fixed (sendBackToCart) is filled in again, once.
+        $typed = session()->pull('checkout_typed');
+        if (is_array($typed) && ! session()->hasOldInput()) {
+            session()->now('_old_input', $typed);
         }
         // STOCK-02: lines the App just confirmed need no admin stock check, at any quantity (only for the button label;
         // the order itself is checked again when it is made).
@@ -218,10 +225,10 @@ class CartController extends Controller
         }
         $items = $this->resolveCartItems(session('cart', []));
         if (! $items || ! $this->canOrder($items)) {
-            return redirect()->route('cart.index')->with('error', 'Tinjau keranjang: hanya produk Tersedia yang dapat dipesan.');
+            return $this->sendBackToCart($request, self::UNAVAILABLE_MESSAGE);
         }
         if ($this->stock->shortages($items) !== []) {
-            return redirect()->route('cart.index')->with('error', self::STOCK_SHORT_MESSAGE);
+            return $this->sendBackToCart($request, self::STOCK_SHORT_MESSAGE);
         }
         $quote = $request->validated('checkout_quote');
         if (! hash_equals((string) session('checkout_quote', ''), $quote) || ! hash_equals($this->quote($items), $quote)) {
@@ -262,12 +269,12 @@ class CartController extends Controller
 
         $items = $this->resolveCartItems(session('cart', []));
         if (! $items || ! $this->canOrder($items)) {
-            return redirect()->route('cart.index')->with('error', 'Tinjau keranjang: hanya produk Tersedia yang dapat dipesan.');
+            return $this->sendBackToCart($request, self::UNAVAILABLE_MESSAGE);
         }
         // STOCK-01: checked again at the moment the order is made; the review page may be minutes old.
         $stock = $this->stock->review($items);
         if ($stock['short'] !== []) {
-            return $this->privateResponse(redirect()->route('cart.index')->with('error', self::STOCK_SHORT_MESSAGE));
+            return $this->sendBackToCart($request, self::STOCK_SHORT_MESSAGE);
         }
         $quote = $request->validated('checkout_quote');
         if (! hash_equals((string) session('checkout_quote', ''), $quote) || ! hash_equals($this->quote($items), $quote)) {
@@ -318,7 +325,7 @@ class CartController extends Controller
         } catch (OnlineOrderRejected $rejected) {
             return $this->privateResponse(redirect()->route('cart.checkout.show')->withInput($form())->with('error', $rejected->getMessage()));
         }
-        session()->forget(['cart', 'checkout_quote']);
+        session()->forget(['cart', 'checkout_quote', 'checkout_typed']);
 
         return $this->placed($token);
     }
@@ -479,6 +486,17 @@ class CartController extends Controller
     {
         // Flash: the success page opens WhatsApp once by itself; reloads and the back button do not reopen it.
         return $this->privateResponse(redirect()->route('orders.customer.show', $token)->with('checkout_placed', true));
+    }
+
+    /**
+     * The cart no longer fits while the customer is ordering: they fix it there. Their name, number and address stay in
+     * this session (never in the database), so the checkout does not start empty when they come back.
+     */
+    private function sendBackToCart(CheckoutRequest $request, string $message)
+    {
+        session(['checkout_typed' => $request->safe()->except(['checkout_quote', 'checkout_key'])]);
+
+        return $this->privateResponse(redirect()->route('cart.index')->with('error', $message));
     }
 
     private function privateResponse($response)

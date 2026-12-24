@@ -15,14 +15,9 @@
     $canSubmit = $whatsappAvailable || $savesOrder;
     // PAPERBAG-01: a member's paperbag can be free; the page asks for the typed number.
     $asksPaperbagBenefit = $savesOrder && \App\Actions\Orders\MemberBenefits::enabled();
-    // ORD-13: with checkout pricing the courier options describe what the customer now gets.
+    // Only shown without checkout pricing; with it the courier options come from cart._shipping.
     $deliveries = config('orders.checkout_deliveries');
-    if ($autoShipping) {
-        $deliveries['local_delivery'] = ['label' => 'Kurir instan', 'help' => 'GoSend atau GrabExpress, Kota Palu. Ongkir langsung dihitung dari titik lokasimu.', 'logos' => ['gosend', 'grab']];
-        $deliveries['intercity'] = ['label' => 'J&T', 'help' => 'Dalam dan luar kota, tiba 2–3 hari. Ongkir langsung dihitung.', 'logos' => ['jnt']];
-    } else {
-        $deliveries['intercity']['logos'] = ['jnt'];
-    }
+    $deliveries['intercity']['logos'] = ['jnt'];
     // ORD-13: more than one piece of a product needs a stock check before paying (Owner 2026-11-11), unless the cart
     // already checked it against App stock (STOCK-02, Owner 2026-12-18).
     $needsStockCheck = collect($items)->contains(fn ($item) => $item['quantity'] > 1 && ! ($item['stock_checked'] ?? false));

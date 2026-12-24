@@ -95,7 +95,7 @@ export function locationText(outcome, { search = false } = {}) {
     const instead = search ? 'Cari alamat di atas, atau geser peta ke titik antar.' : 'Geser peta ke titik antar.';
 
     return {
-        found: 'Lokasimu ditemukan. Geser peta bila pin belum tepat di titik antar.',
+        found: 'Lokasi Anda ditemukan. Geser peta bila pin belum tepat di titik antar.',
         denied: `Izin lokasi untuk situs ini sedang ditolak browser. ${instead} Untuk mengizinkan lagi: ketuk ikon di samping alamat situs, lalu izinkan Lokasi.`,
         unavailable: `Lokasi HP belum terbaca. Pastikan lokasi/GPS HP menyala. ${instead}`,
         unsupported: `Browser ini tidak bisa membaca lokasi. ${instead}`,

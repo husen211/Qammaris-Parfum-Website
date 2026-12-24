@@ -87,6 +87,10 @@
                             <h3 id="paid-title" class="text-lg font-semibold">{{ $received === 0 ? 'Tandai lunas?' : 'Catat pembayaran?' }}</h3>
                             <p class="mt-1 text-sm text-gray-600" data-paid-summary></p>
                         </div>
+                        {{-- The points on the order still belong to the number it had before; staff are told, nothing is refused. --}}
+                        @if ($memberBox['numberChanged'] ?? false)
+                            <p class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" data-paid-number-changed>Nomor berubah. Poin &amp; voucher di pesanan ini milik nomor lama.</p>
+                        @endif
                         <label class="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-gray-200 px-3 text-sm font-medium has-[:checked]:border-black">
                             <input type="checkbox" required data-paid-check class="h-5 w-5"> Bukti pembayaran sudah dicek
                         </label>

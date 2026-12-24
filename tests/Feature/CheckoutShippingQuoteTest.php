@@ -55,7 +55,7 @@ class CheckoutShippingQuoteTest extends TestCase
         Http::fake([self::RATES => Http::response($this->pricing([['gojek', 'instant', 20500, '1 - 2', 'hours'], ['grab', 'instant', 18000, '1 - 3', 'hours']]))]);
         $this->review([$this->variant('Oud Sintetis', 425000)->id => 1, $this->variant('Musk Sintetis', 189000)->id => 2]);
 
-        $page = $this->get(route('cart.checkout.show'))->assertOk()->assertSee('data-shipping-quotes', false)->assertSee('Antar ke lokasimu sekarang?')
+        $page = $this->get(route('cart.checkout.show'))->assertOk()->assertSee('data-shipping-quotes', false)->assertSee('Antar ke lokasi Anda sekarang?')
             ->assertSee('Kurir instan')->assertSee('Pilih titik sendiri di peta')
             // ORD-15: courier logos beside the delivery names, and the logo map for the script's option cards.
             ->assertSee('data-partner-logo="gosend"', false)->assertSee('data-partner-logo="grab"', false)->assertSee('data-partner-logo="jnt"', false)

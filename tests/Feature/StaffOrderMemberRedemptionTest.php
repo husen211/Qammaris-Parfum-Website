@@ -290,8 +290,13 @@ class StaffOrderMemberRedemptionTest extends TestCase
         $this->actingAs($this->staff)->post(route('admin.orders.v2.member-redemption', $order), ['revision' => $order->revision, 'points' => 80]);
         $order = app(OnlineOrderDetails::class)->updateByAdmin($order->refresh(), $order->revision, $this->staff, ['customer_phone' => '0800 0000 0202']);
         $this->calls = [];
-        $this->get(route('admin.orders.show', $order))->assertSee('Nomor berubah. Lepas dulu.')->assertSee('data-member-release', false)->assertDontSee('name="points"', false);
+        // Tandai Lunas says so as well, and still goes through: a note, never a refusal.
+        $this->get(route('admin.orders.show', $order))->assertSee('Nomor berubah. Lepas dulu.')->assertSee('data-member-release', false)->assertDontSee('name="points"', false)
+            ->assertSee('Nomor berubah. Poin &amp; voucher di pesanan ini milik nomor lama.', false);
         $this->assertSame([], $this->calls);
+        $this->post(route('admin.orders.v2.payments', $order), ['revision' => $order->revision, 'amount' => (string) (int) $order->customerTotal(), 'payment_method' => 'transfer', 'recorded_in_majoo' => '1'])
+            ->assertSessionHas('order_notice.type', 'success');
+        $this->assertSame('paid', $order->refresh()->payment_status);
     }
 
     public function test_a_non_member_and_an_app_that_does_not_answer(): void

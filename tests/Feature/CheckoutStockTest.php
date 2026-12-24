@@ -109,6 +109,42 @@ class CheckoutStockTest extends TestCase
         $this->assertSame(5, OnlineOrder::sole()->items->sole()->quantity);
     }
 
+    public function test_what_the_customer_typed_comes_back_after_they_fixed_the_cart(): void
+    {
+        $variant = $this->variant('Neroli Sintetis', 2);
+        $this->review([$variant->id => 2]);
+        $this->shelf[$this->uuid($variant)] = 1;
+        $typed = ['customer_name' => 'Pembeli Balik Lagi', 'delivery' => 'intercity', 'customer_address' => 'Jl. Uji Sintetis No. 7, dekat masjid', 'customer_note' => 'Titip di satpam'];
+        $this->post(route('cart.checkout'), $typed + $this->form())->assertRedirect(route('cart.index'));
+        $this->assertSame(0, OnlineOrder::count());
+
+        // The cart is fixed over several requests, and the checkout still opens on what was typed; the way to pay too.
+        $this->get(route('cart.index'))->assertOk()->assertDontSee('Pembeli Balik Lagi');
+        $this->get(route('cart.checkout.show'))->assertRedirect(route('cart.index'));
+        $this->putJson(route('cart.update', $variant->id), ['quantity' => 1])->assertOk();
+        $this->get(route('cart.checkout.show'))->assertOk()->assertSee('value="Pembeli Balik Lagi"', false)->assertSee('Jl. Uji Sintetis No. 7, dekat masjid')
+            ->assertSee('Titip di satpam')->assertSee('name="delivery" value="intercity" checked', false);
+
+        // Once only: a later visit starts empty again, and nothing is left behind after an order.
+        $this->get(route('cart.checkout.show'))->assertOk()->assertDontSee('Pembeli Balik Lagi');
+        $this->post(route('cart.checkout'), $typed + $this->form())->assertRedirect();
+        $this->assertSame('Pembeli Balik Lagi', OnlineOrder::sole()->customer_name);
+        $this->assertNull(session('checkout_typed'));
+    }
+
+    public function test_a_product_taken_off_sale_during_checkout_keeps_what_was_typed(): void
+    {
+        $gone = $this->variant('Vetiver Sintetis', 5);
+        $other = $this->variant('Iris Sintetis', 5);
+        $this->review([$gone->id => 1, $other->id => 1]);
+        $gone->product->update(['availability_status' => 'sold_out']);
+
+        $this->post(route('cart.checkout'), ['customer_name' => 'Pembeli Balik Lagi'] + $this->form())->assertRedirect(route('cart.index'))
+            ->assertSessionHas('error', 'Tinjau keranjang: hanya produk Tersedia yang dapat dipesan.');
+        session()->forget("cart.{$gone->id}");
+        $this->get(route('cart.checkout.show'))->assertOk()->assertSee('value="Pembeli Balik Lagi"', false);
+    }
+
     public function test_confirmed_orders_and_checked_drafts_hold_their_quantity_unchecked_drafts_and_packed_orders_do_not(): void
     {
         $this->payNow();

@@ -407,7 +407,7 @@ class DeliveryPinGuardTest extends TestCase
             ->assertDontSee('data-map-reading', false)->assertDontSee('photon.komoot.io', false)
             ->assertSee('data-map-search hidden', false)->assertSee('placeholder="Cari alamat atau nama tempat"', false)
             ->assertSee('role="combobox"', false)->assertSee('aria-controls="map-search-list"', false)
-            ->assertSee('Pastikan titik sama dengan alamat pengirimanmu.')->assertSee('data-map-distance', false)
+            ->assertSee('Pastikan titik sama dengan alamat pengiriman.')->assertSee('data-map-distance', false)
             ->assertSee('data-locate-me', false)->assertSee('Pakai titik ini');
     }
 
