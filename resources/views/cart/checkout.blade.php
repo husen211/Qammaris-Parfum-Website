@@ -378,7 +378,7 @@ const syncOrder = () => {
     const staffFirst = orderSubmit?.dataset.needsCheck === '1' || (deliveryChoice() !== 'pickup' && shippingChoice()?.value === 'manual');
     const ways = orderForm?.querySelector('[data-payment-methods]');
     const nothingToPay = total === 0 && !staffFirst && ways?.dataset.asked === undefined;
-    // Back after the tap on WhatsApp: only the answer tells how much is left to pay, and how much room the card takes.
+    // Back from WhatsApp or with points: only the answer tells how much is left to pay, and how much room the card takes.
     const asking = memberCard?.matches('[data-started][data-state="loading"]:not([hidden])') ?? false;
     if (ways) ways.hidden = ways.disabled = nothingToPay || asking;
     syncButton({ staffFirst, nothingToPay, asking });

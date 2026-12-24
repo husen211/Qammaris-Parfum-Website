@@ -2,13 +2,16 @@
     MEMBER-03 (Owner 2026-12-24): points and vouchers at the checkout without an account, on step 2. The customer sends a code from their
     own WhatsApp; checkout-member.js asks the server how far that is and shows the parts of that state (`data-member-when`). Without
     scripts, or when points are not offered, there is no card and the checkout works as before.
+
+    `data-started`: the page came back from WhatsApp, or with points on a refused order, so paying waits for the server's answer. Who
+    orders without points never waits for it.
 --}}
 @php
     $memberAction = 'min-h-12 shrink-0 items-center justify-center gap-2 border border-brand-black bg-white px-4 text-base font-medium text-brand-black [touch-action:manipulation] [-webkit-tap-highlight-color:transparent] hover:bg-gray-50 active:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black aria-busy:text-gray-500 motion-safe:aria-busy:animate-pulse';
     $memberRow = 'flex min-h-12 cursor-pointer items-center gap-3 border-t border-gray-200 py-2 text-base text-brand-black [touch-action:manipulation] [-webkit-tap-highlight-color:transparent] has-[:disabled]:cursor-default has-[:disabled]:text-gray-500 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand-black';
     $memberBox = 'h-5 w-5 shrink-0 accent-brand-black';
 @endphp
-<section data-member-card data-state="loading" data-token="{{ $memberPoints['token'] }}" data-start="{{ $memberPoints['start'] }}" data-status="{{ $memberPoints['status'] }}" data-picked="{{ json_encode($memberPoints['picked']) }}" @if ($memberPoints['started']) data-started @endif hidden aria-labelledby="member-title" class="group/member mt-6 border border-gray-200 p-4">
+<section data-member-card data-state="loading" data-token="{{ $memberPoints['token'] }}" data-start="{{ $memberPoints['start'] }}" data-status="{{ $memberPoints['status'] }}" data-picked="{{ json_encode($memberPoints['picked']) }}" @if ($memberPoints['started'] && (! $errors->any() || old('points') !== null)) data-started @endif hidden aria-labelledby="member-title" class="group/member mt-6 border border-gray-200 p-4">
     <div class="flex flex-wrap items-center gap-3">
         <div class="min-w-0 flex-1 basis-36 max-sm:group-data-[state=hidden]/member:basis-full max-sm:group-data-[state=waiting]/member:basis-full">
             <h3 id="member-title" tabindex="-1" data-member-title class="text-sm font-medium text-brand-black focus:outline-none">Poin &amp; voucher member</h3>

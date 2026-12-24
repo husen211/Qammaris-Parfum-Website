@@ -7,6 +7,7 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\MessageBag;
@@ -95,6 +96,10 @@ class CheckoutMemberCardTest extends TestCase
         $this->assertStringContainsString('Pilih metode pembayaran di bawah.', $page);
         $this->assertSame(1, substr_count($page, $why));
         $this->assertStringContainsString('data-payment-methods data-asked >', $page, 'the ways to pay stay, whatever the points cover');
+
+        // Paying waits for the wallet only when points were on the order.
+        $this->assertStringContainsString('data-started', $this->card($this->page(['started' => true], $old, ['member' => $why])));
+        $this->assertStringNotContainsString('data-started', $this->card($this->page(['started' => true], Arr::except($old, ['points', 'vouchers']), ['payment_preference' => 'Pilih metode pembayaran.'])));
 
         // Points were switched off meanwhile, so there is no card to say it in.
         $page = $this->page(null, $old, ['member' => $why]);
