@@ -20,7 +20,12 @@ Alur yang dijalankan sampai selesai (Website, App, dan admin), tanpa error di ko
 - 390 dan 1440: penerima orang lain (poin, tier, dan chat ke pemesan; resi ke penerima), nomor pemesan yang diketik beda dari nomor pengirim, dan GoSend yang gratis karena tier nomor yang terbukti.
 - 390 dan 1440: pesanan Rp0 tanpa cara bayar, dikonfirmasi admin tanpa mencatat pembayaran, terbaca lunas di App, dan tidak batal otomatis sesudah 48 jam.
 - App tidak menjawab, menjawab tapi jawabannya hilang, dan mati sama sekali, saat pesanan dibuat dan saat memilih **Lanjut tanpa poin**: satu pesanan saja, poin terpotong paling banyak satu kali, dan kembali bila dilepas.
-- Voucher terpakai di tempat lain, saldo turun, dan saldo berubah persis saat pesanan disimpan; bukan member; nomor yang disembunyikan WhatsApp lalu dikirim dari nomor lain; kode habis waktu; saklar App mati; dua tab; halaman yang dibuang HP saat WhatsApp terbuka; ganti nomor; dobel klik.
+- Voucher terpakai di tempat lain, saldo turun, dan saldo berubah persis saat pesanan disimpan; bukan member; nomor yang disembunyikan WhatsApp lalu dikirim dari nomor lain; kode habis waktu; dua tab; dobel klik.
+- Halaman yang dibuang HP saat WhatsApp terbuka: isian terakhir kembali, juga yang baru diketik sesudah tombol WhatsApp ditekan.
+- Kartu yang tiba-tiba memanjang di bawah jari: ketukan itu tidak mencentang apa pun, ketukan berikutnya langsung kena.
+- **Ganti nomor**, juga waktu permintaannya hilang di jalan: pesanan ikut nomor yang diketik, bukan nomor yang tadi terbukti.
+- Bukti habis persis saat **Bayar** ditekan: tidak ada pesanan, alasannya di kartu, nomornya bisa diganti.
+- Saklar App mati dari awal, dimatikan selagi kartunya terbuka, dan pertanyaan pertama ke App gagal: kartunya tidak tampil atau menghilang, checkout jalan terus.
 - Batal oleh staf sebelum dan sesudah dibayar, batal otomatis 48 jam, dan batal selagi App belum menjawab: poin dan voucher kembali.
 - Pesan biasa ke nomor toko tidak menyimpan apa pun di App; hanya baris kodenya yang tercatat.
 
