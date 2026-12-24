@@ -2,13 +2,15 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\Orders\CheckoutMember;
 use App\Actions\Orders\CheckoutStock;
 use App\Actions\Orders\CreateOnlineOrder;
 use App\Actions\Orders\MemberBenefits;
 use App\Actions\Orders\ShippingQuotes;
 use App\Actions\Orders\WilayahAreas;
-use App\Exceptions\CheckoutChanged;
+use App\Exceptions\CheckoutMemberRefused;
 use App\Exceptions\OnlineOrderRejected;
+use App\Exceptions\PaymentMethodMissing;
 use App\Http\Requests\Cart\AddToCartRequest;
 use App\Http\Requests\Cart\CheckoutRequest;
 use App\Http\Requests\Cart\UpdateCartRequest;
@@ -39,7 +41,6 @@ class CartController extends Controller
 
     private const UNAVAILABLE_MESSAGE = 'Tinjau keranjang: hanya produk Tersedia yang dapat dipesan.';
 
-    /** ORD-13: Biteship areas this session searched (id => label), so a J&T quote uses Biteship's own label. */
     public function __construct(private readonly InquiryWhatsApp $inquiryWhatsApp, private readonly CheckoutStock $stock) {}
 
     public function index()
@@ -190,6 +191,10 @@ class CartController extends Controller
                 $checkoutKey = (string) Str::uuid();
                 session(['checkout_key' => $checkoutKey]);
             }
+            // MEMBER-03: the phone dropped this page while WhatsApp was open: it comes back as it was, on step 2.
+            if (! session()->hasOldInput() && ($draft = CheckoutMember::draft($checkoutKey))) {
+                session()->now('_old_input', $draft + ['checkout_step' => 2]);
+            }
         }
         $subtotal = Rupiah::sum(array_column($items, 'line_total'));
         $whatsappAvailable = $this->inquiryWhatsApp->hasValidNumber($this->whatsappNumber());
@@ -213,15 +218,20 @@ class CartController extends Controller
         $payMethods = $twoSteps ? PaymentMethods::available() : [];
         $paymentAccounts = $twoSteps ? StorePaymentAccount::query()->usable()->get() : collect();
         $transferLabel = PaymentMethods::transferLabel($paymentAccounts);
+        $memberPoints = $twoSteps ? CheckoutMember::forPage($checkoutKey, session()->getOldInput()) : null;
 
-        return response()->view('cart.checkout', compact('items', 'subtotal', 'checkoutQuote', 'whatsappAvailable', 'savesOrder', 'checkoutKey', 'paperbagFee', 'autoShipping', 'shippingSelected', 'pinPoint', 'twoSteps', 'payMethods', 'paymentAccounts', 'transferLabel'))
+        return response()->view('cart.checkout', compact('items', 'subtotal', 'checkoutQuote', 'whatsappAvailable', 'savesOrder', 'checkoutKey', 'paperbagFee', 'autoShipping', 'shippingSelected', 'pinPoint', 'twoSteps', 'payMethods', 'paymentAccounts', 'transferLabel', 'memberPoints'))
             ->header('Cache-Control', 'no-store, private')->header('Referrer-Policy', 'no-referrer');
     }
 
-    public function checkout(CheckoutRequest $request, CreateOnlineOrder $create)
+    public function checkout(CheckoutRequest $request, CreateOnlineOrder $create, CheckoutMember $member)
     {
         if (CheckoutRequest::savesOrder()) {
-            return $this->placeOrder($request, $create);
+            try {
+                return $this->placeOrder($request, $create, $member);
+            } catch (OnlineOrderRejected $rejected) {
+                return $this->noOrder($request, $rejected);
+            }
         }
         $items = $this->resolveCartItems(session('cart', []));
         if (! $items || ! $this->canOrder($items)) {
@@ -248,13 +258,14 @@ class CartController extends Controller
     /**
      * ORD-04: the order is saved before WhatsApp opens, so a failed or unsent chat never loses it. The status link
      * is the success page; it offers WhatsApp again. A replayed key (double tap, refresh, retry) shows the same order.
+     *
+     * @throws OnlineOrderRejected when no order was made (`noOrder`)
      */
-    private function placeOrder(CheckoutRequest $request, CreateOnlineOrder $create)
+    private function placeOrder(CheckoutRequest $request, CreateOnlineOrder $create, CheckoutMember $member)
     {
-        $form = fn () => $request->safe()->except(['checkout_quote', 'checkout_key']);
         $key = (string) $request->validated('checkout_key');
         if (! hash_equals((string) session('checkout_key', ''), $key)) {
-            return $this->privateResponse(redirect()->route(session('cart') ? 'cart.checkout.show' : 'cart.index')->withInput($form())
+            return $this->privateResponse(redirect()->route(session('cart') ? 'cart.checkout.show' : 'cart.index')->withInput(self::typed($request))
                 ->with('error', 'Sesi checkout sudah berakhir. Periksa ringkasan pesanan, lalu kirim lagi.'));
         }
         if ($order = OnlineOrder::where('checkout_key', $key)->first()) {
@@ -278,7 +289,7 @@ class CartController extends Controller
         }
         $quote = $request->validated('checkout_quote');
         if (! hash_equals((string) session('checkout_quote', ''), $quote) || ! hash_equals($this->quote($items), $quote)) {
-            return $this->privateResponse(redirect()->route('cart.checkout.show')->withInput($form())
+            return $this->privateResponse(redirect()->route('cart.checkout.show')->withInput(self::typed($request))
                 ->with('error', 'Harga atau isi keranjang berubah. Periksa ringkasan terbaru, lalu lanjutkan kembali.'));
         }
         $lines = [];
@@ -286,7 +297,8 @@ class CartController extends Controller
             // STOCK-02: remembered per line, so a later App link, outage or switch change never re-decides this order.
             $lines[$item['id']] = ['quantity' => $item['quantity'], 'price' => $item['price'], 'stock_checked' => in_array($item['id'], $stock['checked'], true)];
         }
-        $details = $request->orderDetails();
+        // MEMBER-03: first, because every benefit below is the buyer's, and a proven number is the buyer.
+        $details = $member->forOrder($key, $request->orderDetails(), self::goods($items), $request->picked());
         // ORD-16: Biteship's own label of the searched destination (never the browser's text), for the order's kecamatan.
         $details['area_label'] = ShippingQuotes::areaLabel((string) $request->validated('delivery_area_id'));
         // ORD-30: the kelurahan the customer picked (only the one this site resolved to that Biteship area).
@@ -305,29 +317,48 @@ class CartController extends Controller
             // ORD-30 review: a J&T option is priced to one area; it must be the destination posted with it.
             $quotedArea = $details['shipping']['destination']['area_id'] ?? null;
             if ($details['shipping'] === null || ($quotedArea !== null && $quotedArea !== $request->validated('delivery_area_id'))) {
-                return $this->privateResponse(redirect()->route('cart.checkout.show')->withInput($form())
+                return $this->privateResponse(redirect()->route('cart.checkout.show')->withInput(self::typed($request))
                     ->with('error', 'Pilihan ongkir sudah tidak berlaku (lewat 30 menit atau keranjang berubah). Pasang titik atau pilih kurir lagi, lalu kirim.'));
             }
             // MEMBER-01: a member's free ongkir was priced for one number and one kelurahan; the order must carry both.
             $benefit = $details['shipping']['benefit'] ?? null;
             if ($benefit !== null && (! MemberBenefits::enabled() || ! MemberBenefits::sameNumber($benefit, $details['buyer_phone'] ?? $details['customer_phone'])
                 || ($details['wilayah_kode'] ?? null) !== $benefit['kode'])) {
-                return $this->privateResponse(redirect()->route('cart.checkout.show')->withInput(Arr::except($form(), ['shipping_option']))
+                return $this->privateResponse(redirect()->route('cart.checkout.show')->withInput(Arr::except(self::typed($request), ['shipping_option']))
                     ->with('error', 'Nomor HP atau daerah berubah. Pilih kurir lagi.'));
             }
         }
 
-        try {
-            [$order, $token] = $create->fromWebsiteCheckout($lines, $details, $key);
-            CustomerOrderHistory::remember($order, $token);
-        } catch (CheckoutChanged $changed) {
-            return $this->privateResponse(redirect()->route('cart.checkout.show')->withInput($form())->with('error', $changed->getMessage()));
-        } catch (OnlineOrderRejected $rejected) {
-            return $this->privateResponse(redirect()->route('cart.checkout.show')->withInput($form())->with('error', $rejected->getMessage()));
-        }
+        [$order, $token, , $memberRefused] = $create->fromWebsiteCheckout($lines, $details, $key);
+        CustomerOrderHistory::remember($order, $token);
         session()->forget(['cart', 'checkout_quote', 'checkout_typed']);
+        CheckoutMember::forget($key);
 
-        return $this->placed($token);
+        return $this->placed($token, $memberRefused);
+    }
+
+    /**
+     * Back to the checkout with everything typed. What is chosen on step 2 (the way to pay, MEMBER-03 points and vouchers) says
+     * there why no order was made.
+     */
+    private function noOrder(CheckoutRequest $request, OnlineOrderRejected $reason)
+    {
+        $field = match (true) {
+            $reason instanceof PaymentMethodMissing => 'payment_preference',
+            $reason instanceof CheckoutMemberRefused => 'member',
+            default => null,
+        };
+        $back = redirect()->route('cart.checkout.show');
+
+        return $this->privateResponse($field === null
+            ? $back->withInput(self::typed($request))->with('error', $reason->getMessage())
+            : $back->withInput(self::typed($request) + ['checkout_step' => 2])->withErrors([$field => $reason->getMessage()]));
+    }
+
+    /** What the customer typed and picked, as far as it is valid. */
+    private static function typed(CheckoutRequest $request): array
+    {
+        return $request->safe()->except(['checkout_quote', 'checkout_key']);
     }
 
     /** ORD-13: courier options for the checkout (instant from a map pin, J&T from a destination area). */
@@ -482,10 +513,12 @@ class CartController extends Controller
         return array_map(fn (array $row) => $row + ['pin_required' => DeliveryPin::requiredForLabel($row['label'] ?? null)], $rows);
     }
 
-    private function placed(string $token)
+    /** @param  string|null  $memberRefused  why the member's points and vouchers could not be used, shown there once */
+    private function placed(string $token, ?string $memberRefused = null)
     {
         // Flash: the success page opens WhatsApp once by itself; reloads and the back button do not reopen it.
-        return $this->privateResponse(redirect()->route('orders.customer.show', $token)->with('checkout_placed', true));
+        return $this->privateResponse(redirect()->route('orders.customer.show', $token)
+            ->with(array_filter(['checkout_placed' => true, 'member_refused' => $memberRefused])));
     }
 
     /**
@@ -494,7 +527,7 @@ class CartController extends Controller
      */
     private function sendBackToCart(CheckoutRequest $request, string $message)
     {
-        session(['checkout_typed' => $request->safe()->except(['checkout_quote', 'checkout_key'])]);
+        session(['checkout_typed' => self::typed($request)]);
 
         return $this->privateResponse(redirect()->route('cart.index')->with('error', $message));
     }
