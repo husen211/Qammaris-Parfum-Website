@@ -39,18 +39,21 @@ class CheckoutMemberCardTest extends TestCase
     {
         $page = $this->page(['picked' => ['points' => false, 'vouchers' => [self::VOUCHER]]]);
 
-        $this->assertMatchesRegularExpression('/data-step-recap.*<section data-member-card data-state="loading" data-token="token-sintetis" data-start="https:\/\/toko\.test\/poin" data-status="https:\/\/toko\.test\/poin\/status"[^>]* hidden [^>]*>.*data-payment-methods/s', $page);
+        $this->assertMatchesRegularExpression('/data-step-recap.*<section data-member-card data-state="loading" data-token="token-sintetis" data-start="https:\/\/toko\.test\/poin" data-status="https:\/\/toko\.test\/poin\/status" data-keep="https:\/\/toko\.test\/poin\/isian"[^>]* hidden [^>]*>.*data-payment-methods/s', $page);
         $this->assertStringContainsString('data-picked="'.e(json_encode(['points' => false, 'vouchers' => [self::VOUCHER]])).'"', $page);
-        $this->assertStringNotContainsString('data-started', $this->card($page), 'no code yet');
-        $this->assertStringContainsString('data-started', $this->card($this->page(['started' => true])));
+        foreach (['offered', 'started', 'kept'] as $known) {
+            $this->assertStringNotContainsString('data-'.$known, $this->card($page), $known);
+            $this->assertStringContainsString('data-'.$known, $this->card($this->page([$known => true])), $known);
+        }
         // Only the script shows a part of the card, and nothing in it is posted before a number is proven.
         $this->assertDoesNotMatchRegularExpression('/data-member-when="(?!loading)[a-z_ ]+"(?! hidden)/', $page);
         $this->assertStringContainsString('<input type="hidden" name="points" value="0" data-member-points disabled>', $page);
+        $this->assertStringContainsString('<input type="hidden" name="buyer_typed" value="" data-member-typed disabled>', $page);
         // The discount rows wait for the script too, in the summary and in the phone's bar.
         $this->assertMatchesRegularExpression('/<div hidden class="[^"]*"> <span[^>]*>Poin &amp; voucher member<\/span><span[^>]* data-member-discount><\/span> <\/div>/', $page);
         $this->assertMatchesRegularExpression('/<div hidden class="[^"]*"><dt>Poin &amp; voucher member<\/dt><dd[^>]* data-bar-member><\/dd><\/div>/', $page);
         // The browser scripts look for each of these once.
-        foreach (['open', 'use-points', 'change', 'retry', 'error', 'name', 'phone', 'discount'] as $name) {
+        foreach (['open', 'use-points', 'change', 'retry', 'error', 'name', 'phone', 'typed', 'discount'] as $name) {
             $this->assertSame(1, preg_match_all('/data-member-'.$name.'[\s>=]/', $page), $name);
         }
     }
@@ -79,6 +82,18 @@ class CheckoutMemberCardTest extends TestCase
         $this->assertStringContainsString('data-checkout-step="1"', $this->page([], ['checkout_step' => 1] + $kept));
     }
 
+    public function test_a_number_comes_back_as_it_was_typed_without_a_second_prefix(): void
+    {
+        $page = $this->page([], ['customer_phone' => '+628000000101', 'other_buyer' => '1', 'buyer_phone' => '+628000000501', 'buyer_typed' => '0']);
+        $this->assertStringContainsString('name="customer_phone" type="tel" inputmode="tel" value="8000000101"', $page);
+        $this->assertStringContainsString('name="buyer_phone" type="tel" inputmode="tel" value="8000000501"', $page);
+        // The card had put that buyer there; the customer had typed none.
+        $this->assertMatchesRegularExpression('/name="buyer_typed" value="0" data-member-typed ?>/', $page);
+        foreach (['0800 0000 101', '+14155550100', '62800 0000 101'] as $typed) {
+            $this->assertStringContainsString('name="customer_phone" type="tel" inputmode="tel" value="'.$typed.'"', $this->page([], ['customer_phone' => $typed]));
+        }
+    }
+
     public function test_a_refused_try_with_points_says_why_once_on_step_2(): void
     {
         $old = ['delivery' => 'pickup', 'shipping_option' => 'pickup', 'points' => '10', 'vouchers' => [self::VOUCHER]];
@@ -89,6 +104,7 @@ class CheckoutMemberCardTest extends TestCase
             $this->assertStringContainsString('data-checkout-step="2"', $page, $key);
             $this->assertSame(1, substr_count($page, $why), $key);
             $this->assertMatchesRegularExpression('/<p data-member-error role="alert" tabindex="-1" class="[^"]*" ?>'.preg_quote($why, '/').'<\/p>/', $page);
+            $this->assertStringContainsString('data-offered', $this->card($page), 'the reason is seen, whatever the App says about points now');
         }
 
         // With the way to pay missing too, both are said, each in its place.
@@ -111,8 +127,8 @@ class CheckoutMemberCardTest extends TestCase
     private function page(?array $points = [], array $old = [], array $errors = []): string
     {
         View::composer('cart.checkout', fn ($view) => $view->with('memberPoints', $points === null ? null : $points + [
-            'token' => 'token-sintetis', 'start' => 'https://toko.test/poin', 'status' => 'https://toko.test/poin/status', 'started' => false,
-            'picked' => ['points' => true, 'vouchers' => []],
+            'token' => 'token-sintetis', 'start' => 'https://toko.test/poin', 'status' => 'https://toko.test/poin/status', 'keep' => 'https://toko.test/poin/isian',
+            'offered' => false, 'started' => false, 'kept' => false, 'picked' => ['points' => true, 'vouchers' => []],
         ]));
         $variant = $this->variant();
         $response = $this->withSession([

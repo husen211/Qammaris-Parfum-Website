@@ -152,9 +152,10 @@ function setup(form, card) {
     const keep = async () => {
         clearTimeout(keepTimer);
         keepTimer = null;
+        if (!keeps || sending) return;
         const draft = { ...draftOf(new FormData(form)), checkout_step: form.dataset.checkoutStep };
         const now = JSON.stringify(draft);
-        if (!keeps || sending || now === kept) return;
+        if (now === kept) return;
         kept = now;
         const answered = await post(card.dataset.keep, { draft }, { keepalive: true });
         if (answered) keeps = answered.kept;

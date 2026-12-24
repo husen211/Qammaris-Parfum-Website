@@ -31,7 +31,7 @@ export function recap({ name = '', phone = '', buyer = '', address = '', area = 
     };
 }
 
-/** ORD-32 review: a submit this soon after a step change is the second tap of a double tap, not "Bayar". */
+/** ORD-32 review: a tap this soon after the page changed under the finger (another step, total or card) was meant for what stood there. */
 export const STEP_SETTLE_MS = 400;
 
 /**

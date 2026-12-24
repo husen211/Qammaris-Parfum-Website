@@ -14,6 +14,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Session\ArraySessionHandler;
 use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -51,8 +52,10 @@ class CheckoutMemberProofTest extends TestCase
     public function test_a_code_from_the_customers_whatsapp_opens_their_points_and_vouchers(): void
     {
         $page = $this->openCheckout([$this->variant => 1]);
-        $this->assertSame([route('cart.checkout.member'), route('cart.checkout.member.status'), false, ['points' => true, 'vouchers' => []]],
-            [$page['start'], $page['status'], $page['started'], $page['picked']]);
+        $this->assertSame([
+            'start' => route('cart.checkout.member'), 'status' => route('cart.checkout.member.status'), 'keep' => route('cart.checkout.member.keep'),
+            'offered' => false, 'started' => false, 'kept' => false, 'picked' => ['points' => true, 'vouchers' => []],
+        ], Arr::except($page, 'token'));
         $this->assertSame([], $this->asked, 'the page itself never waits for the App');
 
         $this->memberStatus($page['token'])->assertExactJson(['state' => 'ready'])->assertHeader('Cache-Control', 'no-store, private');
@@ -69,7 +72,7 @@ class CheckoutMemberProofTest extends TestCase
         $this->travel(2)->seconds();
         // The two equal stamp vouchers are one choice, the one that ends first; only one stamp voucher fits an order.
         $this->memberStatus($page['token'])->assertExactJson([
-            'state' => 'member', 'phone' => self::MEMBER, 'phone_text' => '0800-0000-0501', 'name' => 'UJI Pemesan Sintetis', 'tier' => 'Gold',
+            'state' => 'member', 'phone' => self::MEMBER, 'name' => 'UJI Pemesan Sintetis', 'tier' => 'Gold',
             'points' => ['balance' => 149, 'rupiah' => 250],
             'vouchers' => [
                 ['id' => self::STAMP, 'kind' => 'stamp', 'label' => 'Hadiah stamp', 'value' => 25000, 'min_spend' => 100000, 'until' => '31 Des 2026', 'count' => 2],
@@ -79,7 +82,7 @@ class CheckoutMemberProofTest extends TestCase
 
         // It stays proven for this checkout: also after a reload, and `start` answers like `status`.
         $again = $this->openCheckout([$this->variant => 1]);
-        $this->assertSame([$page['token'], true], [$again['token'], $again['started']]);
+        $this->assertSame([$page['token'], true, true], [$again['token'], $again['offered'], $again['started']]);
         $this->startMember($page['token'])->assertJson(['state' => 'member', 'phone' => self::MEMBER]);
         $this->assertSame(1, $this->askedFor('POST /members/phone-proofs'));
         Http::assertSent(fn (HttpRequest $request) => str_ends_with($request->url(), '/members/wallet') && $request->data() === ['phone' => self::MEMBER]);
@@ -103,6 +106,7 @@ class CheckoutMemberProofTest extends TestCase
             foreach ([$this->memberStatus($token), $this->startMember($token)] as $answer) {
                 $answer->assertExactJson(['state' => 'off']);
             }
+            $this->keepForm($token, ['customer_name' => 'UJI Penerima Sintetis'])->assertExactJson(['kept' => false]);
             config($before);
         }
         $this->assertSame([], $this->asked);
@@ -116,12 +120,17 @@ class CheckoutMemberProofTest extends TestCase
         $this->startMember($token)->assertExactJson(['state' => 'off']);
         $this->memberStatus($token)->assertExactJson(['state' => 'off']);
         $this->assertSame(1, $this->askedFor('GET /members/phone-proofs'), 'one answer for everybody, for a minute');
+        $this->assertFalse($this->openCheckout([$this->variant => 1])['offered'], 'a page whose own question fails shows nothing either');
 
         $this->offersCodes = true;
         $this->travel(61)->seconds();
         $this->memberStatus($token)->assertExactJson(['state' => 'ready']);
+        $this->assertTrue($this->openCheckout([$this->variant => 1])['offered']);
         $this->offersCodes = false;
         $this->startMember($token)->assertExactJson(['state' => 'off']);
+        $this->travel(61)->seconds();
+        $this->memberStatus($token)->assertExactJson(['state' => 'off']);
+        $this->assertFalse($this->openCheckout([$this->variant => 1])['offered']);
     }
 
     public function test_the_owners_switch_also_stops_a_number_that_is_proven_already(): void
@@ -343,16 +352,32 @@ class CheckoutMemberProofTest extends TestCase
         $this->chat($code, self::MEMBER);
         $this->memberStatus($token)->assertJson(['state' => 'member']);
         // Without the wallet there is nothing to show, but the number stays proven.
+        $this->travel(15)->seconds();
         $this->appFails = fn () => Http::response('', 502);
         $this->memberStatus($token)->assertExactJson(['state' => 'unavailable']);
         $this->appFails = null;
         $this->memberStatus($token)->assertJson(['state' => 'member', 'phone' => self::MEMBER]);
     }
 
+    public function test_one_answer_about_the_wallet_serves_the_card_for_15_seconds(): void
+    {
+        $token = $this->token();
+        $this->prove($token, self::MEMBER);
+        $this->wallets[self::MEMBER]['points']['balance'] = 100;
+        $this->travel(14)->seconds();
+        $this->memberStatus($token)->assertJson(['points' => ['balance' => 149]]);
+        $this->assertSame(1, $this->askedFor('POST /members/wallet'));
+        $this->travel(1)->seconds();
+        $this->memberStatus($token)->assertJson(['points' => ['balance' => 100]]);
+        $this->assertSame(2, $this->askedFor('POST /members/wallet'));
+        $this->assertStringNotContainsString('UJI Pemesan Sintetis', serialize(Cache::getStore()), 'nothing readable stays in the cache');
+    }
+
     public function test_the_log_says_why_once_a_minute_and_never_who(): void
     {
         $token = $this->token();
         $this->prove($token, self::MEMBER);
+        $this->travel(15)->seconds();
         Log::spy();
         $this->appFails = fn () => throw new ConnectionException('timed out for '.self::MEMBER.' with synthetic-website-key');
         $this->memberStatus($token);
@@ -363,13 +388,14 @@ class CheckoutMemberProofTest extends TestCase
     public function test_a_number_that_is_no_member_and_a_number_from_abroad(): void
     {
         $token = $this->token();
-        $this->assertSame(['state' => 'not_member', 'phone' => '6281299990000', 'phone_text' => '0812-9999-0000'], $this->prove($token, '6281299990000'));
+        $this->assertSame(['state' => 'not_member', 'phone' => '6281299990000'], $this->prove($token, '6281299990000'));
         $this->chat($this->startMember($token, fresh: true)->json('code'), '14155550100');
         $this->travel(2)->seconds();
-        $this->memberStatus($token)->assertExactJson(['state' => 'not_member', 'phone' => '14155550100', 'phone_text' => '+14155550100']);
+        $this->memberStatus($token)->assertExactJson(['state' => 'not_member', 'phone' => '14155550100']);
         // Debt from a returned order is nothing to use, not a negative number.
         $this->wallets['14155550100'] = $this->wallet('', null, -20, []);
-        $this->memberStatus($token)->assertExactJson(['state' => 'member', 'phone' => '14155550100', 'phone_text' => '+14155550100', 'name' => '', 'tier' => null,
+        $this->travel(15)->seconds();
+        $this->memberStatus($token)->assertExactJson(['state' => 'member', 'phone' => '14155550100', 'name' => '', 'tier' => null,
             'points' => ['balance' => 0, 'rupiah' => 250], 'vouchers' => []]);
     }
 
@@ -382,14 +408,15 @@ class CheckoutMemberProofTest extends TestCase
             foreach (['cart.checkout.member', 'cart.checkout.member.status'] as $route) {
                 $this->postJson(route($route), ['token' => $guess])->assertOk()->assertExactJson(['state' => 'off']);
             }
+            $this->postJson(route('cart.checkout.member.keep'), ['token' => $guess, 'draft' => ['customer_name' => 'UJI Orang Lain']])->assertOk()->assertExactJson(['kept' => false]);
         }
         $this->postJson(route('cart.checkout.member'))->assertExactJson(['state' => 'off']);
-        $this->assertSame([], $this->asked);
+        $this->assertSame([[], null], [$this->asked, CheckoutMember::draft($key)]);
     }
 
     public function test_the_endpoints_use_no_session_and_no_cookie(): void
     {
-        foreach (['cart.checkout.member', 'cart.checkout.member.status'] as $name) {
+        foreach (['cart.checkout.member', 'cart.checkout.member.status', 'cart.checkout.member.keep'] as $name) {
             $middleware = app('router')->gatherRouteMiddleware(Route::getRoutes()->getByName($name));
             foreach ([StartSession::class, EncryptCookies::class, AddQueuedCookiesToResponse::class, ValidateCsrfToken::class, KeepCartBackup::class] as $unwanted) {
                 $this->assertNotContains($unwanted, $middleware, $name);
@@ -420,9 +447,8 @@ class CheckoutMemberProofTest extends TestCase
         config(['session.driver' => 'counted']);
         Session::forgetDrivers();
         $this->app->forgetInstance('session.store');
-        foreach ([$this->startMember($token), $this->memberStatus($token)] as $answer) {
-            $answer->assertJson(['state' => 'waiting']);
-            $this->assertSame([], $answer->headers->getCookies());
+        foreach ([$this->startMember($token), $this->memberStatus($token), $this->keepForm($token, [])] as $answer) {
+            $this->assertSame([], $answer->assertOk()->assertHeader('Cache-Control', 'no-store, private')->headers->getCookies());
         }
         $this->assertSame([], $handler->calls);
         $this->get(route('cart.index'))->assertOk();
@@ -440,6 +466,11 @@ class CheckoutMemberProofTest extends TestCase
             $this->memberStatus($token)->assertOk();
         }
         $this->memberStatus($token)->assertTooManyRequests();
+        // What is typed has its own share: a slow typist never stops the questions.
+        foreach (range(1, 80) as $ignored) {
+            $this->keepForm($token, [])->assertOk();
+        }
+        $this->keepForm($token, [])->assertTooManyRequests();
 
         // Another customer behind the same IP goes on.
         $this->flushSession();
@@ -449,7 +480,7 @@ class CheckoutMemberProofTest extends TestCase
         $this->memberStatus($other)->assertOk();
     }
 
-    public function test_what_was_typed_waits_while_whatsapp_is_open(): void
+    public function test_the_form_comes_back_as_it_was_last_after_the_phone_dropped_the_page(): void
     {
         $token = $this->token();
         $draft = [
@@ -457,9 +488,9 @@ class CheckoutMemberProofTest extends TestCase
             'delivery' => 'local_delivery', 'customer_address' => str_repeat('a', 600), 'delivery_area_id' => 'IDPALUBARAT94221', 'delivery_area_label' => 'Lere, Palu Barat',
             'delivery_area_kode' => '72.71.02.1009', 'pin_latitude' => -0.8951, 'pin_longitude' => 119.8561, 'shipping_option' => 'manual', 'shipping_payment' => 'transfer',
             'packaging' => 'no_paperbag', 'payment_preference' => 'transfer', 'customer_note' => null, 'points' => 0, 'vouchers' => [self::STAMP, 'bukan-uuid', ['x']],
-            '_token' => 'x', 'checkout_quote' => 'x', 'checkout_key' => 'x', 'checkout_step' => 1, 'role' => 'super_admin', 'customer_postcode' => ['x'],
+            '_token' => 'x', 'checkout_quote' => 'x', 'checkout_key' => 'x', 'checkout_step' => '2', 'role' => 'super_admin', 'customer_postcode' => ['x'],
         ];
-        $this->startMember($token, ['draft' => $draft])->assertJson(['state' => 'waiting']);
+        $this->keepForm($token, $draft)->assertExactJson(['kept' => true]);
         $this->assertStringNotContainsString('Penerima Sintetis', serialize(Cache::getStore()), 'nothing readable stays in the cache');
 
         $filled = null;
@@ -468,54 +499,68 @@ class CheckoutMemberProofTest extends TestCase
         });
         $response = $this->get(route('cart.checkout.show'))->assertOk();
         $this->assertSame([
+            'checkout_step' => 2,
             'customer_name' => 'UJI Penerima Sintetis', 'customer_phone' => '0800 0000 0101', 'other_buyer' => '1', 'buyer_phone' => '0800 0000 0501',
             'delivery' => 'local_delivery', 'customer_address' => str_repeat('a', 500), 'delivery_area_id' => 'IDPALUBARAT94221', 'delivery_area_label' => 'Lere, Palu Barat',
             'delivery_area_kode' => '72.71.02.1009', 'pin_latitude' => '-0.8951', 'pin_longitude' => '119.8561', 'shipping_option' => 'manual', 'shipping_payment' => 'transfer',
-            'packaging' => 'no_paperbag', 'payment_preference' => 'transfer', 'points' => '0', 'vouchers' => [self::STAMP], 'checkout_step' => 2,
+            'packaging' => 'no_paperbag', 'payment_preference' => 'transfer', 'points' => '0', 'vouchers' => [self::STAMP],
         ], $filled);
-        $this->assertSame(['points' => false, 'vouchers' => [self::STAMP]], $response->viewData('memberPoints')['picked']);
+        $points = $response->viewData('memberPoints');
+        $this->assertSame([true, ['points' => false, 'vouchers' => [self::STAMP]]], [$points['kept'], $points['picked']]);
         $response->assertSee('value="UJI Penerima Sintetis"', false);
 
-        // A question without the form leaves it as it was. What a refused form says is newer, once.
-        $this->startMember($token);
+        // What a refused form says is newer, once.
         $this->post(route('cart.checkout'), ['customer_name' => 'UJI Lebih Baru', 'checkout_key' => session('checkout_key')])->assertSessionHasErrors();
         $this->get(route('cart.checkout.show'))->assertSee('value="UJI Lebih Baru"', false);
         $this->get(route('cart.checkout.show'))->assertSee('value="UJI Penerima Sintetis"', false);
 
-        // Another browser never sees it, and after two hours it is gone.
+        // Changed after WhatsApp was opened, back on step 1: never the older address, and what was emptied stays empty.
+        $this->keepForm($token, ['customer_address' => 'Jl. Baru No. 2', 'customer_note' => '', 'checkout_step' => '1'] + $draft)->assertExactJson(['kept' => true]);
+        $this->get(route('cart.checkout.show'))->assertSee('Jl. Baru No. 2')->assertDontSee(str_repeat('a', 500))->assertSee('data-checkout-step="1"', false);
+        $this->assertSame([1, 'Jl. Baru No. 2'], [$filled['checkout_step'], $filled['customer_address']]);
+        $this->keepForm($token, ['customer_name' => 'UJI Penerima Sintetis', 'checkout_step' => ['1']]);
+        $this->get(route('cart.checkout.show'));
+        $this->assertSame(['checkout_step' => 2, 'customer_name' => 'UJI Penerima Sintetis'], $filled, 'the whole form each time, not a mix');
+        foreach ([null, 'x', 7] as $garbage) {
+            $this->postJson(route('cart.checkout.member.keep'), ['token' => $token, 'draft' => $garbage])->assertExactJson(['kept' => false]);
+        }
+
+        // After two hours it is gone.
         $this->travel(121)->minutes();
         $this->get(route('cart.checkout.show'))->assertDontSee('UJI Penerima Sintetis');
     }
 
-    public function test_every_field_of_the_page_is_kept_while_whatsapp_is_open(): void
+    public function test_every_field_of_the_page_is_kept(): void
     {
         $token = $this->token();
         preg_match_all('/<(?:input|textarea|select)\b[^>]*\bname="([a-z_]+)(?:\[\])?"/', $this->get(route('cart.checkout.show'))->getContent(), $found);
         $this->assertContains('customer_note', $found[1]);
         // The last two are the member card's own; its boxes come from the script.
         $fields = array_values(array_unique([...array_diff($found[1], ['_token', 'checkout_quote', 'checkout_key']), 'points', 'vouchers']));
-        $this->startMember($token, ['draft' => ['vouchers' => [self::STAMP]] + array_fill_keys($fields, '1')]);
-        $this->assertEqualsCanonicalizing($fields, array_keys(CheckoutMember::draft(session('checkout_key'))));
+        $this->keepForm($token, ['vouchers' => [self::STAMP]] + array_fill_keys($fields, '1'));
+        $this->assertEqualsCanonicalizing([...$fields, 'checkout_step'], array_keys(CheckoutMember::draft(session('checkout_key'))));
     }
 
     public function test_everything_is_gone_after_the_order(): void
     {
         $token = $this->token();
         $this->prove($token, self::MEMBER);
-        $this->startMember($token, ['draft' => ['customer_name' => 'UJI Penerima Sintetis']]);
+        $this->keepForm($token, ['customer_name' => 'UJI Penerima Sintetis']);
         $key = session('checkout_key');
         $this->post(route('cart.checkout'), $this->form(['points' => 10]))->assertSessionHasNoErrors()->assertRedirect();
         $this->assertSame($key, OnlineOrder::sole()->checkout_key);
         $this->assertSame([null, null], [CheckoutMember::proven($key), CheckoutMember::draft($key)]);
-        foreach ([$this->memberStatus($token), $this->startMember($token, ['draft' => ['customer_name' => 'UJI Lagi']])] as $answer) {
+        foreach ([$this->memberStatus($token), $this->startMember($token)] as $answer) {
             $answer->assertExactJson(['state' => 'off']);
         }
+        // A page that is still open in another tab does not bring it back.
+        $this->keepForm($token, ['customer_name' => 'UJI Lagi'])->assertExactJson(['kept' => false]);
         $this->assertNull(CheckoutMember::draft($key));
 
         // The next cart is a new checkout: nobody is known yet.
         $next = $this->openCheckout([$this->variant => 1]);
         $this->assertNotSame($token, $next['token']);
-        $this->assertFalse($next['started']);
+        $this->assertSame([false, false], [$next['started'], $next['kept']]);
         $this->memberStatus($next['token'])->assertExactJson(['state' => 'ready']);
     }
 
