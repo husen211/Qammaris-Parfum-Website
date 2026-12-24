@@ -18,11 +18,18 @@ final class OwnerApi
 
     private const ATTRIBUTE = 'owner_api';
 
+    /** Whether a request came to this door, let in or not. */
+    public static function owns(Request $request): bool
+    {
+        return $request->is(self::PATH, self::PATH.'/*');
+    }
+
     public static function enter(Request $request): void
     {
         $request->attributes->set(self::ATTRIBUTE, true);
     }
 
+    /** Whether it was let in: signed by the App and asked by its Owner. */
     public static function handles(Request $request): bool
     {
         return $request->attributes->get(self::ATTRIBUTE) === true;

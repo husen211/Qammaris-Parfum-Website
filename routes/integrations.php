@@ -52,9 +52,11 @@ Route::prefix('integrations/qammaris-app/orders/v1')->name('integrations.orders.
 });
 
 // OWNER-API-01 (ADR-074): the Owner's own assistant, through Qammaris App. Signed like the Order API; `actor` in the signed
-// URL names the App Owner, and every request runs as the Website's Super Admin.
+// URL names the App Owner, and every request runs as the Website's Super Admin. AuthenticateOrderApi counts the requests of
+// this door; the admin pages' limits count per person, so here they would use up what the Owner can still do there.
 Route::prefix(OwnerApi::PATH)->name('integrations.owner.')
-    ->middleware([AuthenticateOrderApi::class, ActAsWebsiteOwner::class, SubstituteBindings::class, IdempotentOwnerWrite::class])->group(function () {
+    ->middleware([AuthenticateOrderApi::class, ActAsWebsiteOwner::class, SubstituteBindings::class, IdempotentOwnerWrite::class])
+    ->withoutMiddleware(['throttle:10,1', 'throttle:20,1'])->group(function () {
         Route::controller(OwnerOrderController::class)->group(function () {
             Route::get('orders', 'index')->name('orders.index');
             Route::post('orders', 'store')->name('orders.store');
@@ -68,7 +70,7 @@ Route::prefix(OwnerApi::PATH)->name('integrations.owner.')
         Route::controller(OwnerProductController::class)->name('products.')->group(function () {
             Route::get('products', 'index')->name('index');
             Route::post('products', 'store')->name('store');
-            Route::prefix('products/{product:id}')->whereNumber(['product', 'photo'])->group(function () {
+            Route::prefix('products/{product:id}')->where(['product' => '\d{1,18}', 'photo' => '\d{1,18}'])->group(function () {
                 Route::get('/', 'show')->name('show');
                 Route::patch('/', 'update')->name('update');
                 Route::post('publish', 'publish')->name('publish');
@@ -82,12 +84,12 @@ Route::prefix(OwnerApi::PATH)->name('integrations.owner.')
         Route::controller(OwnerCatalogController::class)->group(function () {
             Route::get('catalog', 'index')->name('catalog');
             Route::post('brands', 'storeBrand')->name('brands.store');
-            Route::patch('brands/{brand:id}', 'updateBrand')->whereNumber('brand')->name('brands.update');
+            Route::patch('brands/{brand:id}', 'updateBrand')->where('brand', '\d{1,18}')->name('brands.update');
             Route::post('categories', 'storeCategory')->name('categories.store');
-            Route::patch('categories/{category:id}', 'updateCategory')->whereNumber('category')->name('categories.update');
+            Route::patch('categories/{category:id}', 'updateCategory')->where('category', '\d{1,18}')->name('categories.update');
             Route::post('app-products/sync', 'sync')->name('app-products.sync');
         });
-        Route::controller(OwnerCustomerController::class)->prefix('customers')->name('customers.')->whereNumber(['customer', 'address'])->group(function () {
+        Route::controller(OwnerCustomerController::class)->prefix('customers')->name('customers.')->where(['customer' => '\d{1,18}', 'address' => '\d{1,18}'])->group(function () {
             Route::get('/', 'index')->name('index');
             Route::get('{customer}', 'show')->name('show');
             Route::patch('{customer}', 'update')->name('update');

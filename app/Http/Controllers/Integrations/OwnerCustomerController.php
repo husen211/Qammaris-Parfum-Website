@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Integrations;
 
 use App\Actions\Orders\AnonymizeCustomer;
+use App\Actions\Orders\MemberBenefits;
 use App\Actions\Orders\OnlineOrderCustomers;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\CustomerAddressUpdateRequest;
@@ -28,11 +29,12 @@ class OwnerCustomerController extends Controller
         ]);
     }
 
-    public function show(Customer $customer): JsonResponse
+    /** The tier is asked of Qammaris App, so it is only here and never inside a change's transaction. */
+    public function show(Customer $customer, MemberBenefits $benefits): JsonResponse
     {
         abort_if($customer->anonymized_at !== null, 404);
 
-        return response()->json(['customer' => CustomerData::detail($customer)]);
+        return response()->json(['customer' => CustomerData::detail($customer) + ['member_tier' => $benefits->tierLabel($customer->phone)]]);
     }
 
     public function update(CustomerUpdateRequest $request, Customer $customer): JsonResponse

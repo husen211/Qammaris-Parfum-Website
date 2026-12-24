@@ -19,7 +19,7 @@ class ActAsWebsiteOwner
 {
     public function handle(Request $request, Closure $next): Response
     {
-        if (! in_array((string) $request->query('actor', ''), config('orders_api.app_owner_ids'), true)) {
+        if (! in_array($request->query('actor'), config('orders_api.app_owner_ids'), true)) {
             throw new OrderApiException(403, 'action_not_allowed', 'Akun Owner ini belum terdaftar di Website.');
         }
         $owner = User::query()->where('role', User::ROLE_SUPER_ADMIN)->where('is_active', true)->orderBy('id')->first();
@@ -30,7 +30,7 @@ class ActAsWebsiteOwner
         OwnerApi::enter($request);
         // A form posts text, so its rules expect an amount as text; here it may be a JSON number.
         if ($request->isJson()) {
-            $request->json()->replace(array_map(fn (mixed $value) => is_int($value) ? (string) $value : $value, $request->json()->all()));
+            $request->json()->replace(array_map(fn (mixed $value) => is_int($value) || is_float($value) ? (string) $value : $value, $request->json()->all()));
         }
 
         return OrderApiResponse::headers($next($request), $request);

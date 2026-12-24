@@ -83,6 +83,13 @@ class OnlineOrderMoneyTest extends TestCase
         $this->assertRejected(fn () => $this->money->reconcile($open, $open->revision, $this->owner, '200000', '0', '0', 'Tidak relevan'), 'only flagged orders');
     }
 
+    public function test_an_ord01_order_takes_no_payment_entry(): void
+    {
+        $order = $this->legacyOrder('details');
+        $this->assertRejected(fn () => $this->money->recordPayment($order, $order->revision, $this->owner, '200000', 'transfer', 'proof_in_chat'), 'paid in its own workflow');
+        $this->assertSame([0, 'details_received', $order->revision], [$order->payments()->count(), $order->fresh()->stage, $order->fresh()->revision]);
+    }
+
     public function test_v2_payment_partial_and_full_refund_with_append_only_corrections(): void
     {
         $order = $this->v2Order();

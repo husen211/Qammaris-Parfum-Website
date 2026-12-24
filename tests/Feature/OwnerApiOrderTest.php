@@ -2,17 +2,23 @@
 
 namespace Tests\Feature;
 
+use App\Actions\Orders\MemberRedemptions;
+use App\Http\Middleware\ActAsWebsiteOwner;
+use App\Http\Middleware\AuthenticateOrderApi;
 use App\Models\OnlineOrder;
+use App\Models\OnlineOrderEvent;
 use App\Models\User;
 use App\Support\OwnerApi\OwnerApi;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Routing\Route as RoutingRoute;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Tests\Concerns\BuildsV2Orders;
 use Tests\Concerns\CallsOwnerApi;
 use Tests\Concerns\SeedsWilayah;
@@ -39,8 +45,15 @@ class OwnerApiOrderTest extends TestCase
         $this->assertApiError($this->ownerApi('GET', '/orders', actor: '665f0c2a9b1e4a0012ab9999'), 403, 'action_not_allowed');
         $this->assertApiError($this->orderApi('GET', '/'.OwnerApi::PATH.'/orders'), 403, 'action_not_allowed');
         $this->assertApiError($this->orderApi('GET', '/'.OwnerApi::PATH.'/orders?actor='.self::APP_OWNER, secret: 'another-secret'), 401, 'invalid_signature');
+        $this->assertApiError($this->orderApi('GET', '/'.OwnerApi::PATH.'/orders?actor[]='.self::APP_OWNER), 403, 'action_not_allowed');
         // A signature for one actor is not worth anything for another.
         $this->get('/'.OwnerApi::PATH.'/orders?actor='.self::APP_OWNER)->assertStatus(401);
+        // An address that does not exist speaks this API's words, also before anyone is known.
+        $this->assertApiError($this->ownerApi('GET', '/tidak-ada'), 404, 'not_found');
+        foreach (['adjustments/99999999999999999999/approve', 'change-requests/99999999999999999999/approve'] as $path) {
+            $this->assertApiError($this->ownerApi('POST', "/orders/{$order->code}/v2/{$path}", ['revision' => $order->revision]), 404, 'not_found');
+        }
+        $this->assertApiError($this->ownerApi('POST', "/orders/{$order->code}/money/ledger/99999999999999999999/reverse", ['revision' => $order->revision]), 404, 'not_found');
 
         User::query()->update(['is_active' => false]);
         $this->assertApiError($this->ownerApi('POST', "/orders/{$order->code}/v2/preparation", ['revision' => $order->revision]), 503, 'unavailable');
@@ -59,6 +72,18 @@ class OwnerApiOrderTest extends TestCase
         // Asking for prices is one call for the assistant (orders/{order}/shipping-quotes).
         $this->assertEquals($admin->except(['orders.v2.shipping.quotes', 'orders.v2.change.quotes'])->sortKeys()->all(), $changes('integrations.owner.')->sortKeys()->all());
         $this->assertGreaterThan(35, $changes('integrations.owner.')->count());
+    }
+
+    /** The door counts its own requests; a limit of the admin pages is per person and would lock the Owner out of them. */
+    public function test_every_owner_route_is_signed_first_and_leaves_the_admin_limits_alone(): void
+    {
+        $routes = collect(Route::getRoutes()->getRoutes())->filter(fn (RoutingRoute $route) => Str::startsWith($route->uri(), OwnerApi::PATH));
+        $this->assertGreaterThan(60, $routes->count());
+        foreach ($routes as $route) {
+            $middleware = app('router')->gatherRouteMiddleware($route);
+            $this->assertSame([AuthenticateOrderApi::class, ActAsWebsiteOwner::class], array_slice($middleware, 0, 2), $route->uri());
+            $this->assertEmpty(preg_grep('/throttle/i', $middleware), $route->uri());
+        }
     }
 
     public function test_the_admin_pages_never_answer_with_owner_data(): void
@@ -115,6 +140,7 @@ class OwnerApiOrderTest extends TestCase
             'items' => [['variant_id' => $alpha, 'quantity' => 1], ['variant_id' => $beta, 'quantity' => 2]], 'fill_customer' => true, 'submission_token' => $token,
             'customer_name' => 'E2E Rina', 'customer_phone' => '0812 7777 6666', 'fulfillment' => 'local_delivery', 'address' => 'Jl. Anggrek 5', 'packaging' => 'no_paperbag', 'source' => 'instagram',
         ];
+        $this->assertObjectHasProperty('submission_token', $this->assertApiError($this->ownerApi('POST', '/orders', Arr::except($body, 'submission_token')), 422, 'validation_failed')->error->details->fields);
         $made = $this->ownerApi('POST', '/orders', $body)->assertCreated()->json();
         $order = OnlineOrder::query()->where('code', $made['order']['number'])->firstOrFail();
         $this->assertSame([$this->orderOwner->id, 'instagram', '081277776666'], [$order->created_by, $order->source, $order->customer_phone]);
@@ -182,15 +208,50 @@ class OwnerApiOrderTest extends TestCase
         $this->assertSame(['cancelled', 150000, 0], [$cancelled['lifecycle'], $cancelled['money']['refund_decision']['due'], $cancelled['money']['remaining']]);
     }
 
+    public function test_a_failure_halfway_leaves_nothing_behind_and_the_same_key_may_try_again(): void
+    {
+        $order = $this->v2Order('pickup');
+        $broken = true;
+        // The payment itself is already written when its history line fails.
+        OnlineOrderEvent::creating(function () use (&$broken): void {
+            throw_if($broken, new RuntimeException('synthetic'));
+        });
+        $body = ['revision' => $order->revision, 'amount' => '400000', 'payment_method' => 'transfer'];
+        $key = ['Idempotency-Key' => 'claude-halfway-000000001'];
+        $this->assertApiError($this->ownerApi('POST', "/orders/{$order->code}/v2/payments", $body, $key), 500, 'server_error');
+        $this->assertSame([0, $order->revision, 0], [$order->payments()->count(), $order->fresh()->revision, DB::table('integration_idempotency_keys')->count()]);
+
+        $broken = false;
+        $this->ownerApi('POST', "/orders/{$order->code}/v2/payments", $body, $key)->assertOk()->assertHeaderMissing('X-Qammaris-Idempotent-Replay');
+        $this->assertSame([1, 'paid'], [$order->payments()->count(), $order->fresh()->payment_status]);
+    }
+
+    public function test_the_owner_opens_an_issue_while_the_website_leaves_them_to_the_app(): void
+    {
+        config(['orders_api.website_issues' => false]);
+        $order = $this->paidV2Order();
+        $issue = ['type' => 'stock_problem', 'note' => 'Botol terakhir retak'];
+        $this->actingAs($this->orderOwner)->post(route('admin.orders.v2.issues', $order), $issue)->assertSessionHas('order_notice.type', 'error');
+        $this->assertSame(0, $order->issues()->count());
+
+        $this->ownerApi('POST', "/orders/{$order->code}/v2/issues", $issue)->assertOk()->assertJsonPath('message', 'Kendala dicatat.');
+        $this->assertSame(['Botol terakhir retak'], $order->issues()->where('status', 'open')->pluck('note')->all());
+        // The App reads the order as before: it knows a problem that no App employee opened.
+        $this->assertMatchesApiSchema($this->orderApi('GET', '/orders/'.$order->public_id)->assertOk(), 'Order');
+    }
+
     public function test_details_and_changes_name_only_what_changes(): void
     {
         $this->seedWilayah();
+        config(['orders.majoo_cashier' => true]);
         $order = $this->v2Order('local_delivery', ['customer_note' => 'Titip satpam']);
+        $order->forceFill(['recorded_in_majoo' => true])->saveQuietly();
         $this->ownerApi('POST', "/orders/{$order->code}/v2/shipping", ['revision' => $order->revision, 'shipping_fee' => '15000', 'shipping_payer' => 'added_to_transfer'])->assertOk();
 
         $details = $this->ownerApi('PATCH', "/orders/{$order->code}/v2/details", ['revision' => $order->fresh()->revision, 'address' => 'Jl. Melati 9'])->assertOk()->json('order');
         $this->assertSame(['Jl. Melati 9', 'E2E Siti Rahma', 15000, 'Titip satpam'], [$details['recipient']['address'], $details['recipient']['name'], $details['shipping']['fee'], $details['fulfillment']['note']]);
         $this->assertSame('Diubah: alamat', $order->events()->where('kind', 'details_updated')->get()->last()->note);
+        $this->assertTrue($order->fresh()->recorded_in_majoo);
 
         // Only the products: the ongkir, who pays it and the address stay.
         $lines = $order->items()->pluck('line_id')->all();
@@ -272,6 +333,40 @@ class OwnerApiOrderTest extends TestCase
         $this->assertApiError($this->ownerApi('POST', "/orders/{$order->code}/v2/biteship", ['revision' => $order->fresh()->revision, 'courier' => 'gojek']), 409, 'invalid_transition');
         $this->assertSame([$outside], array_values(array_unique($during)));
         Http::assertSentCount(count($during) + 1);
+    }
+
+    /** A refusal means nothing happened; no answer from outside does not. */
+    public function test_no_answer_from_a_courier_or_the_app_is_told_as_uncertain(): void
+    {
+        config([
+            'orders.shipping_quotes.enabled' => true, 'services.biteship.key' => 'biteship_test.fake', 'services.biteship.base_url' => 'https://api.biteship.com',
+            'orders.member_redeem.enabled' => true, 'orders.member_benefits.enabled' => false, 'qammaris_app.base_url' => 'https://api.qammarisapp.test/api/public/v1',
+            'qammaris_app.api_key' => 'synthetic-website-key', 'qammaris_app.webhook_secret' => 'synthetic-webhook-secret',
+        ]);
+        $answered = false;
+        Http::fake(function () use (&$answered) {
+            return $answered ? Http::response(['success' => true, 'id' => 'bs_order_1', 'status' => 'confirmed', 'price' => 21000, 'courier' => ['company' => 'gojek', 'type' => 'instant']]) : Http::response('Gateway Timeout', 504);
+        });
+
+        $order = $this->v2Order('pickup');
+        $points = $this->assertApiError($this->ownerApi('POST', "/orders/{$order->code}/v2/member-redemption", ['revision' => $order->revision, 'points' => 40]), 503, 'outcome_unknown');
+        $this->assertSame(MemberRedemptions::UNSURE, $points->error->message);
+        $this->assertTrue($order->fresh()->member_redemption_pending['unsure']);
+
+        $order = $this->paidV2Order('local_delivery', ['location_url' => 'https://www.google.com/maps?q=-0.900000,119.870000']);
+        $this->ownerApi('POST', "/orders/{$order->code}/v2/pack", ['revision' => $order->revision, 'packed' => $order->items->pluck('quantity', 'line_id')->all()])->assertOk();
+        $book = fn (array $more = []) => $this->ownerApi('POST', "/orders/{$order->code}/v2/biteship", ['revision' => $order->fresh()->revision, 'courier' => 'gojek'] + $more);
+        $this->assertStringStartsWith('Hasil pemesanan belum pasti: ', $this->assertApiError($book(), 503, 'outcome_unknown')->error->message);
+        $this->assertSame('unsure', $order->fresh()->courier_booking['state']);
+        // Booked again only by someone who looked in Biteship first.
+        $this->assertApiError($book(), 422, 'validation_failed');
+
+        $answered = true;
+        $book(['checked_biteship' => true])->assertOk()->assertJsonPath('order.shipping.biteship.state', 'active');
+        $answered = false;
+        $cancelled = $this->assertApiError($this->ownerApi('POST', "/orders/{$order->code}/v2/biteship/cancel", ['reason' => 'Customer minta besok']), 503, 'outcome_unknown');
+        $this->assertStringStartsWith('Pembatalan kurir belum pasti: ', $cancelled->error->message);
+        $this->assertSame('active', $order->fresh()->courier_booking['state']);
     }
 
     public function test_a_jnt_qr_arrives_as_the_image_itself(): void

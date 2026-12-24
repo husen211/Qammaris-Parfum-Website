@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Route;
  * Without IdempotentOwnerWrite: operations that reserve first, then call Biteship or Qammaris App, then finish. They may
  * not sit inside one transaction, and their own reservation already stops a second effect.
  */
-Route::prefix('orders/{order}/v2')->name('orders.v2.')->controller(AdminOnlineOrderV2Controller::class)->group(function () {
+Route::prefix('orders/{order}/v2')->name('orders.v2.')->where(['adjustment' => '\d{1,18}', 'changeRequest' => '\d{1,18}'])->controller(AdminOnlineOrderV2Controller::class)->group(function () {
     Route::patch('details', 'updateDetails')->name('details');
     // MEMBER-03: who ordered, apart from the recipient.
     Route::post('buyer', 'updateBuyer')->name('buyer');
@@ -58,7 +58,7 @@ Route::prefix('orders/{order}/v2')->name('orders.v2.')->controller(AdminOnlineOr
     Route::post('change-requests/{changeRequest}/{decision}', 'decideChange')->whereIn('decision', ['approve', 'reject'])->name('change-requests.decide');
 });
 // Super Admin money panel; also reconciles ORD-01 orders, so it is not V2-only.
-Route::prefix('orders/{order}/money')->name('orders.money.')->controller(AdminOnlineOrderV2Controller::class)->middleware('can:orders.refund')->group(function () {
+Route::prefix('orders/{order}/money')->name('orders.money.')->where(['entry' => '\d{1,18}'])->controller(AdminOnlineOrderV2Controller::class)->middleware('can:orders.refund')->group(function () {
     Route::post('refund-decision', 'decideRefund')->name('refund-decision');
     Route::post('refunds', 'recordRefund')->name('refunds');
     Route::post('ledger/{entry}/reverse', 'reverseEntry')->name('reverse');

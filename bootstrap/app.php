@@ -13,6 +13,7 @@ use App\Support\AdminHome;
 use App\Support\BlogAutomationErrors;
 use App\Support\CartBackup;
 use App\Support\OrderApi\OrderApiResponse;
+use App\Support\OwnerApi\OwnerApi;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -56,6 +57,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withExceptions(function (Exceptions $exceptions): void {
         // Expected order rejections are answered to the caller, not written to the error log.
         $exceptions->dontReport([OnlineOrderRejected::class, OrderApiException::class]);
+        // OWNER-API-01: so is what the catalog refuses the Owner's assistant.
+        $exceptions->dontReportWhen(fn (Throwable $error) => $error instanceof DomainException && app()->bound('request') && OwnerApi::handles(request()));
         $exceptions->shouldRenderJsonWhen(fn ($request) => $request->is('api/automation/v1*') || $request->expectsJson());
         // UI-FIT-01: "Pesan" on a checkout left open past the session (419) goes back to the checkout with what was
         // typed, instead of the 419 page; the cart is there again from its backup cookie (KeepCartBackup).

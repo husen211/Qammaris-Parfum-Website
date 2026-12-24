@@ -2,8 +2,10 @@
 
 namespace App\Support\OrderApi;
 
+use App\Exceptions\CourierRequestUnanswered;
 use App\Exceptions\ExpenseAlreadyLinked;
 use App\Exceptions\InvalidOrderTransition;
+use App\Exceptions\MemberRedemptionUnanswered;
 use App\Exceptions\OnlineOrderRejected;
 use App\Exceptions\OrderActionNotAllowed;
 use App\Exceptions\OrderApi\OrderApiException;
@@ -44,7 +46,7 @@ final class OrderApiResponse
     /** Whether a request came to one of the two signed doors, which answer every failure with this envelope. */
     public static function handles(Request $request): bool
     {
-        return $request->is(self::PATH, self::PATH.'/*', OwnerApi::PATH, OwnerApi::PATH.'/*');
+        return $request->is(self::PATH, self::PATH.'/*') || OwnerApi::owns($request);
     }
 
     public static function requestId(Request $request): string
@@ -85,6 +87,8 @@ final class OrderApiResponse
             $error instanceof OrderValidationFailed => self::error($request, 422, 'validation_failed', $error->getMessage(), ['fields' => (object) $error->fields]),
             $error instanceof OrderActionNotAllowed => self::error($request, 403, 'action_not_allowed', $error->getMessage(), $error->details),
             $error instanceof PaymentRequired => self::error($request, 409, 'invalid_transition', $error->getMessage(), ['reason' => 'payment_required']),
+            // Not a refusal: what was asked of Biteship or Qammaris App may have happened after all.
+            $error instanceof CourierRequestUnanswered, $error instanceof MemberRedemptionUnanswered => self::error($request, 503, 'outcome_unknown', $error->getMessage()),
             $error instanceof InvalidOrderTransition, $error instanceof OnlineOrderRejected => self::error($request, 409, 'invalid_transition', $error->getMessage()),
             $error instanceof ValidationException => self::invalid($request, $error->errors()),
             $error instanceof ProductNotReadyForPublication => self::error($request, 422, 'validation_failed',
@@ -117,7 +121,7 @@ final class OrderApiResponse
             Customer::class => 'Pelanggan',
             CustomerAddress::class => 'Alamat',
             OnlineOrder::class => null,
-            default => OwnerApi::handles($request) ? 'Data' : null,
+            default => OwnerApi::owns($request) ? 'Data' : null,
         };
 
         return $what === null

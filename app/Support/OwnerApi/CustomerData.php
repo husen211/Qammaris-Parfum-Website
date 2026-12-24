@@ -2,7 +2,6 @@
 
 namespace App\Support\OwnerApi;
 
-use App\Actions\Orders\MemberBenefits;
 use App\Models\Customer;
 use App\Models\CustomerAddress;
 use App\Models\OnlineOrder;
@@ -51,7 +50,6 @@ final class CustomerData
     public static function detail(Customer $customer): array
     {
         return self::brief($customer) + [
-            'member_tier' => app(MemberBenefits::class)->tierLabel($customer->phone),
             'orders' => $customer->orders()->with('items')->withCount(['issues as open_issues_count' => fn ($issues) => $issues->where('status', 'open')])
                 ->limit(50)->get()->map(fn (OnlineOrder $order) => OrderData::row($order))->all(),
             'links' => ['admin' => route('admin.customers.show', $customer)],

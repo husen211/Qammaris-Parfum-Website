@@ -29,7 +29,7 @@ class AuthenticateOrderApi
             return OrderApiResponse::error($request, 503, 'unavailable', 'API pesanan sedang tidak aktif.');
         }
 
-        $ownerApi = $request->is(OwnerApi::PATH, OwnerApi::PATH.'/*');
+        $ownerApi = OwnerApi::owns($request);
         $image = $ownerApi ? RawImageBody::isImage($request) : $request->isMethod('PUT') && str_ends_with($request->path(), '/jnt/qr');
         $limit = config($image ? 'orders_api.max_image_body_bytes' : 'orders_api.max_body_bytes');
         if ((int) $request->header('Content-Length', 0) > $limit || strlen($request->getContent()) > $limit) {

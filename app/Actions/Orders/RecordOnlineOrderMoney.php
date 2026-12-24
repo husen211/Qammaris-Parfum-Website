@@ -2,6 +2,7 @@
 
 namespace App\Actions\Orders;
 
+use App\Exceptions\InvalidOrderTransition;
 use App\Exceptions\OnlineOrderRejected;
 use App\Exceptions\OrderRevisionConflict;
 use App\Models\OnlineOrder;
@@ -38,6 +39,10 @@ class RecordOnlineOrderMoney
     public function recordPayment(OnlineOrder $order, int $revision, User $actor, string $amount, string $method, ?string $source, ?string $reference = null, ?string $note = null): OnlineOrder
     {
         return $this->mutate($order, $revision, $actor, 'orders.manage', function (OnlineOrder $order) use ($actor, $amount, $method, $source, $reference, $note): void {
+            // An ORD-01 order is marked paid in its own workflow; an entry here would be money that nothing counts.
+            if (! $order->isV2()) {
+                throw new InvalidOrderTransition('Pesanan ini memakai alur lama (ORD-01).');
+            }
             if ($order->lifecycle === 'cancelled') {
                 throw new OnlineOrderRejected('Pesanan yang dibatalkan tidak menerima pembayaran baru.');
             }

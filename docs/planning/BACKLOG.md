@@ -46,7 +46,8 @@ Owner 2026-12-24 (project thread "Buka akses Website untuk asisten Claude", card
 
 - One private door for the App, `/integrations/qammaris-app/owner/v1`, signed with the Order API credentials; the App Owner must be in `QAMMARIS_APP_OWNER_IDS`. No migration, switch, new secret or page change.
 - Order changes are declared once (`routes/order-actions.php`) for the admin pages and this door; the admin lists of orders, products and customers moved to one class each, used by both. Order history shows "(lewat Claude)".
-- Removed on the way: the `footer_categories` cache key, which nothing read.
+- Removed on the way: the `footer_categories` cache key, which nothing read. An ORD-01 order no longer takes a payment entry, which nothing would have counted.
+- Checked once by a separate review on 2026-12-24; its findings are fixed: no answer from Biteship or the App is told as uncertain, stored answers lose a removed customer's data, unnamed product parts are not saved again, and the admin limits are not used up by the assistant.
 - Tests: `OwnerApiOrderTest`, `OwnerApiCatalogTest`, `OwnerApiCustomerTest`.
 - Agent's choices, the Owner may change them: a new product is always a draft first; saving never publishes; removing a customer's data asks for the word HAPUS as on the page.
 - Left out: staff and bank accounts, QRIS, store information, Journal, imports, quiz, maintenance pages, old ORD-01 actions, pairing a product by hand with another App product. Product history does not say that a change came through Claude; the App log does.

@@ -12,6 +12,7 @@ use App\Support\OwnerApi\OwnerApi;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -54,8 +55,10 @@ class OwnerApiCatalogTest extends TestCase
             'from_app' => true, 'check' => 'Ukuran belum diisi', 'missing' => ['kategori', 'deskripsi', 'peruntukan', 'ukuran & harga', 'foto'],
         ], $draft['products'][0]);
 
-        // Not ready yet: the refusal names everything that is missing, and nothing goes live.
+        // Not ready yet: the refusal names everything that is missing, and nothing goes live. It is an answer, not an error.
+        Exceptions::fake();
         $refused = $this->assertApiError($this->ownerApi('POST', "/products/{$product->id}/publish"), 422, 'validation_failed');
+        Exceptions::assertNothingReported();
         $this->assertStringContainsString('Deskripsi produk belum diisi.', $refused->error->message);
         $this->assertObjectHasProperty('primary_image', $refused->error->details->fields);
 
@@ -103,6 +106,25 @@ class OwnerApiCatalogTest extends TestCase
         $this->assertStringContainsString('Harga jual harus rupiah bulat', $invalid->error->message);
         $this->assertSame('Deskripsi baru.', $product->fresh()->description);
         $this->assertApiError($this->ownerApi('PATCH', '/products/999999', ['name' => 'x']), 404, 'not_found');
+        $this->assertApiError($this->ownerApi('PATCH', '/products/99999999999999999999', ['name' => 'x']), 404, 'not_found');
+    }
+
+    /** Going through the form's text would turn one note into two, and saving an offer puts it on sale. */
+    public function test_notes_and_an_offer_that_is_off_sale_are_left_as_they_are(): void
+    {
+        $product = $this->publishedProduct();
+        $product->update(['fragrance_notes' => ['top' => ['Jeruk, kulit'], 'middle' => [], 'base' => ['Musk'], 'heart' => ['Iris']]]);
+        $product->variants()->update(['is_active' => false]);
+        $kept = fn () => [$product->fresh()->fragrance_notes, (bool) $product->variants()->value('is_active')];
+        $before = $kept();
+
+        $this->ownerApi('PATCH', "/products/{$product->id}", ['description' => 'Deskripsi baru.'])->assertOk();
+        $this->photo($product, 'baru.png')->assertOk();
+        $this->assertSame($before, $kept());
+
+        // Named, both are saved like in the editor.
+        $this->ownerApi('PATCH', "/products/{$product->id}", ['base_notes' => 'Musk, Oud', 'price' => 460000])->assertOk();
+        $this->assertSame([['Musk', 'Oud'], true], [$product->fresh()->fragrance_notes['base'], (bool) $product->variants()->value('is_active')]);
     }
 
     public function test_a_product_that_is_not_in_the_app_starts_as_a_draft(): void

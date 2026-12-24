@@ -371,7 +371,7 @@ OnlineOrder created/updated (V2) -> integration_outbox -> DeliverOrderWebhook / 
 
 ```text
 App -> /integrations/qammaris-app/owner/v1/*?actor=<App Owner id> (routes/integrations.php + routes/order-actions.php)
-       AuthenticateOrderApi (credentials of the Order API, own rate bucket)
+       AuthenticateOrderApi (credentials of the Order API, own rate bucket; the admin pages' throttles are off here)
        -> ActAsWebsiteOwner (actor in app_owner_ids -> active Super Admin, OwnerApi::enter)
        -> IdempotentOwnerWrite (changes: one transaction per Idempotency-Key; off for Biteship and member points)
        -> [RawImageBody] image body -> ordinary upload
@@ -381,7 +381,9 @@ App -> /integrations/qammaris-app/owner/v1/*?actor=<App Owner id> (routes/integr
 ```
 
 - `routes/order-actions.php` declares every change to an order once; `routes/web.php` loads it for the admin pages, `routes/integrations.php` for this door. A test compares both.
-- `OwnerApi::handles($request)` is true only behind `ActAsWebsiteOwner`. It decides that `AdminOnlineOrderV2Controller` answers with data, that a refusal goes on to the API's error answer, that unnamed form fields are filled from what is stored (`OwnerApi::fillUnnamed`), and that an order event gets source `claude`.
+- `OwnerApi::handles($request)` is true only behind `ActAsWebsiteOwner`. It decides that `AdminOnlineOrderV2Controller` answers with data, that a refusal goes on to the API's error answer, that unnamed form fields are filled from what is stored (`OwnerApi::fillUnnamed`), and that an order event gets source `claude`. `OwnerApi::owns($request)` only says that a request came to this address.
+- `CourierRequestUnanswered` and `MemberRedemptionUnanswered` mean that Biteship or the App did not answer. Admin pages show their message like a refusal; this door answers 503 `outcome_unknown`.
+- `AnonymizeCustomer` also redacts the stored answers about that customer (`OrderApiIdempotency::redact`).
 - The filters and searches of the admin lists live in `OnlineOrderList`, `ProductList` and `Customer::directory`.
 - [ADR-074](decisions/ADR-074-owner-api-for-the-owners-assistant.md), [contract](../integrations/QAMMARIS_OWNER_API_V1.md).
 
