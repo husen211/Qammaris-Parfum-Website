@@ -44,7 +44,8 @@ class CreateOnlineOrder
         }
         $this->rejectRepeatedSubmission($actor, $submissionToken);
         // PAPERBAG-01: the App is asked before the order is written; inside, the answer comes from the cache.
-        app(MemberBenefits::class)->primePaperbag(new OnlineOrder, $customer ?? []);
+        $buyer = Customer::find($options['customer_id'] ?? null);
+        app(MemberBenefits::class)->primePaperbag(new OnlineOrder($buyer ? self::buyer($buyer) : []), $customer ?? []);
 
         try {
             return $this->create($actor, $lines, $customer, $submissionToken, $options);
@@ -115,14 +116,18 @@ class CreateOnlineOrder
 
             if ($repeatCustomer !== null) {
                 $order->customer_id = $repeatCustomer->id;
+                // MEMBER-03: the chosen customer ordered. The recipient, typed now or on the link, can be someone else.
+                if ($order->isV2()) {
+                    $order->fill(self::buyer($repeatCustomer));
+                }
                 $order->customer_address_id = $address?->id;
                 $address?->forceFill(['last_used_at' => now()])->save();
                 $order->save();
-                $order->events()->create(['kind' => 'customer_linked', 'stage' => $order->stage, 'actor_type' => 'admin', 'actor_user_id' => $actor->id, 'note' => Str::limit($repeatCustomer->name, 197)]);
+                $order->events()->create(['kind' => 'customer_linked', 'stage' => $order->stage, 'actor_type' => 'admin', 'actor_user_id' => $actor->id, 'note' => OnlineOrderCustomers::CHOSEN]);
             }
 
             if ($customer !== null) {
-                $order->fill($customer);
+                MemberBenefits::changeRecipient($order, $customer);
                 app(MemberBenefits::class)->pricePaperbag($order);
                 $order->save();
                 // Complete details from the admin mean the customer never has to open the form.
@@ -148,7 +153,7 @@ class CreateOnlineOrder
      * available and at the unit price the customer reviewed. A repeated checkout key returns the first order.
      *
      * @param  array<int, array{quantity: int, price: string, stock_checked?: bool}>  $lines  variant ID => reviewed quantity, unit price, App stock confirmed (STOCK-02)
-     * @param  array<string, ?string>  $details  recipient, delivery, packaging, payment preference
+     * @param  array<string, ?string>  $details  recipient, buyer's number when it is someone else, delivery, packaging, payment preference
      * @return array{0: OnlineOrder, 1: string, 2: bool} order, raw customer token, created now (false: replayed key)
      *
      * @throws CheckoutChanged
@@ -168,7 +173,7 @@ class CreateOnlineOrder
         // below, and a new checkout has no discounts yet.
         $goods = array_sum(array_map(fn (array $line) => Rupiah::minorUnits($line['price']) * $line['quantity'], $lines));
         $paperbagTier = ($details['packaging'] ?? null) === 'paperbag'
-            ? app(MemberBenefits::class)->checkoutPaperbagTier($details['customer_phone'] ?? null, intdiv($goods, 100), $checkoutKey) : null;
+            ? app(MemberBenefits::class)->checkoutPaperbagTier($details['buyer_phone'] ?? $details['customer_phone'] ?? null, intdiv($goods, 100), $checkoutKey) : null;
 
         try {
             $result = DB::transaction(function () use ($lines, $details, $checkoutKey, $paperbagTier): array {
@@ -198,7 +203,7 @@ class CreateOnlineOrder
                 $order->source = 'website';
                 $order->state_model = OnlineOrder::STATE_V2;
                 $order->lifecycle = 'draft';
-                $order->fill(array_intersect_key($details, array_flip(['customer_name', 'customer_phone', 'fulfillment', 'address', 'postcode', 'packaging', 'customer_note'])));
+                $order->fill(array_intersect_key($details, array_flip(['customer_name', 'customer_phone', 'buyer_phone', 'fulfillment', 'address', 'postcode', 'packaging', 'customer_note'])));
                 $order->packaging_benefit = $paperbagTier;
                 $order->district = $details['district'] ?? null;
                 $order->subdistrict = $details['subdistrict'] ?? null;
@@ -265,6 +270,12 @@ class CreateOnlineOrder
             'weight_grams' => $variant->weight_grams,
             'stock_checked' => $stockChecked,
         ]);
+    }
+
+    /** @return array{buyer_name: string, buyer_phone: string} */
+    private static function buyer(Customer $customer): array
+    {
+        return ['buyer_name' => $customer->name, 'buyer_phone' => $customer->phone];
     }
 
     /** @return array{0: ?Customer, 1: ?CustomerAddress} */

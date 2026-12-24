@@ -21,6 +21,8 @@
         'googleKey' => config('services.google_maps.browser_key') ?: null,
         // MEMBER-01: only the checkout asks for a member's free ongkir (the order link prices its own lines).
         'memberBenefits' => ($contactFields ?? false) && \App\Actions\Orders\MemberBenefits::enabled(),
+        // MEMBER-03: on the link of a member's order the recipient typed so far decides whether it stays free.
+        'pricesRecipient' => $pricesRecipient ?? false,
     ] + \App\Support\DeliveryPin::mapGuard();
 @endphp
 @vite('resources/js/checkout-shipping.js')

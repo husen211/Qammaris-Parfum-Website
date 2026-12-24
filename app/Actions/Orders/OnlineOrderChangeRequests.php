@@ -8,6 +8,7 @@ use App\Exceptions\OrderActionNotAllowed;
 use App\Exceptions\OrderValidationFailed;
 use App\Models\OnlineOrder;
 use App\Models\User;
+use App\Support\OnlineOrderLabels;
 use App\Support\OnlineOrderMoney;
 use App\Support\PhoneNumber;
 use Illuminate\Support\Facades\Gate;
@@ -46,7 +47,7 @@ class OnlineOrderChangeRequests
             }
             $changes = $this->validated($order, $changes);
             $order->changeRequests()->create(['changes' => $changes, 'source' => $source === 'admin' ? 'admin' : 'customer']);
-            $this->orderEvent($order, $actor, 'change_requested', 'Perubahan: '.implode(', ', array_keys($changes)));
+            $this->orderEvent($order, $actor, 'change_requested', 'Perubahan: '.OnlineOrderLabels::fields(array_keys($changes)));
 
             return true;
         });
@@ -75,7 +76,12 @@ class OnlineOrderChangeRequests
                     throw new InvalidOrderTransition('Kurir/J&T sudah diminta. Batalkan permintaannya dulu sebelum mengganti cara pengiriman.');
                 }
             }
-            $order->fill($changes);
+            // MEMBER-03: another recipient never takes the buyer's place; a number the customer corrected is not proven.
+            $memberPhone = MemberBenefits::memberPhone($order);
+            MemberBenefits::changeRecipient($order, $changes);
+            if ($order->created_by !== null && $request->source === 'customer' && $memberPhone !== MemberBenefits::memberPhone($order)) {
+                $this->orderEvent($order, null, MemberBenefits::NUMBER_BY_CUSTOMER, 'Nomor HP diisi customer di link pesanan');
+            }
             if ($order->fulfillment === 'pickup') {
                 $order->address = null;
                 $order->postcode = null;
@@ -87,7 +93,7 @@ class OnlineOrderChangeRequests
                 $order->wilayah_kode = null;
             }
             $request->update(['status' => 'approved', 'reviewed_by' => $actor->id, 'reviewed_at' => now(), 'review_note' => $note === null ? null : Str::limit(trim($note), 297)]);
-            $this->orderEvent($order, $actor, 'change_approved', 'Disetujui: '.implode(', ', array_keys($changes)));
+            $this->orderEvent($order, $actor, 'change_approved', 'Disetujui: '.OnlineOrderLabels::fields(array_keys($changes)));
 
             return true;
         });

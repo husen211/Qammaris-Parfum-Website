@@ -176,14 +176,28 @@ Every other V2 change: MutatesV2Order::mutateV2 -> MemberBenefits::pricePaperbag
   -> primePaperbag asks the App before the lock (on the order link within 3 different numbers per order)
 ```
 
-Whose tier counts is decided in one place, `MemberBenefits::memberPhone($order)`.
+Whose tier counts is decided in one place, `MemberBenefits::memberPhone($order)`: the buyer's number.
 
-`OnlineOrder::shippingBenefitLabel()` names the benefit on the customer page, the WhatsApp messages and the staff order page while the ongkir is still the free one. `resources/js/checkout-shipping.js` sends the typed number and kelurahan with an instant price request and prices again when either changes, only while `memberBenefits` is true in the page config. Staff pages (Pelanggan, the order's "Data penerima") show `MemberBenefits::tierLabel()` ("Member Gold") from the same cached lookup.
+Buyer and recipient (MEMBER-03, [ADR-073](decisions/ADR-073-buyer-and-recipient-are-two-people.md), [r4.9 note](../integrations/R4_9_BUYER.md)): `customer_*` stay the recipient; `online_orders.buyer_name` / `buyer_phone` (`62…`) are set only for somebody else, and `member_phone_proof` is a keyed hash of the number proven to be the buyer's.
 
-Member points and App vouchers on staff orders (MEMBER-02 step 4, flag `ORDERS_MEMBER_REDEEM`, App plan 0040, [r4.8 note](../integrations/R4_8_MEMBER_REDEMPTION.md)):
+```text
+POST /checkout {other_buyer, buyer_phone} -> CheckoutRequest -> CreateOnlineOrder::fromWebsiteCheckout
+POST admin/orders/{order}/v2/buyer -> OnlineOrderDetails::setBuyer ("Ya" in the points box, the Pemesan card, "Sama dengan penerima")
+  -> sets the proof, relinks the customer record, refused while the order holds another member's points
+Order link, change request, Data penerima, Buat pesanan -> MemberBenefits::changeRecipient fills the recipient: somebody
+  else (the number before it stays the buyer's) or a correction (the new number replaces it)
+Buat pesanan with a chosen customer -> CreateOnlineOrder fills the buyer from the customer record first
+Every save -> OnlineOrder::keepBuyerApart: the same number = no separate buyer; a number matched with the chat stays the buyer's
+Read through OnlineOrder::buyerPhone()/buyerName() (chats, greetings, RememberCustomer) and MemberBenefits::numberProven
+```
+
+`OnlineOrder::shippingBenefitLabel()` names the benefit on the customer page, the WhatsApp messages and the staff order page while the ongkir is still the free one. `resources/js/checkout-shipping.js` sends the buyer's number typed so far and the kelurahan with an instant price request and prices again when either changes, only while `memberBenefits` is true in the page config. On the link of an unpaid order staff made (`pricesRecipient`) the typed name and number go with every price request. `ShippingQuotes::forOrder($order, $recipient)` leaves the benefit out when they give the order another member number (`benefit_withheld`, the hash of the number it is for), without asking the App about the typed one; an option with either mark has `member_price`, and only those are priced again when the recipient changes. `fitsRecipient` refuses an option priced for the other answer. Staff pages (Pelanggan, the order's "Pemesan") show `MemberBenefits::tierLabel()` ("Member Gold") from the same cached lookup.
+
+Member points and App vouchers used by staff (MEMBER-02 step 4, also on website orders since MEMBER-03, flag `ORDERS_MEMBER_REDEEM`, App plan 0040, [r4.8 note](../integrations/R4_8_MEMBER_REDEMPTION.md)):
 
 ```text
 GET staff order page -> memberBox(): MemberRedemptions::applyRefusal(order) / releaseRefusal(order)
+  -> a member's number that was only typed (NUMBER_UNPROVEN): the box asks "Customer chat dari 08…?", nothing else shown
   -> MemberRedemptions::wallet(order) -> QammarisAppClient::memberWallet(phone, order public id)   (fresh, no cache)
 POST member-redemption (points, voucher_ids) -> MemberRedemptions::apply
   -> lock per order -> mutateV2: write member_redemption_pending (revision checked)

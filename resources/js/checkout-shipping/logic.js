@@ -52,6 +52,39 @@ export function completePhone(phone) {
     return typed.replace(/\D/g, '').length >= 8 && typed.length <= 25 ? typed : '';
 }
 
+/**
+ * MEMBER-03: the number member benefits are asked for. With "Kirim ke orang lain" ticked that is the customer's own, which
+ * may still be empty; the order link has no such tick.
+ */
+export function buyerNumber(form) {
+    const own = form.querySelector('[data-other-buyer]')?.checked;
+
+    return form.querySelector(own ? '#buyer_phone' : '#customer_phone')?.value ?? '';
+}
+
+/** Runs the listener when that number may have changed. */
+export function onBuyerNumber(form, listener) {
+    form.querySelectorAll('#customer_phone, #buyer_phone, [data-other-buyer]').forEach((field) => field.addEventListener('change', listener));
+}
+
+/**
+ * MEMBER-03: the recipient typed so far on the order link. The server decides from both whose order it is, and with that
+ * whether a member's free ongkir still counts.
+ */
+export function typedRecipient(form) {
+    return Object.fromEntries(['customer_name', 'customer_phone'].map((id) => [id, (form.querySelector(`#${id}`)?.value ?? '').trim()]));
+}
+
+/** Runs the listener when that recipient may have changed. */
+export function onTypedRecipient(form, listener) {
+    form.querySelectorAll('#customer_name, #customer_phone').forEach((field) => field.addEventListener('change', listener));
+}
+
+/** The courier the customer picked last, at its new price; null when they picked something else or it is not offered any more. */
+export function keptCourier(picked, options) {
+    return options.find((option) => option.kind === picked?.kind && option.provider === picked?.provider) ?? null;
+}
+
 /** MEMBER-01: what a member's free ongkir was priced for; a change means the instant couriers are priced again. */
 export function memberState(phone, kode) {
     return `${String(phone ?? '').replace(/\D/g, '')}|${kode ?? ''}`;

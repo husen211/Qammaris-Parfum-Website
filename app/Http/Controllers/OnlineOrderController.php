@@ -188,12 +188,14 @@ class OnlineOrderController extends Controller
     {
         $order = $this->usableOrder($token);
         abort_unless($order && ShippingQuotes::pricesOrders(), 404);
-        $data = $request->validate(ShippingQuotes::requestRules());
+        // MEMBER-03: the recipient typed so far, which decides whether a member's free ongkir still is this order's.
+        $data = $request->validate(ShippingQuotes::requestRules() + ['customer_name' => ['nullable', 'string', 'max:100'], 'customer_phone' => ['nullable', 'string', 'max:25']]);
         if (! $order->customerPicksShipping()) {
             return $this->private(response()->json(['options' => [], 'reason' => 'cart'], 409));
         }
+        $quotes = $quotes->forOrder($order, array_intersect_key($data, array_flip(['customer_name', 'customer_phone'])));
 
-        return $this->private(response()->json($quotes->forOrder($order)->answer($data, ShippingQuotes::orderItems($order), ShippingQuotes::orderCart($order))));
+        return $this->private(response()->json($quotes->answer($data, ShippingQuotes::orderItems($order), ShippingQuotes::orderCart($order))));
     }
 
     /** ORD-20: the delivery pin placed on the order link's map (Palu only), so staff can book the instant courier. */

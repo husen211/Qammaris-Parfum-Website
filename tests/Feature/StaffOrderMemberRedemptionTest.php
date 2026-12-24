@@ -218,7 +218,7 @@ class StaffOrderMemberRedemptionTest extends TestCase
         app(OnlineOrderFulfillment::class)->pack($order, $order->revision, OrderActor::user($this->staff), $order->items->map(fn ($item) => ['line_id' => $item->line_id, 'quantity' => $item->quantity])->all());
     }
 
-    public function test_only_open_staff_orders_with_a_staff_entered_number_take_points(): void
+    public function test_only_open_orders_whose_number_staff_know_take_points(): void
     {
         $this->actingAs($this->staff);
 
@@ -236,10 +236,11 @@ class StaffOrderMemberRedemptionTest extends TestCase
         $typed->events()->create(['kind' => 'customer_number_set', 'stage' => $typed->stage, 'actor_type' => 'customer', 'note' => 'Nomor HP diisi customer di link pesanan']);
         $this->post(route('admin.orders.v2.member-redemption', $typed), ['revision' => $typed->revision, 'points' => 10])->assertSessionHas('order_notice.type', 'error');
 
-        // A website checkout order (no staff) never shows the box.
+        // MEMBER-03: nor is one typed at the website checkout (OrderBuyerTest matches it with the chat).
         $website = $this->memberOrder();
         $website->forceFill(['created_by' => null])->save();
         $this->get(route('admin.orders.show', $website))->assertDontSee('data-member-redemption', false);
+        $this->post(route('admin.orders.v2.member-redemption', $website), ['revision' => $website->revision, 'points' => 10])->assertSessionHas('order_notice.message', MemberRedemptions::NUMBER_UNPROVEN);
 
         // The switch off: nothing is asked of the App.
         config(['orders.member_redeem.enabled' => false]);
@@ -284,11 +285,18 @@ class StaffOrderMemberRedemptionTest extends TestCase
         $this->assertTrue(ChangeOnlineOrder::changeable($order));
     }
 
-    public function test_a_new_number_after_points_were_used_only_offers_lepas(): void
+    public function test_a_new_number_after_points_were_used_keeps_the_member_as_the_buyer(): void
     {
         $order = $this->memberOrder();
         $this->actingAs($this->staff)->post(route('admin.orders.v2.member-redemption', $order), ['revision' => $order->revision, 'points' => 80]);
+        // MEMBER-03: whoever staff type as the recipient, the points stay with the member who gave them, who is still the buyer.
         $order = app(OnlineOrderDetails::class)->updateByAdmin($order->refresh(), $order->revision, $this->staff, ['customer_phone' => '0800 0000 0202']);
+        $this->assertSame([self::MEMBER, 'UJI Member Sintetis', '0800 0000 0202'], [$order->buyer_phone, $order->buyer_name, $order->customer_phone]);
+        $this->assertSame(self::MEMBER, $this->served($order)->member->phone);
+        $this->get(route('admin.orders.show', $order))->assertDontSee('Nomor berubah.')->assertSee('name="points"', false);
+
+        // An order from before MEMBER-03 can already have another number next to those points: only Lepas is offered.
+        $order->forceFill(['buyer_name' => null, 'buyer_phone' => null])->saveQuietly();
         $this->calls = [];
         // Tandai Lunas says so as well, and still goes through: a note, never a refusal.
         $this->get(route('admin.orders.show', $order))->assertSee('Nomor berubah. Lepas dulu.')->assertSee('data-member-release', false)->assertDontSee('name="points"', false)
@@ -297,6 +305,13 @@ class StaffOrderMemberRedemptionTest extends TestCase
         $this->post(route('admin.orders.v2.payments', $order), ['revision' => $order->revision, 'amount' => (string) (int) $order->customerTotal(), 'payment_method' => 'transfer', 'recorded_in_majoo' => '1'])
             ->assertSessionHas('order_notice.type', 'success');
         $this->assertSame('paid', $order->refresh()->payment_status);
+        // Recording that member as the buyer puts it right, also once the points are locked; nobody else can take them.
+        $order->forceFill(['preparation_status' => 'packed'])->saveQuietly();
+        $buyer = fn (string $phone) => ['revision' => $order->refresh()->revision, '_section' => 'pemesan', 'buyer_name' => 'UJI Member Sintetis', 'buyer_phone' => $phone];
+        $this->post(route('admin.orders.v2.buyer', $order), $buyer('080055550303'))->assertSessionHas('order_notice.message', MemberRedemptions::LOCKS_BUYER_FOR_GOOD);
+        $this->post(route('admin.orders.v2.buyer', $order), $buyer(self::PHONE))->assertSessionHas('order_notice.type', 'success');
+        $this->assertSame(self::MEMBER, $order->refresh()->buyer_phone);
+        $this->get(route('admin.orders.show', $order))->assertDontSee('Nomor berubah.');
     }
 
     public function test_a_non_member_and_an_app_that_does_not_answer(): void

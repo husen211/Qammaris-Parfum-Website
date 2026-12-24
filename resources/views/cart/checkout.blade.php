@@ -62,7 +62,7 @@
         @endif
         @if (session('error') || $errors->any())
             <div role="alert" class="mt-6 border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-                {{ session('error') ?? ($startStep === 2 ? 'Pilih metode pembayaran di bawah.' : 'Periksa data penerima yang ditandai di bawah.') }}
+                {{ session('error') ?? ($startStep === 2 ? 'Pilih metode pembayaran di bawah.' : 'Periksa data yang ditandai di bawah.') }}
             </div>
         @endif
         <form action="{{ route('cart.checkout') }}" method="POST" data-order-checkout @if ($autoShipping) data-auto-shipping @endif @if ($twoSteps) data-checkout-step="{{ $startStep }}" @endif class="mt-6 grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-12">
@@ -200,6 +200,7 @@
                     <h2 id="payment-step-title" tabindex="-1" data-step-heading class="font-mayluxa text-2xl text-brand-black focus:outline-none">Pembayaran</h2>
                     <div class="mt-4 flex items-start gap-3 border border-gray-200 p-4" data-step-recap>
                         <dl class="min-w-0 flex-1 space-y-3 text-sm leading-6">
+                            <div data-recap-row hidden><dt class="text-gray-500">Pemesan</dt><dd class="break-words text-brand-black" data-recap="buyer"></dd></div>
                             <div data-recap-row><dt class="text-gray-500">Penerima</dt><dd class="break-words text-brand-black" data-recap="recipient"></dd></div>
                             <div data-recap-row><dt class="text-gray-500">Alamat</dt><dd class="break-words text-brand-black" data-recap="address"></dd></div>
                             <div data-recap-row><dt class="text-gray-500">Pengiriman</dt><dd class="break-words text-brand-black" data-recap="shipping"></dd></div>
@@ -311,6 +312,17 @@ const setOrderLabel = (text) => {
     if (orderLabelShort) orderLabelShort.textContent = shortOrderLabels[text] ?? text;
 };
 let orderRetryTimer;
+// MEMBER-03: "Kirim ke orang lain" asks for the customer's own number; only that one has to be on WhatsApp then.
+const otherBuyer = orderForm?.querySelector('[data-other-buyer]');
+const syncBuyer = () => {
+    if (!otherBuyer) return;
+    const field = orderForm.querySelector('[data-buyer-number]');
+    field.hidden = !otherBuyer.checked;
+    field.querySelector('input').required = otherBuyer.checked;
+    orderForm.querySelector('[data-recipient-orders]').hidden = otherBuyer.checked;
+    orderForm.querySelector('[data-recipient-apart]').hidden = !otherBuyer.checked;
+};
+otherBuyer?.addEventListener('change', syncBuyer);
 // ORD-04: the address block belongs to delivery only; pickup sends no address.
 const deliveryOnly = orderForm?.querySelector('[data-delivery-only]');
 const autoShipping = orderForm?.hasAttribute('data-auto-shipping');
@@ -448,6 +460,7 @@ orderForm?.addEventListener('submit', (event) => {
 });
 window.addEventListener('pageshow', () => {
     window.clearTimeout(orderRetryTimer);
+    syncBuyer();
     if (orderSubmit) {
         orderSubmit.disabled = {{ $canSubmit ? 'false' : 'true' }};
         setOrderLabel(initialOrderLabel);

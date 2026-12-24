@@ -10,6 +10,7 @@ use App\Support\OnlineOrderMoney;
 use App\Support\OnlineOrderStepper;
 use App\Support\OnlineOrderV2State;
 use App\Support\OrderApi\OrderWebhookOutbox;
+use App\Support\PhoneNumber;
 use App\Support\Rupiah;
 use App\Support\Wilayah;
 use Illuminate\Database\Eloquent\Model;
@@ -66,12 +67,12 @@ class OnlineOrder extends Model
     public const CUSTOMER_LINK_DAYS = 7;
 
     protected $fillable = [
-        'customer_name', 'customer_phone', 'fulfillment', 'address', 'postcode', 'wilayah_kode', 'location_url', 'packaging',
+        'customer_name', 'customer_phone', 'buyer_name', 'buyer_phone', 'fulfillment', 'address', 'postcode', 'wilayah_kode', 'location_url', 'packaging',
         'customer_note', 'courier', 'courier_booked_by', 'tracking_number', 'shipping_fee', 'shipping_payer',
         'driver_funding', 'payment_method', 'recorded_in_majoo', 'staff_note',
     ];
 
-    protected $hidden = ['customer_token_hash', 'customer_token_encrypted', 'staff_token_hash', 'staff_token_encrypted', 'shipping_quote', 'courier_booking', 'member_redemption_pending'];
+    protected $hidden = ['customer_token_hash', 'customer_token_encrypted', 'staff_token_hash', 'staff_token_encrypted', 'shipping_quote', 'courier_booking', 'member_redemption_pending', 'member_phone_proof'];
 
     protected $casts = [
         'customer_token_encrypted' => 'encrypted',
@@ -134,6 +135,8 @@ class OnlineOrder extends Model
                 $order->postcode = $place['kodepos'] ?? $order->postcode;
             }
         });
+
+        static::saving(fn (OnlineOrder $order) => $order->keepBuyerApart());
 
         // Legacy rows: ORD-01 screens drive `stage` and the ORD-02 dimensions follow it one way.
         // V2 rows: the V2 operations drive the dimensions and `stage` is derived from them.
@@ -294,6 +297,63 @@ class OnlineOrder extends Model
     public function hasCustomerDetails(): bool
     {
         return $this->customer_name !== null && $this->fulfillment !== null;
+    }
+
+    /**
+     * MEMBER-03 (Owner 2026-12-24): the buyer (Pemesan) ordered and pays: member benefits, points, chats and order notices
+     * are theirs. The recipient (Penerima, `customer_*`) gets the parcel: courier, label and address. The buyer is stored
+     * only while it is someone else.
+     */
+    public function hasOtherBuyer(): bool
+    {
+        return $this->buyer_phone !== null;
+    }
+
+    public function buyerPhone(): ?string
+    {
+        return $this->buyer_phone ?? $this->customer_phone;
+    }
+
+    /** What to call the buyer next to the recipient's name: a name or a number, null when it would repeat the recipient. */
+    public function otherBuyerLabel(): ?string
+    {
+        $name = trim((string) $this->buyer_name);
+
+        return match (true) {
+            ! $this->hasOtherBuyer(), $name !== '' && mb_strtolower($name) === mb_strtolower(trim((string) $this->customer_name)) => null,
+            default => $name !== '' ? $name : PhoneNumber::local($this->buyer_phone),
+        };
+    }
+
+    /** Null while only the buyer's number is known. */
+    public function buyerName(): ?string
+    {
+        return $this->hasOtherBuyer() ? $this->buyer_name : $this->customer_name;
+    }
+
+    /**
+     * MEMBER-03: the number before a change stays the buyer's when someone else becomes the recipient, and a buyer who is the
+     * recipient is not stored. Every save applies it; a change that needs the member number before the save calls it right
+     * after filling the order.
+     *
+     * @param  bool  $another  someone else is the recipient now (`MemberBenefits::changeRecipient`); without it only a number
+     *                         that was matched with the chat stays
+     */
+    public function keepBuyerApart(bool $another = false): void
+    {
+        if (! $this->isDirty(['customer_phone', 'buyer_name', 'buyer_phone'])) {
+            return;
+        }
+        $before = PhoneNumber::normalize($this->getOriginal('customer_phone'));
+        if ($before !== null && $this->customer_phone !== null && ! $this->hasOtherBuyer() && ! $this->isDirty(['buyer_phone', 'member_phone_proof'])
+            && ($another || $this->member_phone_proof === MemberBenefits::phoneHash($before))) {
+            $this->buyer_name = $this->getOriginal('customer_name');
+            $this->buyer_phone = $before;
+        }
+        $buyer = PhoneNumber::normalize($this->buyer_phone);
+        $apart = $buyer !== null && $buyer !== PhoneNumber::normalize($this->customer_phone);
+        $this->buyer_name = $apart ? $this->buyer_name : null;
+        $this->buyer_phone = $apart ? $buyer : null;
     }
 
     /** Customers may correct their own data until payment is confirmed; a website checkout waits for the chat (ORD-04). */

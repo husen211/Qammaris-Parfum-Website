@@ -1,6 +1,7 @@
 {{--
-    MEMBER-02 step 4 (Owner 2026-12-13): the member's App points and vouchers on an order staff made. Qammaris App checks
-    and records every use; the discount shown is the App's answer. Shown only with the switch on (see memberBox()).
+    MEMBER-02 step 4 (Owner 2026-12-13): the member's App points and vouchers on an order. Qammaris App checks and records
+    every use; the discount shown is the App's answer. Shown only with the switch on (see memberBox()). MEMBER-03: a number
+    the customer typed is matched with the chat first; "Ya" saves the order's own buyer as proven.
 --}}
 @php
     $row = $memberBox['row'];
@@ -23,6 +24,16 @@
         @endif
     </div>
     @include('admin.orders.v2._notice', ['section' => 'poin-member'])
+    @if ($memberBox['askNumber'])
+        <form method="POST" action="{{ route('admin.orders.v2.buyer', $order) }}" class="mt-2 flex flex-wrap items-center gap-2" data-member-ask>
+            @csrf {!! $hidden('poin-member') !!}
+            <input type="hidden" name="buyer_name" value="{{ $order->buyer_name }}">
+            <input type="hidden" name="buyer_phone" value="{{ $order->buyerPhone() }}">
+            <p class="w-full text-gray-700">Customer chat dari <span class="font-medium tabular-nums text-gray-900">{{ \App\Support\PhoneNumber::grouped($order->buyerPhone()) }}</span>?</p>
+            <button class="{{ $secondary }} min-w-24" data-busy-label="Menyimpan…">Ya</button>
+            <a href="#pemesan" class="{{ $secondary }} min-w-24" data-open-section="pemesan" data-member-ask-no>Bukan</a>
+        </form>
+    @endif
 
     {{-- Any request still on the order lacks a clear answer (an in-flight one takes seconds); payment and packing wait for it. --}}
     @php($pendingLine = match (true) {

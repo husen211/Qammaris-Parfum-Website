@@ -2,8 +2,8 @@
     "openapi": "3.1.0",
     "info": {
         "title": "Qammaris Order API (Website ↔ Qammaris App)",
-        "version": "1.0.0-rc.4.8",
-        "description": "r4.2 baseline matching docs/integrations/QAMMARIS_ORDER_API_V1.md r4.2, signed off by the App agent (draft ff3532c).\nr4.2 (Owner decisions 2026-10-09): Issue.opened_by nullable + opened_by_source; waiver\ndecision_id with Owner authorization vs relayed resends (X-Qammaris-Delivery); error codes aligned\n(structure -> validation_failed, approval requirement -> proof_required, unauthorized waiver -> 403);\nOrderListPage.unavailable and serialization_failed so one unreadable order cannot fail the list.\nr4.1 history: K-A (webhook signature path + vectors) and K-B (new timestamp and signature on every webhook retry).\nr4.3 (text only): payment before fulfillment (payment_required). r4.4 DRAFT (ORD-04, Owner 2026-10-11): Order.totals.packaging_fee,\nthe paperbag charge snapshotted on the order; total = subtotal + adjustments + shipping_charge + packaging_fee.\nr4.5 DRAFT (ORD-08, Owner 2026-10-17): Cost.origin, Cost.advanced_by, Cost.source_version; website-origin costs\n(courier fee and whose money, entered on the Website) have reported_by null and accept only reimbursement reports.\nr4.6 DRAFT (Owner 2026-12-02, POS cutover): Order.items[].app_product_id, the Qammaris App product UUID of the line's\nWebsite product, read when the order is served (not snapshotted); null when the product has no App identity.\nr4.7 DRAFT (Owner 2026-12-09, member tiers): Order.member.phone, the number the order counts for as a member\n(the order's number as digits; null without a number; kept on a completed order after the recipient is hidden,\nOwner 2026-12-10, so past spend can be counted), and Order.totals.shipping_benefit, the ongkir a member tier\nwaived (null when none).\nr4.8 DRAFT (Owner 2026-12-13, MEMBER-02 step 4): Order.totals.member_redemption, the member's Qammaris App points\nand vouchers staff used on the order, as the App applied them (null when none). The discount is already part of\ntotals.adjustments; the App's own redemption record stays the ledger.\nThe Website is the source of truth for orders; Qammaris App for employees, expenses and reimbursements.\nThe App backend verifies the employee is active and is `owner` or holds `orders.handle` before signing; that\npermission is not sent. The Website webhook (retried up to 24 h) is the primary path; the App reconciles\nopportunistically with `updated_since` because it has no cron.\ntests/Unit/OrderApiContractTest.php validates $refs, the Markdown examples, enums and per-operation error codes.\n"
+        "version": "1.0.0-rc.4.9",
+        "description": "r4.2 baseline matching docs/integrations/QAMMARIS_ORDER_API_V1.md r4.2, signed off by the App agent (draft ff3532c).\nr4.2 (Owner decisions 2026-10-09): Issue.opened_by nullable + opened_by_source; waiver\ndecision_id with Owner authorization vs relayed resends (X-Qammaris-Delivery); error codes aligned\n(structure -> validation_failed, approval requirement -> proof_required, unauthorized waiver -> 403);\nOrderListPage.unavailable and serialization_failed so one unreadable order cannot fail the list.\nr4.1 history: K-A (webhook signature path + vectors) and K-B (new timestamp and signature on every webhook retry).\nr4.3 (text only): payment before fulfillment (payment_required). r4.4 DRAFT (ORD-04, Owner 2026-10-11): Order.totals.packaging_fee,\nthe paperbag charge snapshotted on the order; total = subtotal + adjustments + shipping_charge + packaging_fee.\nr4.5 DRAFT (ORD-08, Owner 2026-10-17): Cost.origin, Cost.advanced_by, Cost.source_version; website-origin costs\n(courier fee and whose money, entered on the Website) have reported_by null and accept only reimbursement reports.\nr4.6 DRAFT (Owner 2026-12-02, POS cutover): Order.items[].app_product_id, the Qammaris App product UUID of the line's\nWebsite product, read when the order is served (not snapshotted); null when the product has no App identity.\nr4.7 DRAFT (Owner 2026-12-09, member tiers): Order.member.phone, the number the order counts for as a member\n(the order's number as digits; null without a number; kept on a completed order after the recipient is hidden,\nOwner 2026-12-10, so past spend can be counted), and Order.totals.shipping_benefit, the ongkir a member tier\nwaived (null when none).\nr4.8 DRAFT (Owner 2026-12-13, MEMBER-02 step 4): Order.totals.member_redemption, the member's Qammaris App points\nand vouchers staff used on the order, as the App applied them (null when none). The discount is already part of\ntotals.adjustments; the App's own redemption record stays the ledger.\nr4.9 DRAFT (Owner 2026-12-24, MEMBER-03): Order.buyer, who ordered and pays when that is not the recipient (null when\nit is); Order.member.phone is then the buyer's number.\nThe Website is the source of truth for orders; Qammaris App for employees, expenses and reimbursements.\nThe App backend verifies the employee is active and is `owner` or holds `orders.handle` before signing; that\npermission is not sent. The Website webhook (retried up to 24 h) is the primary path; the App reconciles\nopportunistically with `updated_since` because it has no cron.\ntests/Unit/OrderApiContractTest.php validates $refs, the Markdown examples, enums and per-operation error codes.\n"
     },
     "servers": [
         {
@@ -2384,7 +2384,7 @@
             "MemberRedemption": {
                 "type": "object",
                 "additionalProperties": false,
-                "description": "r4.8 the member's App points and vouchers used on an order staff made, as Qammaris App applied them; discount is already in totals.adjustments",
+                "description": "r4.8 the member's App points and vouchers used on the order, as Qammaris App applied them; discount is already in totals.adjustments",
                 "required": [
                     "points",
                     "points_discount",
@@ -2418,6 +2418,29 @@
                     }
                 }
             },
+            "Buyer": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "r4.9 who ordered and pays, when that is not the recipient; only in GET /orders/{id} and write responses, null once the recipient is hidden",
+                "required": [
+                    "name",
+                    "phone"
+                ],
+                "properties": {
+                    "name": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "description": "Null while only the number is known; never the recipient's name"
+                    },
+                    "phone": {
+                        "type": "string",
+                        "pattern": "^[0-9]{8,15}$",
+                        "description": "As digits, the same as member.phone"
+                    }
+                }
+            },
             "Order": {
                 "type": "object",
                 "additionalProperties": false,
@@ -2435,6 +2458,7 @@
                     "packaging",
                     "totals",
                     "member",
+                    "buyer",
                     "payment",
                     "fulfillment",
                     "claims",
@@ -2622,9 +2646,19 @@
                                     "null"
                                 ],
                                 "pattern": "^[0-9]{8,15}$",
-                                "description": "The order's number as digits, a leading 0 replaced by 62 (the form sent to POST /members/benefits). Null without a usable number, after the customer's data was removed, and on a cancelled order once the recipient is hidden. A completed order keeps it after the recipient is hidden"
+                                "description": "The buyer's number (r4.9; the recipient's while they are the same person) as digits, a leading 0 replaced by 62 (the form sent to POST /members/benefits). Null without a usable number, after the customer's data was removed, and on a cancelled order once the recipient is hidden. A completed order keeps it after the recipient is hidden"
                             }
                         }
+                    },
+                    "buyer": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/Buyer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
                     },
                     "payment": {
                         "type": "object",

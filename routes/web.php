@@ -89,12 +89,13 @@ Route::middleware('throttle:30,1')->group(function () {
     Route::get('/pesanan/{token}', [OnlineOrderController::class, 'show'])->name('orders.customer.show');
     Route::get('/tugas-pesanan/{token}', [OnlineOrderStaffController::class, 'show'])->name('orders.staff.show');
 });
+// ORD-26: courier prices on the order link (JSON for the page's own script), bound to the order's lines. Limited like the
+// checkout's, apart from the group below: asking prices never uses up what the customer needs to send the form.
+Route::post('/pesanan/{token}/ongkir', [OnlineOrderController::class, 'shippingQuote'])->middleware('throttle:shipping-quote')->name('orders.customer.shipping');
 Route::middleware('throttle:10,1')->group(function () {
     Route::post('/pesanan-saya/lupakan', [OnlineOrderController::class, 'forgetMine'])->name('orders.customer.forget');
     Route::post('/pesanan/{token}', [OnlineOrderController::class, 'submit'])->name('orders.customer.submit');
     Route::post('/pesanan/{token}/titik', [OnlineOrderController::class, 'savePin'])->middleware('throttle:10,1')->name('orders.customer.pin');
-    // ORD-26: courier prices on the order link (JSON for the page's own script), bound to the order's lines.
-    Route::post('/pesanan/{token}/ongkir', [OnlineOrderController::class, 'shippingQuote'])->middleware('throttle:shipping-quote')->name('orders.customer.shipping');
     Route::post('/pesanan/{token}/diterima', [OnlineOrderController::class, 'confirmReceived'])->name('orders.customer.received');
     // ORD-13: the customer picks transfer or QRIS and opens WhatsApp to send the proof.
     Route::post('/pesanan/{token}/bayar', [OnlineOrderController::class, 'pay'])->middleware('throttle:10,1')->name('orders.customer.pay');
@@ -246,6 +247,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin', 'cache.head
         // V2 orders (ORD-02d): every action is a V2 domain operation; each form posts its revision.
         Route::prefix('orders/{order}/v2')->name('orders.v2.')->controller(AdminOnlineOrderV2Controller::class)->group(function () {
             Route::patch('details', 'updateDetails')->name('details');
+            // MEMBER-03: who ordered, apart from the recipient.
+            Route::post('buyer', 'updateBuyer')->name('buyer');
             Route::post('confirm-website', 'confirmWebsite')->name('confirm-website');
             Route::post('customer-link', 'regenerateCustomerLink')->name('customer-link');
             Route::post('payments', 'recordPayment')->name('payments');
@@ -277,7 +280,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin', 'cache.head
             Route::post('customer', 'linkCustomer')->name('customer');
             Route::post('customer/address', 'saveAddress')->name('customer.address');
             Route::post('customer/address/use', 'useAddress')->name('customer.address.use');
-            // MEMBER-02 step 4: a member's App points and vouchers on an order staff made (the App keeps the ledger).
+            // MEMBER-02 step 4: a member's App points and vouchers on an order (the App keeps the ledger).
             Route::post('member-redemption', 'applyMemberRedemption')->middleware('throttle:20,1')->name('member-redemption');
             Route::post('member-redemption/release', 'releaseMemberRedemption')->middleware('throttle:20,1')->name('member-redemption.release');
             Route::post('adjustments', 'requestAdjustment')->name('adjustments');

@@ -221,6 +221,26 @@ class CheckoutMemberBenefitTest extends TestCase
         $this->assertSame(0, OnlineOrder::count());
     }
 
+    /** MEMBER-03: the benefit is the buyer's; a recipient's number neither earns it nor carries it along. */
+    public function test_with_kirim_ke_orang_lain_free_ongkir_is_the_buyers(): void
+    {
+        $this->fakeTiers();
+        $this->review([$this->variant('Oud Sintetis', 425000)->id => 1]);
+        $area = $this->getJson(route('cart.checkout.areas', ['kode' => self::LERE]))->json('area');
+        $gosend = $this->postJson(route('cart.checkout.shipping'), $this->pin() + ['phone' => '080000000501', 'area_kode' => self::LERE])->json('options.0');
+        $this->assertSame(0, $gosend['charged']);
+        $gift = ['shipping_option' => $gosend['id'], 'other_buyer' => '1', 'delivery_area_id' => $area['id'], 'delivery_area_label' => $area['label'], 'delivery_area_kode' => self::LERE];
+
+        // Priced for the recipient's number, ordered by somebody else.
+        $this->post(route('cart.checkout'), $this->form(['customer_phone' => '080000000501', 'buyer_phone' => self::OTHER_PHONE] + $gift))
+            ->assertRedirect(route('cart.checkout.show'))->assertSessionHas('error', 'Nomor HP atau daerah berubah. Pilih kurir lagi.');
+        $this->assertSame(0, OnlineOrder::count());
+
+        $this->post(route('cart.checkout'), $this->form(['customer_phone' => self::OTHER_PHONE, 'buyer_phone' => '0800 0000 0501'] + $gift))->assertRedirect();
+        $order = OnlineOrder::sole();
+        $this->assertSame([self::OTHER_PHONE, '6280000000501', '0.00', 'gold'], [$order->customer_phone, $order->buyer_phone, $order->shipping_fee, $order->shipping_quote['benefit']['tier']]);
+    }
+
     public function test_one_checkout_asks_for_three_numbers_and_the_fourth_pays_the_usual_ongkir(): void
     {
         $this->fakeTiers();

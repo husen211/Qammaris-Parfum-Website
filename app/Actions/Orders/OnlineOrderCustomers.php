@@ -25,6 +25,9 @@ use Illuminate\Support\Str;
  */
 class OnlineOrderCustomers
 {
+    /** History note when staff pick a saved customer, without the name (`RememberCustomer::CREATED`). */
+    public const CHOSEN = 'Dipilih dari pelanggan tersimpan';
+
     /** @return Collection<int, Customer> existing customers with this WhatsApp number (may be several) */
     public function matches(?string $phone): Collection
     {
@@ -33,18 +36,18 @@ class OnlineOrderCustomers
         return $normalized === null ? collect() : Customer::where('phone', $normalized)->whereNull('anonymized_at')->orderBy('name')->get();
     }
 
-    /** Links the order to an existing customer, or creates one from the order's own name and number. */
+    /** Links the order to an existing customer, or creates one from the buyer's name and number (MEMBER-03). */
     public function link(OnlineOrder $order, int $revision, User $actor, ?int $customerId): OnlineOrder
     {
         return $this->mutate($order, $revision, $actor, function (OnlineOrder $order) use ($actor, $customerId): void {
             if ($customerId !== null) {
                 $customer = Customer::find($customerId) ?? throw new OrderValidationFailed('Pelanggan tidak ditemukan.', ['customer_id' => 'Tidak ada']);
             } else {
-                $phone = PhoneNumber::normalize($order->customer_phone);
-                if ($order->customer_name === null || $phone === null) {
+                $phone = MemberBenefits::memberPhone($order);
+                if ($order->buyerName() === null || $phone === null) {
                     throw new OrderValidationFailed('Isi nama dan nomor WhatsApp yang valid sebelum menyimpan pelanggan.', ['customer_phone' => 'Wajib']);
                 }
-                $customer = Customer::create(['name' => $order->customer_name, 'phone' => $phone, 'created_by' => $actor->id]);
+                $customer = Customer::create(['name' => $order->buyerName(), 'phone' => $phone, 'created_by' => $actor->id]);
             }
             if ($order->customer_id === $customer->id) {
                 return;
@@ -52,7 +55,7 @@ class OnlineOrderCustomers
             // A saved address belongs to the previous customer; the order keeps its own copied address.
             $order->customer_address_id = null;
             $order->customer_id = $customer->id;
-            $this->event($order, $actor, 'customer_linked', $customer->name);
+            $this->event($order, $actor, 'customer_linked', $customerId === null ? RememberCustomer::CREATED : self::CHOSEN);
         });
     }
 

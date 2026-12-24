@@ -16,7 +16,7 @@ final class DeliveryPin
 {
     public const AT_STORE_STAFF = 'Titik antar jatuh di lokasi toko. Tempel Sharelok dari customer atau geser peta ke lokasi customer.';
 
-    public const AT_STORE_CUSTOMER = 'Titik antar jatuh di lokasi toko. Geser peta ke lokasi Anda.';
+    public const AT_STORE_CUSTOMER = 'Titik antar jatuh di lokasi toko. Geser peta ke alamat tujuan.';
 
     public const REQUIRED = 'Titik antar wajib untuk Pengiriman Dalam Kota. Tempel Sharelok dari customer, atau pasang titik di peta.';
 
@@ -24,7 +24,7 @@ final class DeliveryPin
 
     public const MAP_HINT_STAFF = 'Peta masih di lokasi toko. Geser ke lokasi customer dulu.';
 
-    public const MAP_HINT_CUSTOMER = 'Peta masih di lokasi toko. Geser ke lokasi Anda dulu.';
+    public const MAP_HINT_CUSTOMER = 'Peta masih di lokasi toko. Geser ke alamat tujuan dulu.';
 
     /** ORD-30: a delivery to a covered kelurahan (config pin_required_areas) has no pin. */
     public const REQUIRED_IN_AREA = 'Tandai titik alamat di peta.';

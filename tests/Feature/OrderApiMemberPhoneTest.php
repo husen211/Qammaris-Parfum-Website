@@ -82,15 +82,23 @@ class OrderApiMemberPhoneTest extends TestCase
         $this->assertStringNotContainsString('80000000202', $list);
     }
 
-    public function test_it_follows_the_orders_number(): void
+    public function test_it_follows_the_buyer_and_a_number_nobody_vouched_for_follows_the_recipient(): void
     {
+        // MEMBER-03: staff took the number from the chat, so it stays the buyer's when the link names another recipient.
         $order = $this->v2Order('local_delivery', ['customer_phone' => self::PHONE, 'location_url' => self::PIN]);
-        $this->submitOnLink($order, self::OTHER);
+        $this->submitOnLink($order, '0800 5555 0202');
         $data = $this->served($order->refresh());
-        $this->assertSame(['080000000202', '6280000000202'], [$data->fulfillment->recipient->phone, $data->member->phone]);
+        $this->assertSame(['080055550202', self::MEMBER], [$data->fulfillment->recipient->phone, $data->member->phone]);
 
         $order = app(OnlineOrderDetails::class)->updateByAdmin($order, $order->revision, $this->orderOwner, ['customer_phone' => self::PHONE]);
         $this->assertSame(self::MEMBER, $this->served($order)->member->phone);
+
+        // Typed by the customer first: changing the recipient's number changes whose order it is.
+        $blank = $this->v2Order(null);
+        $this->submitOnLink($blank, self::OTHER);
+        $this->assertSame('6280000000202', $this->served($blank->refresh())->member->phone);
+        $blank = app(OnlineOrderDetails::class)->updateByAdmin($blank, $blank->revision, $this->orderOwner, ['customer_phone' => self::PHONE]);
+        $this->assertSame(self::MEMBER, $this->served($blank)->member->phone);
     }
 
     public function test_a_completed_order_keeps_its_number_after_the_recipient_is_hidden_and_a_cancelled_one_does_not(): void

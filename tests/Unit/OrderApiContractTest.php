@@ -19,12 +19,13 @@ class OrderApiContractTest extends TestCase
 
     private const METHODS = ['get', 'post', 'put', 'delete', 'patch'];
 
-    // r4.8 draft (totals.member_redemption, Owner 2026-12-13); r4.7 was fd34ea93b0909dde463a6b78f26ce5f3c633dbfa69a1c39064f9608699d89b55,
+    // r4.9 draft (buyer, Owner 2026-12-24); r4.8 was 2c64d1802227752b95ad0f22cd0414390b15f36639d1dfb95f339e6c98770929,
+    // r4.7 was fd34ea93b0909dde463a6b78f26ce5f3c633dbfa69a1c39064f9608699d89b55,
     // r4.6 was a7a329cefe7be8117567da3be1e6178f9d6e71cf071d423370cd76ab347b166c,
     // r4.5 was af70e965be879e58152385d4da4c8fc876a6b12dd8e33888dc0bda42041f652d,
     // r4.4 was 10dcfa5051460fef87d5ab8666df97a06af79f4e43cbd434f093dc79ad51c5b5,
     // r4.2/r4.3 was b0e1f5d578b44b1d8cf2060090dc87802f8f551b42ba491ea1b3880b3053cb88.
-    private const BASELINE_OPENAPI_SHA256 = '2c64d1802227752b95ad0f22cd0414390b15f36639d1dfb95f339e6c98770929';
+    private const BASELINE_OPENAPI_SHA256 = '9e525c42604858538665ddbc25f2694aea5522e3c3f56011e77e31eb81d8e25e';
 
     private array $spec;
 
@@ -55,14 +56,15 @@ class OrderApiContractTest extends TestCase
 
     public function test_versions_match_and_contract_is_the_r4_2_baseline(): void
     {
-        // r4.8 draft on top of the r4.2 baseline (r4.3 was text only); the version moves only with a schema change.
-        $this->assertSame('1.0.0-rc.4.8', $this->spec['info']['version']);
+        // r4.9 draft on top of the r4.2 baseline (r4.3 was text only); the version moves only with a schema change.
+        $this->assertSame('1.0.0-rc.4.9', $this->spec['info']['version']);
         $this->assertStringContainsString('r4.2 baseline', $this->spec['info']['description']);
         $this->assertStringContainsString('r4.4 DRAFT', $this->spec['info']['description']);
         $this->assertStringContainsString('r4.5 DRAFT', $this->spec['info']['description']);
         $this->assertStringContainsString('r4.6 DRAFT', $this->spec['info']['description']);
         $this->assertStringContainsString('r4.7 DRAFT', $this->spec['info']['description']);
         $this->assertStringContainsString('r4.8 DRAFT', $this->spec['info']['description']);
+        $this->assertStringContainsString('r4.9 DRAFT', $this->spec['info']['description']);
         // The App review commit is still local to the App machine; it must not be presented as a GitHub link.
         $this->assertStringNotContainsString('github.com/husen211/qammaris-reimbursement-management-system', $this->markdown);
     }

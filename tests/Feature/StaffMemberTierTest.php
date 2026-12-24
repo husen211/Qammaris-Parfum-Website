@@ -48,7 +48,7 @@ class StaffMemberTierTest extends TestCase
         $this->actingAs($this->staff)->get(route('admin.customers.show', $customer))->assertOk()
             ->assertSeeInOrder(['data-member-tier', 'Member Gold'], false);
         $this->actingAs($this->staff)->get(route('admin.orders.show', $order))->assertOk()
-            ->assertSeeInOrder(['Data penerima', 'data-member-tier', 'Member Gold'], false);
+            ->assertSeeInOrder(['id="pemesan"', 'data-member-tier', 'Member Gold', 'id="detail"'], false);
 
         // One question for both pages, with the number only; the answer is reused for a few minutes.
         $this->assertSame(1, $this->memberQuestions());

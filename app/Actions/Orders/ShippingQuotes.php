@@ -33,6 +33,9 @@ class ShippingQuotes
     /** MEMBER-01: the order these options are priced for, so a member's order staff made is priced free. */
     private ?OnlineOrder $order = null;
 
+    /** MEMBER-03: false when the recipient typed on the order link gives the order another member number than it has now. */
+    private bool $sameMember = true;
+
     public function __construct(private readonly BiteshipClient $biteship) {}
 
     public static function enabled(): bool
@@ -46,12 +49,22 @@ class ShippingQuotes
         return (bool) config('orders.shipping_quotes.enabled') && app(BiteshipClient::class)->configured();
     }
 
-    /** ORD-26: the same pricing for one order: options kept for that order and its current lines only. */
-    public function forOrder(OnlineOrder $order): static
+    /**
+     * ORD-26: the same pricing for one order: options kept for that order and its current lines only.
+     *
+     * MEMBER-03: `$recipient` is the name and number typed on the order link so far, as typed. When they correct the order's
+     * number, the order is no longer known to be its member's: the couriers cost what they cost anyone, and the App is not
+     * asked about the typed number, so nobody learns whose it is.
+     *
+     * @param  array{customer_name?: ?string, customer_phone?: ?string}  $recipient
+     */
+    public function forOrder(OnlineOrder $order, array $recipient = []): static
     {
         $copy = clone $this;
         $copy->scope = 'order:'.$order->id;
         $copy->order = $order;
+        $recipient = array_filter(['customer_phone' => CheckoutRequest::phone((string) ($recipient['customer_phone'] ?? ''))] + $recipient, 'filled');
+        $copy->sameMember = $recipient === [] || MemberBenefits::memberPhoneAfter($order, $recipient) === MemberBenefits::memberPhone($order);
 
         return $copy;
     }
@@ -196,7 +209,7 @@ class ShippingQuotes
         // MEMBER-01: an option priced free for the order's member is refused once the switch is off or staff put
         // another number on the order; it is then priced again.
         if ($this->order && isset($quote['benefit'])
-            && (! MemberBenefits::enabled() || ! MemberBenefits::sameNumber($quote['benefit'], $this->order->customer_phone))) {
+            && (! MemberBenefits::enabled() || ! MemberBenefits::sameNumber($quote['benefit'], $this->order->buyerPhone()))) {
             return null;
         }
 
@@ -231,7 +244,21 @@ class ShippingQuotes
     {
         $quote = $this->stored($id);
 
-        return $quote && hash_equals($quote['cart'], $cart) ? $quote : null;
+        return $quote && hash_equals($quote['cart'], $cart) && $this->fitsRecipient($quote) ? $quote : null;
+    }
+
+    /**
+     * MEMBER-03: an option of a member's order is priced for one answer to "is it still that member's order?". It is not
+     * shown or taken once the typed recipient gives the other answer: never free for a stranger, never paid by the member.
+     */
+    public function fitsRecipient(array $quote): bool
+    {
+        if (! $this->sameMember) {
+            return ! isset($quote['benefit']);
+        }
+
+        // Priced for a corrected number, it is right once the order has that number (the form sent twice, staff were first).
+        return ! isset($quote['benefit_withheld']) || ! MemberBenefits::sameNumber(['phone_hash' => $quote['benefit_withheld']], $this->order?->buyerPhone());
     }
 
     /** What the browser may see of a stored option (never the pin itself). */
@@ -240,7 +267,9 @@ class ShippingQuotes
         return array_intersect_key($quote, array_flip(['id', 'kind', 'provider', 'label', 'eta', 'price', 'charged', 'discount', 'percent']))
             + ['distance_km' => $quote['destination']['distance_km'] ?? null, 'area_label' => $quote['destination']['area_label'] ?? null,
                 // MEMBER-01: only the benefit's name ("Benefit Gold"); never the number it was given for.
-                'benefit' => $quote['benefit']['label'] ?? null];
+                'benefit' => $quote['benefit']['label'] ?? null,
+                // MEMBER-03: whose order it is decides this price, so the page asks again when the recipient changes.
+                'member_price' => isset($quote['benefit']) || isset($quote['benefit_withheld'])];
     }
 
     /** Straight-line distance from the store, for the customer's own check of the pin. */
@@ -258,6 +287,9 @@ class ShippingQuotes
         $amounts = self::discounted($kind, $rate['price']);
         // MEMBER-01: an order staff made for a member (step 4); the checkout passes its own benefit in.
         $benefit ??= $this->order ? app(MemberBenefits::class)->forStaffOrder($this->order, $items) : null;
+        // MEMBER-03: free for that member, but not for the recipient typed so far; whose it would be is kept with the option.
+        $withheld = $this->sameMember ? null : ($benefit['phone_hash'] ?? null);
+        $benefit = $withheld !== null ? null : $benefit;
         // A member's free ongkir replaces the store's discount; `waived` is what they would have paid.
         if ($benefit !== null) {
             $benefit += ['waived' => $amounts['charged']];
@@ -273,6 +305,7 @@ class ShippingQuotes
             'price' => $rate['price'],
             ...$amounts,
             ...($benefit !== null ? ['benefit' => $benefit] : []),
+            ...($withheld !== null ? ['benefit_withheld' => $withheld] : []),
             'destination' => $destination,
             'weight_grams' => array_sum(array_column($this->items($items), 'quantity')) * (int) config('orders.shipping_quotes.item_weight_grams'),
             'quoted_at' => now()->toIso8601String(),

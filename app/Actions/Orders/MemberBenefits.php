@@ -43,12 +43,96 @@ class MemberBenefits
     }
 
     /**
-     * The number whose member tier counts for an order. Every benefit an order gets asks here, so whose tier counts is
-     * decided in one place.
+     * The number whose member tier, points and vouchers count for an order: the buyer's (MEMBER-03), never a recipient who
+     * did not order. Every benefit an order gets asks here, so whose it is stays decided in one place.
      */
     public static function memberPhone(OnlineOrder $order): ?string
     {
-        return PhoneNumber::normalize($order->customer_phone);
+        return PhoneNumber::normalize($order->buyerPhone());
+    }
+
+    /**
+     * MEMBER-03: whether that number is known to be the buyer's. Either it was proven (`numberMatched`), or staff typed it
+     * on an order they made. A number the customer typed on the checkout or the order link proves nothing: anyone can type
+     * a member's number.
+     */
+    public static function numberProven(OnlineOrder $order): bool
+    {
+        return self::memberPhone($order) !== null && (self::numberMatched($order)
+            || ($order->created_by !== null && ! $order->events()->where('kind', self::NUMBER_BY_CUSTOMER)->exists()));
+    }
+
+    /** Sent from that WhatsApp with a code, or matched with the chat by staff ("Ya", the Pemesan card). */
+    private static function numberMatched(OnlineOrder $order): bool
+    {
+        $phone = self::memberPhone($order);
+
+        return $phone !== null && $order->member_phone_proof !== null && hash_equals($order->member_phone_proof, self::phoneHash($phone));
+    }
+
+    /**
+     * MEMBER-03: fills what a form says about the recipient, and decides whose the number before it was. One rule for the
+     * order link, a change request, Data penerima and Buat pesanan. Someone else receives the parcel: that number stays the
+     * buyer's, proven or not as it was. The same person: the new number replaces it, or a stranger would keep getting this
+     * order's chats and points. A matched number, and one with points on the order, stays the buyer's either way.
+     *
+     * @param  array<string, mixed>  $changes  the fields to fill; what is missing stays as it is
+     */
+    public static function changeRecipient(OnlineOrder $order, array $changes): void
+    {
+        $holdsPoints = self::holdsBuyersPoints($order);
+        $mayBeCorrected = ! $holdsPoints && ! self::numberMatched($order);
+        $another = $holdsPoints || self::someoneElse($order->customer_name, self::memberPhone($order),
+            $changes['customer_name'] ?? $order->customer_name, $changes['customer_phone'] ?? $order->customer_phone);
+        $order->fill($changes);
+        // The buyer is somebody else and known by name, like the customer staff chose in Buat pesanan. When the recipient
+        // becomes them, only the name tells: under their own name, another number is their new one. Not a number that was
+        // there under somebody else's name: that one is still the other person's.
+        [$number, $before] = array_map(PhoneNumber::normalize(...), [$order->customer_phone, $order->getOriginal('customer_phone')]);
+        $newNumber = $number !== null && ($number !== $before
+            || ($order->isDirty('customer_name') && blank($order->getOriginal('customer_name'))));
+        if ($mayBeCorrected && $newNumber && self::sameName($order->buyer_name, $order->customer_name)) {
+            $order->fill(['buyer_name' => null, 'buyer_phone' => null]);
+        }
+        $order->keepBuyerApart($another);
+    }
+
+    /**
+     * MEMBER-03: points or vouchers of the order's own member number are on it (or asked for), so that member stays the
+     * buyer whoever receives the parcel. Asked before the recipient changes.
+     */
+    private static function holdsBuyersPoints(OnlineOrder $order): bool
+    {
+        $row = $order->memberRedemption();
+
+        return $row === null ? $order->member_redemption_pending !== null : self::sameNumber($row->details ?? [], $order->buyerPhone());
+    }
+
+    /**
+     * Two people, or one whose data was corrected: the same name or a number at most two digits away is one person. A name
+     * that is not known says nothing; then only the number counts.
+     */
+    private static function someoneElse(?string $name, ?string $phone, ?string $otherName, ?string $otherPhone): bool
+    {
+        return ! self::sameName($name, $otherName)
+            && levenshtein((string) PhoneNumber::normalize($phone), (string) PhoneNumber::normalize($otherPhone)) > 2;
+    }
+
+    /** Also written longer: "Budi" and "Budi Santoso", not "Ibu Budi". */
+    private static function sameName(?string $name, ?string $otherName): bool
+    {
+        [$name, $otherName] = array_map(fn (?string $value): string => mb_strtolower(trim(preg_replace('/\s+/u', ' ', (string) $value) ?? '')).' ', [$name, $otherName]);
+
+        return $name !== ' ' && $otherName !== ' ' && (str_starts_with($name, $otherName) || str_starts_with($otherName, $name));
+    }
+
+    /** The member number an order will have once these changes are saved. */
+    public static function memberPhoneAfter(OnlineOrder $order, array $changes): ?string
+    {
+        $after = clone $order;
+        self::changeRecipient($after, array_intersect_key($changes, array_flip(['customer_name', 'customer_phone', 'buyer_name', 'buyer_phone'])));
+
+        return self::memberPhone($after);
     }
 
     /**
@@ -159,20 +243,20 @@ class MemberBenefits
      * approved discounts, without paperbag and ongkir. An order from the website checkout keeps the checkout's own
      * rule (`freeLocalShipping`), and an order without a number yet has no member.
      *
-     * QC review 2026-12-09: only the number staff entered counts. Once the customer typed or changed the number on
-     * the order link, nothing is free automatically for that order any more (staff can still make it free by hand);
-     * otherwise the link's holder could take any member's number. An order with a payment keeps its total.
+     * QC review 2026-12-09: only a proven number counts (`numberProven`). Once the customer typed or changed the number on
+     * the order link, nothing is free automatically for that order any more until staff match it with the chat (they can
+     * still make it free by hand); otherwise the link's holder could take any member's number. An order with a payment
+     * keeps its total.
      *
      * @param  list<array{price: string, quantity: int}>  $items  the lines being priced (ShippingQuotes::orderItems)
      * @return array{kind: string, tier: string, label: string, min_spend: int, phone_hash: string}|null
      */
     public function forStaffOrder(OnlineOrder $order, array $items): ?array
     {
-        $phone = self::memberPhone($order);
-        if ($order->created_by === null || ! self::enabled() || $phone === null
-            || $order->events()->where('kind', self::NUMBER_BY_CUSTOMER)->exists() || OnlineOrderMoney::totals($order)['received'] > 0) {
+        if (! self::mayFreeStaffOrder($order)) {
             return null;
         }
+        $phone = (string) self::memberPhone($order);
         $shipping = ($answer = $this->lookup($phone))['free_local_shipping'] ?? null;
         if (! $shipping || ! $shipping['eligible']) {
             return null;
@@ -189,6 +273,12 @@ class MemberBenefits
             'kind' => self::FREE_SHIPPING, 'tier' => $answer['tier'], 'label' => self::label($answer['tier']),
             'min_spend' => $shipping['min_spend'], 'phone_hash' => self::phoneHash($phone),
         ];
+    }
+
+    /** Whether the ongkir of an order depends on its buyer's tier (`forStaffOrder`); the App is not asked. */
+    public static function mayFreeStaffOrder(OnlineOrder $order): bool
+    {
+        return $order->created_by !== null && self::enabled() && self::numberProven($order) && OnlineOrderMoney::totals($order)['received'] <= 0;
     }
 
     /**
@@ -310,11 +400,12 @@ class MemberBenefits
      * Asks the App before an order is locked, so `pricePaperbag` finds the answer in the cache. On the order link one
      * order asks a few different numbers, like a checkout.
      *
-     * @param  array<string, mixed>  $changes  the packaging and number about to be saved, when they are part of the change
+     * @param  array<string, mixed>  $changes  the packaging and numbers about to be saved, when they are part of the change
+     * @param  bool  $byCustomer  sent on the order link
      */
     public function primePaperbag(OnlineOrder $order, array $changes = [], bool $byCustomer = false): void
     {
-        $phone = $changes['customer_phone'] ?? self::memberPhone($order);
+        $phone = self::memberPhoneAfter($order, $changes);
         if (self::enabled() && ($changes['packaging'] ?? $order->packaging) === 'paperbag'
             && (! $byCustomer || $this->checkoutMayAsk($phone, self::linkKey($order)))) {
             $this->lookup($phone);

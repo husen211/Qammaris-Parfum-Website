@@ -80,7 +80,7 @@ final class OnlineOrderMessages
             $local && $order->courier_booking_responsibility === 'customer' => '*Pesanan online '.$order->code.' — KURIR DIPESAN CUSTOMER*',
             default => '*Pesanan online '.$order->code.'*',
         }];
-        $lines[] = 'Nama: '.$this->text($order->customer_name ?? '(belum diisi customer)');
+        $lines[] = ($order->hasOtherBuyer() ? 'Penerima: ' : 'Nama: ').$this->text($order->customer_name ?? '(belum diisi customer)');
         $lines[] = 'Pesanan: '.$order->items->map(fn (OnlineOrderItem $item) => $this->text($item->label()).' '.$item->quantity.'x')->implode(', ');
         $lines[] = 'Kemasan: '.(OnlineOrder::PACKAGING[$order->packaging] ?? '-');
         if ($storeBooks || $order->fulfillment === 'intercity') {
@@ -122,7 +122,7 @@ final class OnlineOrderMessages
     public function customerInvite(OnlineOrder $order, string $customerUrl): string
     {
         return implode("\n", [
-            $this->whatsApp->customerGreeting($order->customer_name).', terima kasih sudah memesan di Qammaris.',
+            $this->whatsApp->customerGreeting($order->buyerName()).', terima kasih sudah memesan di Qammaris.',
             'Pesanan: '.$order->items->map(fn (OnlineOrderItem $item) => $this->text($item->label()).' '.$item->quantity.'x')->implode(', '),
             'Subtotal: '.Rupiah::format($order->subtotal()),
             '',
@@ -190,7 +190,7 @@ final class OnlineOrderMessages
         $money = OnlineOrderMoney::totals($order);
         $paid = $money['received'] - $money['refunded'];
         $total = Rupiah::minorUnits($order->customerTotal());
-        $lines = [$this->whatsApp->customerGreeting($order->customer_name).', pesanan Qammaris *'.$order->code.'* sudah kami ubah:'];
+        $lines = [$this->whatsApp->customerGreeting($order->buyerName()).', pesanan Qammaris *'.$order->code.'* sudah kami ubah:'];
         foreach ($order->items as $item) {
             $lines[] = '- '.$this->text($item->label()).' '.$item->quantity.'x';
         }
