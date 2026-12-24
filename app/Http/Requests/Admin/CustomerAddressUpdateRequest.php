@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Models\CustomerAddress;
 use App\Support\DeliveryPin;
 use App\Support\MapsLink;
+use App\Support\OwnerApi\OwnerApi;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -50,6 +51,7 @@ class CustomerAddressUpdateRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
+        $this->fillUnnamed();
         $this->normalizeCustomerDetails();
         $values = [];
         foreach (['label', 'location_url'] as $field) {
@@ -65,6 +67,15 @@ class CustomerAddressUpdateRequest extends FormRequest
         }
         $this->merge($values);
         $this->prepareDestination($this->stored());
+    }
+
+    /** OWNER-API-01: an address that moves between Palu and another city needs its own text, area and pin. */
+    private function fillUnnamed(): void
+    {
+        $address = $this->route('address');
+        $type = CustomerAddress::TYPES[$address->type] ?? null;
+        OwnerApi::fillUnnamed($this, ['label' => $address->label, 'fulfillment' => $type]
+            + ($this->input('fulfillment', $type) === $type ? $address->only(['address', 'wilayah_kode', 'location_url']) : []));
     }
 
     /** ORD-33: the address as saved, so one from before the kelurahan list keeps its postcode while its text stays. */

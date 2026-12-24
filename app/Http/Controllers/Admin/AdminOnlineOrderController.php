@@ -16,6 +16,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Support\CatalogAvailability;
 use App\Support\InquiryWhatsApp;
+use App\Support\OnlineOrderList;
 use App\Support\OnlineOrderMessages;
 use App\Support\OnlineOrderTimeline;
 use App\Support\Rupiah;
@@ -26,74 +27,24 @@ use Illuminate\Validation\Rule;
 
 class AdminOnlineOrderController extends Controller
 {
-    /** ADM-02: the three tabs on the list. The other filters stay reachable from the attention banners and old links. */
+    /** ADM-02: the three tabs on the list. The other filters (OnlineOrderList) stay reachable from the attention banners and old links. */
     public const TABS = ['active' => 'Aktif', 'completed' => 'Selesai', 'cancelled' => 'Dibatalkan'];
-
-    public const FILTERS = [
-        'active' => 'Aktif',
-        'website' => 'Menunggu konfirmasi website',
-        'awaiting_customer' => 'Menunggu customer',
-        'needs_payment' => 'Perlu dibayar',
-        'needs_shipping' => 'Perlu dikirim/diambil',
-        'in_transit' => 'Dalam pengiriman',
-        'completed' => 'Selesai',
-        'cancelled' => 'Dibatalkan',
-        'reimburse' => 'Talangan belum diganti',
-        'issues' => 'Ada kendala',
-        'keep' => 'Keep aktif',
-        'refund' => 'Refund belum selesai',
-        'reconcile' => 'Perlu rekonsiliasi',
-        'all' => 'Semua',
-    ];
 
     public function __construct(private readonly OnlineOrderWorkflow $workflow) {}
 
     public function index(Request $request)
     {
-        $filter = array_key_exists((string) $request->query('status'), self::FILTERS) ? (string) $request->query('status') : 'active';
+        $filter = array_key_exists((string) $request->query('status'), OnlineOrderList::FILTERS) ? (string) $request->query('status') : 'active';
         $search = SearchMatcher::term($request->query('search'));
-        $query = OnlineOrder::query()->with('items')->withCount(['issues as open_issues_count' => fn ($issues) => $issues->where('status', 'open')])->latest('id');
-
-        // ADM-02: a search looks in every status, so a finished or cancelled order is found from any tab.
-        match ($search !== '' ? 'all' : $filter) {
-            'active' => $query->whereNotIn('stage', [OnlineOrder::STAGE_COMPLETED, OnlineOrder::STAGE_CANCELLED]),
-            'website' => $query->where('lifecycle', 'draft'),
-            'awaiting_customer' => $query->where('lifecycle', 'awaiting_customer'),
-            'needs_payment' => $query->where('stage', OnlineOrder::STAGE_DETAILS_RECEIVED),
-            'needs_shipping' => $query->where('stage', OnlineOrder::STAGE_PAID),
-            'in_transit' => $query->where('stage', OnlineOrder::STAGE_SHIPPED),
-            'reimburse' => $query->where('driver_funding', 'staff_advance')->whereNotNull('staff_advance_amount')->whereNull('staff_reimbursed_at'),
-            'issues' => $query->whereHas('issues', fn ($issues) => $issues->where('status', 'open')),
-            'keep' => $query->where('keep_status', 'active'),
-            'refund' => $query->where('payment_status', 'refund_pending'),
-            'reconcile' => $query->where('refund_status', 'needs_reconciliation'),
-            'all' => null,
-            default => $query->where('stage', $filter),
-        };
-        if ($search !== '') {
-            $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search).'%';
-            // MEMBER-03: numbers are kept as 0812…, 62812… or +62812…, so a whole number is looked up without that start.
-            $digits = preg_match('/^[\d\s+().-]+$/', $search) ? preg_replace('/\D+/', '', $search) : '';
-            $digits = strlen($digits) >= 8 ? preg_replace('/^(?:0|62)/', '', $digits) : $digits;
-            $query->where(fn ($inner) => $inner->where('code', 'like', $like)->orWhere('customer_name', 'like', $like)
-                ->orWhere('customer_phone', 'like', $like)->orWhere('buyer_name', 'like', $like)
-                ->when(strlen($digits) >= 4, fn ($number) => $number->orWhere('buyer_phone', 'like', '%'.$digits.'%')->orWhere('customer_phone', 'like', '%'.$digits.'%')));
-        }
 
         // ADM-02: the order pages' back link returns to this exact list (tab, search, page).
         $request->session()->put('admin.orders.list_url', $request->fullUrlWithoutQuery(['partial']));
 
         return view('admin.orders.index', [
-            'orders' => $query->paginate(20)->withQueryString(),
+            'orders' => OnlineOrderList::query($filter, $search)->paginate(20)->withQueryString(),
             'filter' => $filter,
             'search' => $search,
-            'reimburseCount' => OnlineOrder::query()->where('driver_funding', 'staff_advance')->whereNotNull('staff_advance_amount')->whereNull('staff_reimbursed_at')->count(),
-            'attention' => [
-                'reconcile' => OnlineOrder::query()->where('refund_status', 'needs_reconciliation')->count(),
-                'refund' => OnlineOrder::query()->where('payment_status', 'refund_pending')->count(),
-                'issues' => OnlineOrder::query()->whereHas('issues', fn ($issues) => $issues->where('status', 'open'))->count(),
-                'website' => OnlineOrder::query()->where('lifecycle', 'draft')->count(),
-            ],
+            'attention' => OnlineOrderList::attention(),
         ]);
     }
 

@@ -44,6 +44,10 @@ class SaveProductEditor
                 }
                 $before = $creating ? [] : $this->audit->snapshot($product);
                 $attributes = $this->attributes($data);
+                // The editor always sends its notes; the Owner's assistant only when they change.
+                if (! $creating && ! array_key_exists('top_notes', $data)) {
+                    unset($attributes['fragrance_notes']);
+                }
 
                 if ($creating) {
                     $product = Product::create($attributes + [

@@ -4,6 +4,7 @@ namespace App\Actions\Orders;
 
 use App\Actions\Orders\Concerns\MutatesV2Order;
 use App\Exceptions\InvalidOrderTransition;
+use App\Exceptions\MemberRedemptionUnanswered;
 use App\Exceptions\OnlineOrderRejected;
 use App\Exceptions\OrderValidationFailed;
 use App\Exceptions\QammarisAppRefused;
@@ -276,7 +277,7 @@ class MemberRedemptions
 
                 return true;
             });
-            throw new OnlineOrderRejected(self::UNSURE);
+            throw new MemberRedemptionUnanswered;
         }
 
         return $this->finishOrUnsure($order, $intent['token'], $actor, fn (OnlineOrder $order): bool => $this->settle($order, $actor, $answer, $phone));
@@ -291,7 +292,7 @@ class MemberRedemptions
             // QueryException, and the raw PDOException a failed commit rethrows.
             Log::warning('Member redemption answer not stored.', ['reason' => 'database']);
 
-            throw new OnlineOrderRejected(self::UNSURE);
+            throw new MemberRedemptionUnanswered;
         }
     }
 

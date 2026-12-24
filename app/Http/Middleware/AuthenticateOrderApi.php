@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Support\OrderApi\OrderApiResponse;
 use App\Support\OrderApi\OrderApiSignature;
+use App\Support\OwnerApi\OwnerApi;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -28,7 +29,9 @@ class AuthenticateOrderApi
             return OrderApiResponse::error($request, 503, 'unavailable', 'API pesanan sedang tidak aktif.');
         }
 
-        $limit = $request->isMethod('PUT') && str_ends_with($request->path(), '/jnt/qr') ? config('orders_api.max_qr_body_bytes') : config('orders_api.max_body_bytes');
+        $ownerApi = OwnerApi::owns($request);
+        $image = $ownerApi ? RawImageBody::isImage($request) : $request->isMethod('PUT') && str_ends_with($request->path(), '/jnt/qr');
+        $limit = config($image ? 'orders_api.max_image_body_bytes' : 'orders_api.max_body_bytes');
         if ((int) $request->header('Content-Length', 0) > $limit || strlen($request->getContent()) > $limit) {
             return OrderApiResponse::error($request, 413, 'payload_too_large', 'Body terlalu besar.');
         }
@@ -54,7 +57,8 @@ class AuthenticateOrderApi
             return OrderApiResponse::error($request, 401, 'invalid_signature', 'Tanda tangan tidak valid.');
         }
 
-        $key = 'order-api:'.$client;
+        // The Owner's assistant has its own allowance, so a long job there never holds up the App's order tasks.
+        $key = ($ownerApi ? 'owner-api:' : 'order-api:').$client;
         if (RateLimiter::tooManyAttempts($key, config('orders_api.rate_limit_per_minute'))) {
             return OrderApiResponse::error($request, 429, 'rate_limited', 'Terlalu banyak request.')
                 ->header('Retry-After', (string) RateLimiter::availableIn($key));

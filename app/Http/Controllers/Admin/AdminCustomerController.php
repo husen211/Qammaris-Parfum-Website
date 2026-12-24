@@ -8,9 +8,9 @@ use App\Actions\Orders\OnlineOrderCustomers;
 use App\Exceptions\OrderActionNotAllowed;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\CustomerAddressUpdateRequest;
+use App\Http\Requests\Admin\CustomerUpdateRequest;
 use App\Models\Customer;
 use App\Models\CustomerAddress;
-use App\Support\PhoneNumber;
 use App\Support\SearchMatcher;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -22,17 +22,8 @@ class AdminCustomerController extends Controller
     public function index(Request $request): View
     {
         $search = SearchMatcher::term($request->query('search'));
-        $query = Customer::query()->whereNull('anonymized_at')->withCount('orders')->withMax('orders', 'created_at')
-            ->orderByDesc('orders_max_created_at')->orderByDesc('id');
-        if ($search !== '') {
-            $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search).'%';
-            $digits = preg_replace('/\D+/', '', $search);
-            $phone = PhoneNumber::normalize($search);
-            $query->where(fn ($inner) => $inner->where('name', 'like', $like)
-                ->when(strlen((string) $digits) >= 4, fn ($q) => $q->orWhere('phone', 'like', '%'.($phone ?? $digits).'%')));
-        }
 
-        return view('admin.customers.index', ['customers' => $query->paginate(25)->withQueryString(), 'search' => $search]);
+        return view('admin.customers.index', ['customers' => Customer::query()->directory($search)->paginate(25)->withQueryString(), 'search' => $search]);
     }
 
     public function show(Customer $customer): View
@@ -48,14 +39,9 @@ class AdminCustomerController extends Controller
         ]);
     }
 
-    public function update(Request $request, Customer $customer): RedirectResponse
+    public function update(CustomerUpdateRequest $request, Customer $customer): RedirectResponse
     {
-        abort_if($customer->anonymized_at !== null, 404);
-        $data = $request->validate([
-            'name' => ['required', 'string', 'min:2', 'max:100'],
-            'note' => ['nullable', 'string', 'max:300'],
-        ], [], ['name' => 'nama', 'note' => 'catatan']);
-        $customer->update($data);
+        $customer->update($request->validated());
 
         return redirect()->route('admin.customers.show', $customer)->with('success', 'Data pelanggan disimpan.');
     }

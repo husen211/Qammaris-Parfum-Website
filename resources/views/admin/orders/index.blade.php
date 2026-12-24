@@ -31,9 +31,9 @@
         <a href="{{ route('admin.orders.index', ['status' => 'website']) }}" class="flex min-h-11 items-center rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900 hover:bg-amber-100" data-website-pending>{{ $attention['website'] }} pesanan website menunggu konfirmasi →</a>
     @endif
 
-    @if ($reimburseCount > 0 && $filter !== 'reimburse')
+    @if ($attention['reimburse'] > 0 && $filter !== 'reimburse')
         <a href="{{ route('admin.orders.index', ['status' => 'reimburse']) }}" class="flex min-h-11 items-center rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900 hover:bg-amber-100">
-            {{ $reimburseCount }} talangan ongkir staf belum diganti →
+            {{ $attention['reimburse'] }} talangan ongkir staf belum diganti →
         </a>
     @endif
 
@@ -61,7 +61,7 @@
             @if ($search !== '')
                 <p class="flex flex-wrap items-center gap-x-3 text-sm text-gray-600" data-order-filter-note>Hasil cari “{{ $search }}” di semua status. <a href="{{ route('admin.orders.index', array_key_exists($filter, $tabs) && $filter !== 'active' ? ['status' => $filter] : []) }}" class="inline-flex min-h-11 items-center font-semibold text-gray-900 underline underline-offset-4">Hapus pencarian</a></p>
             @elseif (! array_key_exists($filter, $tabs))
-                <p class="flex flex-wrap items-center gap-x-3 text-sm text-gray-600" data-order-filter-note>Filter: <strong class="text-gray-900">{{ \App\Http\Controllers\Admin\AdminOnlineOrderController::FILTERS[$filter] }}</strong> <a href="{{ route('admin.orders.index') }}" class="inline-flex min-h-11 items-center font-semibold text-gray-900 underline underline-offset-4">Hapus filter</a></p>
+                <p class="flex flex-wrap items-center gap-x-3 text-sm text-gray-600" data-order-filter-note>Filter: <strong class="text-gray-900">{{ \App\Support\OnlineOrderList::FILTERS[$filter] }}</strong> <a href="{{ route('admin.orders.index') }}" class="inline-flex min-h-11 items-center font-semibold text-gray-900 underline underline-offset-4">Hapus filter</a></p>
             @endif
         </div>
     </div>

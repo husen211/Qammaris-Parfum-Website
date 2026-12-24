@@ -98,6 +98,20 @@ final class OrderApiIdempotency
         return $response;
     }
 
+    /**
+     * ORD-05: a stored answer repeats who is on an order, so once a customer's data is removed a retry must not bring it back.
+     * The key itself stays used, so that retry still changes nothing.
+     *
+     * @param  list<?string>  $mentions  what only requests or answers about this customer contain
+     */
+    public static function redact(array $mentions): void
+    {
+        foreach (array_filter($mentions, 'filled') as $mention) {
+            DB::table('integration_idempotency_keys')->whereAny(['path', 'response_body'], 'like', '%'.$mention.'%')
+                ->update(['response_body' => json_encode(['redacted' => 'customer_anonymized'])]);
+        }
+    }
+
     private static function store(Request $request, string $client, string $key, string $hash, int $status, string $body): int
     {
         return DB::table('integration_idempotency_keys')->insertGetId([

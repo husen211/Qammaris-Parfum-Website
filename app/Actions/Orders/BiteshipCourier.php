@@ -2,6 +2,7 @@
 
 namespace App\Actions\Orders;
 
+use App\Exceptions\CourierRequestUnanswered;
 use App\Exceptions\InvalidOrderTransition;
 use App\Models\OnlineOrder;
 use App\Models\OnlineOrderItem;
@@ -41,10 +42,9 @@ class BiteshipCourier
             $result = $this->client->createOrder(self::complete($this->payload($reserved, $courier, $attempt)));
         } catch (RuntimeException $failure) {
             $reason = self::reason($failure->getMessage());
-            // No answer (or an unreadable one) may still mean Biteship booked the driver.
-            $unsure = in_array($failure->getMessage(), ['biteship_unavailable', 'biteship_invalid_order'], true);
+            $unsure = self::unanswered($failure);
             $this->fulfillment->finishBiteshipBooking($reserved, $actor, $attempt, null, $reason, $unsure);
-            throw new InvalidOrderTransition(($unsure ? 'Hasil pemesanan belum pasti: ' : 'Kurir belum terpesan: ').$reason);
+            throw $unsure ? new CourierRequestUnanswered('Hasil pemesanan belum pasti: '.$reason) : new InvalidOrderTransition('Kurir belum terpesan: '.$reason);
         }
 
         return $this->fulfillment->finishBiteshipBooking($reserved, $actor, $attempt, $result);
@@ -71,12 +71,19 @@ class BiteshipCourier
         try {
             $result = $this->client->cancelOrder($booking['id'], $reason);
         } catch (RuntimeException $failure) {
-            throw new InvalidOrderTransition('Kurir belum dibatalkan: '.self::reason($failure->getMessage()));
+            throw self::unanswered($failure) ? new CourierRequestUnanswered('Pembatalan kurir belum pasti: Biteship tidak menjawab. Perbarui status dulu.')
+                : new InvalidOrderTransition('Kurir belum dibatalkan: '.self::reason($failure->getMessage()));
         }
         // Biteship answers "cancelled"; the same rule as a webhook frees the courier step, attributed to this admin.
         $result['status'] = 'cancelled';
 
         return $this->fulfillment->applyBiteshipStatus($order, $result, OrderActor::user($user));
+    }
+
+    /** No answer (or an unreadable one) may still mean that Biteship did what was asked. */
+    private static function unanswered(RuntimeException $failure): bool
+    {
+        return in_array($failure->getMessage(), ['biteship_unavailable', 'biteship_invalid_order'], true);
     }
 
     /** What staff read when Biteship refuses or cannot be reached. */

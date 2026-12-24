@@ -54,5 +54,6 @@ Link customer yang kedaluwarsa (7 hari belum diisi) atau link yang tersebar ke o
 ## Privasi dan operasional
 
 - Data customer disimpan tanpa hapus otomatis (keputusan Owner). Jangan meneruskan link staf ke luar grup.
+- Claude milik Owner membaca dan mengerjakan pesanan atas nama Owner lewat Qammaris App. Cara menutupnya: [ORDER_API_STAGING](ORDER_API_STAGING.md).
 - Halaman link tidak diindeks, tidak di-cache browser, dan tidak mengirim referrer.
 - Rilis memerlukan migrasi additive `2026_10_08_000001_create_online_orders_tables` pada target yang disetujui sebelum kode aktif. Rollback kode tidak menghapus tabel/isi pesanan; jangan `migrate:rollback` tabel yang sudah berisi data.
