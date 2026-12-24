@@ -129,6 +129,7 @@ final class OnlineOrderLabels
         'overpayment_returned' => 'mengembalikan kelebihan bayar',
         'member_redeem_applied' => 'memakai poin & voucher member',
         'member_redeem_released' => 'melepas poin & voucher member',
+        'member_redeem_refused' => 'gagal memakai poin & voucher member',
     ];
 
     /** Order columns in the words of the order page; null: follows another change, so it is not named. */

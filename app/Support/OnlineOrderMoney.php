@@ -62,7 +62,7 @@ final class OnlineOrderMoney
         };
     }
 
-    /** Payment state for V2 orders: paid once the ledger covers the customer total. */
+    /** Payment state for V2 orders: paid once the ledger covers the customer total, or points leave nothing to pay. */
     public static function basePaymentFromLedger(OnlineOrder $order): string
     {
         $totals = self::totals($order);
@@ -71,8 +71,9 @@ final class OnlineOrderMoney
         $received = $order->refund_due_amount === null ? $totals['received'] - $totals['refunded'] : $totals['received'];
         $owed = Rupiah::minorUnits($order->customerTotal());
         // #250: an order that took money and now owes nothing (all goods damaged: Potongan to 0, money returned) is
-        // settled, not unpaid. An order that never took money still needs a payment first.
-        $settled = $received > 0 || ($owed === 0 && $totals['received'] > 0);
+        // settled, not unpaid. MEMBER-03: so is one the member's points and vouchers cover. Any other order that never
+        // took money still needs a payment first.
+        $settled = $received > 0 || ($owed === 0 && ($totals['received'] > 0 || $order->coveredByPoints()));
 
         return $settled && $received >= $owed ? 'paid' : 'unpaid';
     }

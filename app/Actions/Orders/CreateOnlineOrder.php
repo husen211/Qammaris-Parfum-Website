@@ -4,8 +4,10 @@ namespace App\Actions\Orders;
 
 use App\Exceptions\CheckoutChanged;
 use App\Exceptions\DuplicateOnlineOrderSubmission;
+use App\Exceptions\MemberRedemptionUnanswered;
 use App\Exceptions\OnlineOrderRejected;
 use App\Exceptions\OrderValidationFailed;
+use App\Exceptions\PaymentMethodMissing;
 use App\Models\Customer;
 use App\Models\CustomerAddress;
 use App\Models\OnlineOrder;
@@ -14,11 +16,13 @@ use App\Models\ProductVariant;
 use App\Models\User;
 use App\Support\AdminPush;
 use App\Support\DeliveryPin;
+use App\Support\OnlineOrderStepper;
 use App\Support\Rupiah;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
+use Throwable;
 
 class CreateOnlineOrder
 {
@@ -153,11 +157,14 @@ class CreateOnlineOrder
      * available and at the unit price the customer reviewed. A repeated checkout key returns the first order.
      *
      * @param  array<int, array{quantity: int, price: string, stock_checked?: bool}>  $lines  variant ID => reviewed quantity, unit price, App stock confirmed (STOCK-02)
-     * @param  array<string, mixed>  $details  recipient, buyer's number when it is someone else, delivery, packaging, payment preference
+     * @param  array<string, mixed>  $details  recipient, buyer's number when it is someone else, delivery, packaging, payment preference,
+     *                                         and `member` when the buyer proved their number: phone, name, points, voucher_ids and
+     *                                         the discount the checkout showed for them
      * @return array{0: OnlineOrder, 1: string, 2: bool, 3: ?string} order, raw customer token, created now (false: replayed
-     *                                                                key), why the member's points could not be used
+     *                                                               key), why the member's points could not be used
      *
      * @throws CheckoutChanged
+     * @throws PaymentMethodMissing
      */
     public function fromWebsiteCheckout(array $lines, array $details, string $checkoutKey): array
     {
@@ -177,7 +184,7 @@ class CreateOnlineOrder
             ? app(MemberBenefits::class)->checkoutPaperbagTier($details['buyer_phone'] ?? $details['customer_phone'] ?? null, intdiv($goods, 100), $checkoutKey) : null;
 
         try {
-            $result = DB::transaction(function () use ($lines, $details, $checkoutKey, $paperbagTier): array {
+            [$order, $customerToken] = DB::transaction(function () use ($lines, $details, $checkoutKey, $paperbagTier): array {
                 $variants = ProductVariant::with('product.brand')->active()
                     ->whereHas('product', fn ($query) => $query->published())
                     ->whereIn('id', array_keys($lines))->get()->keyBy('id');
@@ -205,6 +212,16 @@ class CreateOnlineOrder
                 $order->state_model = OnlineOrder::STATE_V2;
                 $order->lifecycle = 'draft';
                 $order->fill(array_intersect_key($details, array_flip(['customer_name', 'customer_phone', 'buyer_phone', 'fulfillment', 'address', 'postcode', 'packaging', 'customer_note'])));
+                $discount = 0;
+                // MEMBER-03: the buyer sent the code from this number, so it is proven, with or without points.
+                if ($member = $details['member'] ?? null) {
+                    $order->buyer_name = $order->buyer_phone !== null ? $member['name'] : null;
+                    $order->member_phone_proof = MemberBenefits::phoneHash($member['phone']);
+                    if ($member['points'] > 0 || $member['voucher_ids'] !== []) {
+                        $order->member_redemption_pending = MemberRedemptions::customerRequest($member['points'], $member['voucher_ids']);
+                        $discount = $member['discount'] * 100;
+                    }
+                }
                 $order->packaging_benefit = $paperbagTier;
                 $order->district = $details['district'] ?? null;
                 $order->subdistrict = $details['subdistrict'] ?? null;
@@ -231,18 +248,46 @@ class CreateOnlineOrder
                 foreach ($lines as $variantId => $line) {
                     $this->addLine($order, $variants->get($variantId), $line['quantity'], (bool) ($line['stock_checked'] ?? false));
                 }
+                // Points and vouchers can cover the goods, but whatever else is or may still be left needs a way to pay.
+                if ($order->payment_preference === null
+                    && (! OnlineOrderStepper::totalIsFinal($order) || Rupiah::minorUnits($order->customerTotal()) > $discount)) {
+                    throw new PaymentMethodMissing;
+                }
                 $order->events()->create(['kind' => 'created', 'stage' => $order->stage, 'actor_type' => 'customer', 'source' => 'customer', 'note' => 'Checkout website']);
 
-                return [$order->fresh(), $customerToken, true, null];
+                return [$order->fresh(), $customerToken];
             });
-            // ORD-09: tell the order team (push) only for a new order, never for a replayed checkout.
-            AdminPush::newWebsiteOrder($result[0]);
-
-            return $result;
         } catch (UniqueConstraintViolationException $error) {
             // A double tap raced the first request; report the order that won.
             return $this->checkoutReplay($checkoutKey) ?? throw $error;
         }
+        [$order, $refused] = $this->useMemberPoints($order);
+        // ORD-09: tell the order team (push) only for a new order, never for a replayed checkout.
+        AdminPush::newWebsiteOrder($order);
+
+        return [$order, $customerToken, true, $refused];
+    }
+
+    /**
+     * MEMBER-03: Qammaris App is asked once the order is stored, so an order is never lost because of points. Whatever goes
+     * wrong here leaves the request on the order, where the order page and the command send it again.
+     *
+     * @return array{0: OnlineOrder, 1: ?string} the order with the App's answer, and why its points could not be used
+     */
+    private function useMemberPoints(OnlineOrder $order): array
+    {
+        if ($order->member_redemption_pending === null) {
+            return [$order, null];
+        }
+        try {
+            return app(MemberRedemptions::class)->settleForCustomer($order, first: true);
+        } catch (MemberRedemptionUnanswered) {
+            // Kept in the log already; the order page says that the points are still being used.
+        } catch (Throwable $failure) {
+            report($failure);
+        }
+
+        return [$order, null];
     }
 
     /** @return array{0: OnlineOrder, 1: string, 2: bool, 3: null}|null */

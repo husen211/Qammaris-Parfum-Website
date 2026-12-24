@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Actions\Orders\ChangeOnlineOrder;
+use App\Actions\Orders\MemberRedemptions;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\OnlineOrder;
@@ -185,6 +186,10 @@ class CheckoutStockTest extends TestCase
         $order->items()->update(['stock_checked' => false, 'quantity' => 3]);
         $this->assertFalse($order->fresh()->customerCanPay());
         $this->assertCanAdd($variant, 5);
+        // MEMBER-03: unless Qammaris App is still asked about its points; then the goods wait for this customer.
+        $order->forceFill(['member_redemption_pending' => MemberRedemptions::customerRequest(40, [])])->save();
+        $this->assertCanAdd($variant, 2);
+        $order->forceFill(['member_redemption_pending' => null])->save();
 
         // Confirmed by staff, still on the shelf: 3 held, 2 left.
         $order->forceFill(['lifecycle' => 'active', 'preparation_status' => 'not_started', 'handover_status' => 'pending'])->save();
