@@ -94,6 +94,7 @@ class CheckoutMemberCardTest extends TestCase
         $page = $this->page([], $old, ['member' => $why, 'payment_preference' => 'Pilih metode pembayaran.']);
         $this->assertStringContainsString('Pilih metode pembayaran di bawah.', $page);
         $this->assertSame(1, substr_count($page, $why));
+        $this->assertStringContainsString('data-payment-methods data-asked >', $page, 'the ways to pay stay, whatever the points cover');
 
         // Points were switched off meanwhile, so there is no card to say it in.
         $page = $this->page(null, $old, ['member' => $why]);

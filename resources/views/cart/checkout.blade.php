@@ -220,7 +220,7 @@
                         <button type="button" data-step-back class="flex min-h-11 shrink-0 items-center px-2 text-sm font-semibold text-brand-black underline underline-offset-4 [touch-action:manipulation] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black">Ubah</button>
                     </div>
                     @if ($memberPoints) @include('cart._member_points') @endif
-                    <fieldset class="mt-6" aria-describedby="payment-error" data-payment-methods>
+                    <fieldset class="mt-6" aria-describedby="payment-error" data-payment-methods @if ($errors->has('payment_preference')) data-asked @endif>
                         <legend class="text-sm font-medium text-brand-black">Metode pembayaran <span aria-hidden="true">*</span></legend>
                         <div class="mt-3 space-y-3">
                             @foreach ($payMethods as $method)
@@ -373,12 +373,13 @@ const syncDelivery = () => {
 const syncOrder = () => {
     const shown = orderShown();
     const total = syncTotal(syncOngkir());
-    // Ongkir confirmed by staff, or a stock check, comes before paying (ORD-13); then a way to pay stays needed at any total.
+    // Ongkir confirmed by staff, or a stock check, comes before paying (ORD-13). A way to pay stays needed then, at any total, and
+    // when the server has just asked for one.
     const staffFirst = orderSubmit?.dataset.needsCheck === '1' || (deliveryChoice() !== 'pickup' && shippingChoice()?.value === 'manual');
-    const nothingToPay = total === 0 && !staffFirst;
+    const ways = orderForm?.querySelector('[data-payment-methods]');
+    const nothingToPay = total === 0 && !staffFirst && ways?.dataset.asked === undefined;
     // Back after the tap on WhatsApp: only the answer tells how much is left to pay, and how much room the card takes.
     const asking = memberCard?.matches('[data-started][data-state="loading"]:not([hidden])') ?? false;
-    const ways = orderForm?.querySelector('[data-payment-methods]');
     if (ways) ways.hidden = ways.disabled = nothingToPay || asking;
     syncButton({ staffFirst, nothingToPay, asking });
     // A tap just before this change was meant for what stood there (checkout-steps.js).
