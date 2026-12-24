@@ -52,9 +52,9 @@ class ShippingQuotes
     /**
      * ORD-26: the same pricing for one order: options kept for that order and its current lines only.
      *
-     * MEMBER-03: `$recipient` is the name and number typed on the order link so far. When they correct the order's number,
-     * the order is no longer known to be its member's: the couriers cost what they cost anyone, and the App is not asked
-     * about the typed number, so nobody learns whose it is.
+     * MEMBER-03: `$recipient` is the name and number typed on the order link so far, as typed. When they correct the order's
+     * number, the order is no longer known to be its member's: the couriers cost what they cost anyone, and the App is not
+     * asked about the typed number, so nobody learns whose it is.
      *
      * @param  array{customer_name?: ?string, customer_phone?: ?string}  $recipient
      */
@@ -63,7 +63,7 @@ class ShippingQuotes
         $copy = clone $this;
         $copy->scope = 'order:'.$order->id;
         $copy->order = $order;
-        $recipient = array_filter($recipient, 'filled');
+        $recipient = array_filter(['customer_phone' => CheckoutRequest::phone((string) ($recipient['customer_phone'] ?? ''))] + $recipient, 'filled');
         $copy->sameMember = $recipient === [] || MemberBenefits::memberPhoneAfter($order, $recipient) === MemberBenefits::memberPhone($order);
 
         return $copy;
@@ -244,13 +244,16 @@ class ShippingQuotes
     {
         $quote = $this->stored($id);
 
-        return $quote && hash_equals($quote['cart'], $cart) && $this->keepsBenefit($quote) ? $quote : null;
+        return $quote && hash_equals($quote['cart'], $cart) && $this->fitsRecipient($quote) ? $quote : null;
     }
 
-    /** MEMBER-03: a free option is not shown or taken for a recipient who makes it another member's order. */
-    public function keepsBenefit(array $quote): bool
+    /**
+     * MEMBER-03: an option of a member's order is priced for one answer to "is it still that member's order?". It is not
+     * shown or taken once the typed recipient gives the other answer: never free for a stranger, never paid by the member.
+     */
+    public function fitsRecipient(array $quote): bool
     {
-        return $this->sameMember || ! isset($quote['benefit']);
+        return ! isset($quote[$this->sameMember ? 'benefit_withheld' : 'benefit']);
     }
 
     /** What the browser may see of a stored option (never the pin itself). */
@@ -259,7 +262,9 @@ class ShippingQuotes
         return array_intersect_key($quote, array_flip(['id', 'kind', 'provider', 'label', 'eta', 'price', 'charged', 'discount', 'percent']))
             + ['distance_km' => $quote['destination']['distance_km'] ?? null, 'area_label' => $quote['destination']['area_label'] ?? null,
                 // MEMBER-01: only the benefit's name ("Benefit Gold"); never the number it was given for.
-                'benefit' => $quote['benefit']['label'] ?? null];
+                'benefit' => $quote['benefit']['label'] ?? null,
+                // MEMBER-03: whose order it is decides this price, so the page asks again when the recipient changes.
+                'member_price' => isset($quote['benefit']) || isset($quote['benefit_withheld'])];
     }
 
     /** Straight-line distance from the store, for the customer's own check of the pin. */
@@ -276,7 +281,10 @@ class ShippingQuotes
     {
         $amounts = self::discounted($kind, $rate['price']);
         // MEMBER-01: an order staff made for a member (step 4); the checkout passes its own benefit in.
-        $benefit ??= $this->order && $this->sameMember ? app(MemberBenefits::class)->forStaffOrder($this->order, $items) : null;
+        $benefit ??= $this->order ? app(MemberBenefits::class)->forStaffOrder($this->order, $items) : null;
+        // MEMBER-03: free for that member, but not for the recipient typed so far.
+        $withheld = $benefit !== null && ! $this->sameMember;
+        $benefit = $withheld ? null : $benefit;
         // A member's free ongkir replaces the store's discount; `waived` is what they would have paid.
         if ($benefit !== null) {
             $benefit += ['waived' => $amounts['charged']];
@@ -292,6 +300,7 @@ class ShippingQuotes
             'price' => $rate['price'],
             ...$amounts,
             ...($benefit !== null ? ['benefit' => $benefit] : []),
+            ...($withheld ? ['benefit_withheld' => true] : []),
             'destination' => $destination,
             'weight_grams' => array_sum(array_column($this->items($items), 'quantity')) * (int) config('orders.shipping_quotes.item_weight_grams'),
             'quoted_at' => now()->toIso8601String(),

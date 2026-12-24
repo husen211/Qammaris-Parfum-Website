@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Actions\Orders\CreateOnlineOrder;
+use App\Actions\Orders\MemberBenefits;
 use App\Actions\Orders\OnlineOrderAdjustments;
+use App\Actions\Orders\OnlineOrderDetails;
 use App\Models\Customer;
 use App\Models\OnlineOrder;
 use App\Models\User;
@@ -251,9 +253,12 @@ class StaffOrderMemberOngkirTest extends TestCase
         $this->member = $this->answer('gold');
         Cache::flush();
 
-        // An order from the website checkout is not priced free on its link: the checkout's Kota Palu rule stays.
+        // An order from the website checkout is not priced free on its link: the checkout's Kota Palu rule stays, also when
+        // staff matched the number with the chat.
         $checkout = $this->memberOrder('local_delivery', ['location_url' => self::PIN]);
         $checkout->forceFill(['created_by' => null])->saveQuietly();
+        app(OnlineOrderDetails::class)->setBuyer($checkout, $checkout->revision, $this->staff, 'UJI Member Sintetis', self::PHONE);
+        $this->assertTrue(MemberBenefits::numberProven($checkout->refresh()));
         $paidFor = $quote($checkout->customer_token_encrypted)['gosend'];
         $this->assertSame([17000, null], [$paidFor['charged'], $paidFor['benefit']]);
     }
@@ -270,20 +275,22 @@ class StaffOrderMemberOngkirTest extends TestCase
             return ['gosend' => collect($instant)->firstWhere('provider', 'gosend'), 'jnt' => $jnt];
         };
         $charged = fn (array $options) => [$options['gosend']['charged'], $options['gosend']['benefit'], $options['jnt']['charged'], $options['jnt']['benefit']];
-        $free = [0, 'Benefit Gold', 0, 'Benefit Gold'];
+        $benefit = [0, 'Benefit Gold', 0, 'Benefit Gold'];
         $usual = [17000, null, 28000, null];
         $this->get(route('orders.customer.show', ['token' => $token, 'ubah' => 1]))->assertOk()->assertSee('"pricesRecipient":true', false);
 
         // Nothing typed yet, the member's own number however it is written, or somebody else who receives it: still free.
         foreach ([[], ['customer_name' => '', 'customer_phone' => ''], ['customer_name' => 'UJI Member Sintetis', 'customer_phone' => '800-0000-0101'],
             ['customer_name' => 'UJI Penerima Lain', 'customer_phone' => '080055550202']] as $recipient) {
-            $this->assertSame($free, $charged($prices($token, $recipient)), json_encode($recipient));
+            $this->assertSame($benefit, $charged($free = $prices($token, $recipient)), json_encode($recipient));
         }
         // A corrected number is not known to be a member's, so every courier costs what it costs anyone.
         $corrected = ['customer_name' => 'uji member sintetis', 'customer_phone' => '080055550202'];
         $options = $prices($token, $corrected);
         $this->assertSame($usual, $charged($options));
         $this->assertSame($usual, $charged($prices($token, ['customer_phone' => '080055550202'])), 'under the name staff typed');
+        // Both prices depend on whose order it is, so the page asks again when the recipient changes.
+        $this->assertSame([true, true], [$free['jnt']['member_price'], $options['jnt']['member_price']]);
         Http::assertNotSent(fn (HttpRequest $request) => str_contains($request->url(), '/members/benefits') && $request['phone'] !== '6280000000101');
 
         // A form sent with the free courier before the page priced it again: refused, and what comes back is not that courier.
@@ -294,6 +301,14 @@ class StaffOrderMemberOngkirTest extends TestCase
         $this->assertNull($order->fresh()->shipping_quote);
         $this->get(route('orders.customer.show', $token))->assertOk()->assertSee('Pilih kurir lagi.')->assertDontSee('Benefit Gold')
             ->assertSee('data-point="[-0.8951234,119.8561234]"', false)->assertSee('name="delivery_area_id" value="IDPALUBARAT94221"', false);
+        // The other way around: the member never pays the usual price of a number typed by mistake.
+        $own = ['customer_name' => 'UJI Member Sintetis', 'customer_phone' => '800 0000 0101'];
+        $this->post(route('orders.customer.submit', $token), ['shipping_option' => $options['gosend']['id']] + $own + $form)
+            ->assertSessionHasErrors(['shipping_option' => 'Nomor HP ini dapat gratis ongkir. Pilih kurir lagi.']);
+        $this->get(route('orders.customer.show', $token))->assertOk()->assertDontSee('value="'.$options['gosend']['id'].'"', false);
+        // Refused for something else: her free courier is still chosen, with the number as she typed it.
+        $this->post(route('orders.customer.submit', $token), ['shipping_option' => $free['gosend']['id'], 'customer_address' => 'pendek'] + $own + $form)->assertSessionHasErrors('address')->assertSessionDoesntHaveErrors('shipping_option');
+        $this->get(route('orders.customer.show', $token))->assertOk()->assertSee('value="'.$free['gosend']['id'].'" checked', false)->assertSee('data-member-price', false);
         // The usual price is taken, and the order is the corrected number's.
         $this->post(route('orders.customer.submit', $token), ['shipping_option' => $options['gosend']['id']] + $form)->assertSessionHasNoErrors();
         $this->assertSame(['17000.00', '080055550202', null, null], [$order->refresh()->shipping_fee, $order->customer_phone, $order->buyer_phone, $order->shippingBenefitLabel()]);
@@ -306,7 +321,7 @@ class StaffOrderMemberOngkirTest extends TestCase
         $token = $chosen->customer_token_encrypted;
         foreach ([[], ['customer_name' => 'UJI Siti'], ['customer_name' => 'UJI Siti', 'customer_phone' => self::PHONE], ['customer_name' => 'UJI Budi', 'customer_phone' => '080055550202'],
             ['customer_phone' => '080055550202']] as $recipient) {
-            $this->assertSame($free, $charged($prices($token, $recipient)), json_encode($recipient));
+            $this->assertSame($benefit, $charged($prices($token, $recipient)), json_encode($recipient));
         }
         $options = $prices($token, $new = ['customer_name' => 'UJI Siti Aminah', 'customer_phone' => '080055550202']);
         $this->assertSame($usual, $charged($options));
@@ -316,6 +331,26 @@ class StaffOrderMemberOngkirTest extends TestCase
     }
 
     /** @return array{0: int, 1: ?string} what GoSend costs the customer on the staff page, and the benefit named */
+    public function test_an_order_without_a_free_ongkir_asks_its_prices_once(): void
+    {
+        $this->strangers = ['6280055550202'];
+        $order = $this->v2Order('local_delivery', ['customer_name' => 'UJI Bukan Member', 'customer_phone' => '0800 5555 0202', 'location_url' => self::PIN]);
+        $token = $order->customer_token_encrypted;
+        $ask = fn (array $recipient = []) => $this->postJson(route('orders.customer.shipping', $token), ['mode' => 'instant', 'latitude' => -0.8951234, 'longitude' => 119.8561234] + $recipient);
+        $corrected = ['customer_name' => 'UJI Bukan Member', 'customer_phone' => '080066660303'];
+        $options = $ask()->assertOk()->json('options');
+        $this->assertSame([false, false], [$options[0]['member_price'], $ask($corrected)->json('options.0.member_price')]);
+
+        // A visitor asks at most 30 prices a minute, each one costs the store money; the form can be sent all the same.
+        for ($asked = 2; $asked < 30; $asked++) {
+            $ask()->assertOk();
+        }
+        $ask()->assertStatus(429);
+        $this->post(route('orders.customer.submit', $token), ['shipping_option' => $options[0]['id'], 'delivery' => 'local_delivery', 'customer_address' => 'Jl. Sintetis No. 1, patokan uji',
+            'packaging' => 'no_paperbag', 'payment_preference' => 'qris'] + $corrected)->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame(['080066660303', null], [$order->refresh()->customer_phone, $order->buyer_phone]);
+    }
+
     private function gosend(): array
     {
         $option = collect(session('staff_shipping_quotes.options'))->firstWhere('provider', 'gosend');

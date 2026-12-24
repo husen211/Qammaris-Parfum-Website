@@ -86,9 +86,11 @@ class MemberBenefits
             $changes['customer_name'] ?? $order->customer_name, $changes['customer_phone'] ?? $order->customer_phone);
         $order->fill($changes);
         // The buyer is somebody else and known by name, like the customer staff chose in Buat pesanan. When the recipient
-        // becomes them, only the name tells: under their own name, another number is their new one.
-        if ($mayBeCorrected && $order->isDirty(['customer_name', 'customer_phone']) && $order->customer_phone !== null
-            && self::sameName($order->buyer_name, $order->customer_name)) {
+        // becomes them, only the name tells: under their own name, another number is their new one. Not a number that was
+        // there under somebody else's name: that one is still the other person's.
+        $newNumber = $order->customer_phone !== null && ($order->isDirty('customer_phone')
+            || ($order->isDirty('customer_name') && blank($order->getOriginal('customer_name'))));
+        if ($mayBeCorrected && $newNumber && self::sameName($order->buyer_name, $order->customer_name)) {
             $order->fill(['buyer_name' => null, 'buyer_phone' => null]);
         }
         $order->keepBuyerApart($another);

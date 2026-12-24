@@ -4,7 +4,7 @@
 // option; the page only shows them, submits the chosen option id and keeps the hidden `delivery` in step with it.
 // ORD-30: Ambil di toko never hides the address (it only becomes optional), so a courier can always be chosen again.
 import { createAreaSearch } from './checkout-shipping/area-search.js';
-import { areaKecamatan, buyerNumber, chargedText, deliveryFor, discountText, distanceKm, distanceText, formatRupiah, inServiceArea, instantOffered, instantRequest, memberState, kecamatanCenter, locationStep, locationText, onBuyerNumber, pinCardFor, pinMissing, pinSummary, pinWarning, reasonText, storePinGuard, typedRecipient } from './checkout-shipping/logic.js';
+import { areaKecamatan, buyerNumber, chargedText, deliveryFor, discountText, distanceKm, distanceText, formatRupiah, inServiceArea, instantOffered, instantRequest, keptCourier, memberState, kecamatanCenter, locationStep, locationText, onBuyerNumber, onTypedRecipient, pinCardFor, pinMissing, pinSummary, pinWarning, reasonText, storePinGuard, typedRecipient } from './checkout-shipping/logic.js';
 import { mapSearch } from './checkout-shipping/map-search.js';
 import { createPinMap, createPreviewMap } from './checkout-shipping/pin-map.js';
 
@@ -54,9 +54,9 @@ function setup(root) {
     let pinKecamatan = null;
 
     const selected = () => form.querySelector('[data-shipping-choice]:checked:not(:disabled)');
-    // The courier the customer chose, remembered while its prices are asked again, also twice in a row.
-    let chosen = null;
-    const rememberChoice = () => { chosen = selected() ? { kind: selected().dataset.kind, provider: selected().dataset.provider } : chosen; };
+    // What the customer picked last. A courier stays chosen at its new price when its group is priced again, also twice in a row.
+    let picked = null;
+    const pick = () => { picked = selected() ? { kind: selected().dataset.kind, provider: selected().dataset.provider } : null; };
     // ORD-26: no "dikirim atau ambil" question any more; Ambil di toko is one of the shipping choices.
     const receive = () => (selected()?.dataset.kind === 'pickup' ? 'pickup' : 'delivery');
     const announce = () => form.dispatchEvent(new Event('shipping-options'));
@@ -103,6 +103,7 @@ function setup(root) {
         input.dataset.provider = option.provider;
         input.dataset.charged = option.charged;
         input.dataset.price = option.price;
+        input.toggleAttribute('data-member-price', Boolean(option.member_price));
         node.querySelector('[data-option-label]').textContent = option.label;
         const logo = node.querySelector('[data-option-logo]');
         const logoUrl = config.logos?.[option.provider];
@@ -122,22 +123,25 @@ function setup(root) {
 
     const clearGroup = (kind) => {
         runs[kind] += 1;
-        if (chosen?.kind === kind) chosen = null;
+        if (picked?.kind === kind) picked = null;
         groups[kind].removeAttribute('aria-busy');
         groups[kind].querySelector('[data-shipping-options]').replaceChildren();
         status(groups[kind], '');
     };
 
     // Each group asks the server on its own; only its latest answer may fill it (an older one is for a previous pin or area).
-    const quote = async (kind, body) => {
+    // `keepCards` leaves the couriers on screen until the answer is there.
+    const quote = async (kind, { keepCards = false } = {}) => {
         const group = groups[kind];
         const run = ++runs[kind];
         const box = group.querySelector('[data-shipping-options]');
-        rememberChoice();
-        group.hidden = false;
-        hint.hidden = true;
-        box.replaceChildren();
-        status(group, 'Menghitung ongkir…');
+        const body = requests[kind]();
+        if (!keepCards) {
+            group.hidden = false;
+            hint.hidden = true;
+            box.replaceChildren();
+            status(group, 'Menghitung ongkir…');
+        }
         group.setAttribute('aria-busy', 'true');
         let reason = 'unavailable';
         try {
@@ -150,14 +154,14 @@ function setup(root) {
             if (run !== runs[kind]) return;
             reason = { 419: 'session', 429: 'busy' }[response.status] ?? data.reason ?? 'unavailable';
             if (response.ok && data.options?.length) {
-                rememberChoice();
+                const focused = box.contains(document.activeElement);
                 box.replaceChildren(...data.options.map(card));
-                // A courier the customer already chose in this group stays chosen at its new price.
-                const kept = chosen?.kind === kind ? data.options.find((option) => option.provider === chosen.provider) : null;
+                const kept = keptCourier(picked, data.options);
                 if (kept) {
                     box.querySelector(`input[value="${kept.id}"]`).checked = true;
                     hint.hidden = true;
                 }
+                if (focused) (box.querySelector('input:checked') ?? box.querySelector('input')).focus({ preventScroll: true });
                 status(group, '');
                 sync();
 
@@ -169,8 +173,11 @@ function setup(root) {
         } finally {
             if (run === runs[kind]) group.removeAttribute('aria-busy');
         }
-        status(group, reasonText(reason, kind), reason === 'cart' || reason === 'session',
-            ['unavailable', 'busy'].includes(reason) ? () => quote(kind, body) : null);
+        const again = ['unavailable', 'busy'].includes(reason);
+        // The couriers still on screen can be sent: the server checks whether they fit the recipient.
+        if (again && box.childElementCount > 0) return;
+        box.replaceChildren();
+        status(group, reasonText(reason, kind), reason === 'cart' || reason === 'session', again ? () => quote(kind) : null);
         if (!['cart', 'session', 'busy'].includes(reason)) offerManual(true);
         sync();
     };
@@ -178,8 +185,7 @@ function setup(root) {
     // MEMBER-01: instant prices for the current pin; a member's free ongkir belongs to one number and one kelurahan,
     // so a change of either prices the instant couriers again (only with member benefits on).
     let memberKey = null;
-    // MEMBER-03: on the link of a member's order the typed recipient goes with every price request, J&T included, and a
-    // change prices every courier again.
+    // MEMBER-03: on the link of an order staff made the typed recipient goes with every price request, J&T included.
     let recipientKey = null;
     const recipient = () => {
         if (!config.pricesRecipient) return {};
@@ -188,24 +194,27 @@ function setup(root) {
 
         return typed;
     };
-    const quoteInstant = () => {
-        memberKey = memberState(buyerNumber(form), area?.kode);
+    const requests = {
+        instant: () => {
+            memberKey = memberState(buyerNumber(form), area?.kode);
 
-        return quote('instant', { ...instantRequest(pin, { memberBenefits: config.memberBenefits, phone: buyerNumber(form), kode: area?.kode }), ...recipient() });
+            return { ...instantRequest(pin, { memberBenefits: config.memberBenefits, phone: buyerNumber(form), kode: area?.kode }), ...recipient() };
+        },
+        jnt: () => ({ mode: 'jnt', area_id: area.id, area_label: area.label, ...recipient() }),
     };
-    const quoteJnt = () => quote('jnt', { mode: 'jnt', area_id: area.id, area_label: area.label, ...recipient() });
-    const instantPriced = () => Boolean(pin) && !outside() && instantOffered(area);
     const refreshMember = () => {
-        if (!config.memberBenefits || !instantPriced()) return;
-        if (memberKey !== memberState(buyerNumber(form), area?.kode)) quoteInstant();
+        if (!config.memberBenefits || !pin || outside() || !instantOffered(area)) return;
+        if (memberKey !== memberState(buyerNumber(form), area?.kode)) quote('instant');
     };
     onBuyerNumber(form, refreshMember);
+    // Another recipient can end or bring back the free ongkir of a member's order. Only prices that depend on it are asked
+    // again (or are being asked), and the couriers stay on screen: the change often comes with the tap on Kirim itself.
     if (config.pricesRecipient) {
-        ['#customer_name', '#customer_phone'].forEach((field) => form.querySelector(field).addEventListener('change', () => {
-            if (!area || recipientKey === JSON.stringify(typedRecipient(form))) return;
-            quoteJnt();
-            if (instantPriced()) quoteInstant();
-        }));
+        onTypedRecipient(form, () => {
+            if (recipientKey === JSON.stringify(typedRecipient(form))) return;
+            Object.keys(groups).filter((kind) => groups[kind].matches('[aria-busy]') || groups[kind].querySelector('[data-member-price]'))
+                .forEach((kind) => quote(kind, { keepCards: true }));
+        });
     }
 
     // ORD-30: the pin travels with the form (hidden fields), for every courier; the server keeps it with the order.
@@ -271,7 +280,7 @@ function setup(root) {
             hint.hidden = receive() === 'pickup';
         } else if (requote) {
             offerManual(false);
-            quoteJnt();
+            quote('jnt');
             refreshMember();
         }
         sync();
@@ -409,7 +418,7 @@ function setup(root) {
             sync();
         } else {
             groups.instant.hidden = false;
-            quoteInstant();
+            quote('instant');
             checkPinKecamatan();
         }
         pinBlock.querySelector('[data-change-pin]').focus({ preventScroll: true });
@@ -491,6 +500,7 @@ function setup(root) {
 
     form.addEventListener('change', (event) => {
         if (event.target.matches?.('[data-shipping-choice]')) {
+            pick();
             hint.classList.remove('text-red-700');
             hint.hidden = Boolean(area) || receive() === 'pickup';
             sync();
@@ -514,6 +524,7 @@ function setup(root) {
     form.addEventListener('checkout-step-check', (event) => { if (pinMissing(receive(), area, pin)) event.preventDefault(); });
 
     // Back from a failed submit: the area is known again; J&T is priced again (an instant option stays as chosen).
+    pick();
     if (pin) showPin();
     // MEMBER-01: what is on the page was priced for this number and kelurahan; restoring the area must not price it again.
     memberKey = memberState(buyerNumber(form), area?.kode);
@@ -521,7 +532,7 @@ function setup(root) {
     if (pin && !outside()) {
         checkPinKecamatan();
         // A pin sent with J&T comes back without instant prices: ask for them again.
-        if (instantOffered(area) && !groups.instant.querySelector('[data-shipping-choice]')) quoteInstant();
+        if (instantOffered(area) && !groups.instant.querySelector('[data-shipping-choice]')) quote('instant');
     }
     sync();
 }

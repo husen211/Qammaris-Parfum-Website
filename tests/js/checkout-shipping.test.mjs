@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { areaKecamatan, areaListFull, areaParts, buyerNumber, chargedText, cheapest, completePhone, deliveryFor, discountText, distanceKm, exactArea, instantArea, instantRequest, kecamatanCenter, memberState, distanceText, locationStep, locationText, nearestKecamatan, onBuyerNumber, placeSearchState, placeTexts, pinMismatch, pinSummary, pinWarning, pointFromText, reasonText, suggestionRows, typedRecipient } from '../../resources/js/checkout-shipping/logic.js';
+import { areaKecamatan, areaListFull, areaParts, buyerNumber, chargedText, cheapest, completePhone, deliveryFor, discountText, distanceKm, exactArea, instantArea, instantRequest, keptCourier, kecamatanCenter, memberState, distanceText, locationStep, locationText, nearestKecamatan, onBuyerNumber, onTypedRecipient, placeSearchState, placeTexts, pinMismatch, pinSummary, pinWarning, pointFromText, reasonText, suggestionRows, typedRecipient } from '../../resources/js/checkout-shipping/logic.js';
 
 test('ORD-17: an area label reads in two lines', () => {
     assert.deepEqual(areaParts('Palu Timur, Palu, Sulawesi Tengah. 94111'), { title: 'Palu Timur', detail: 'Palu, Sulawesi Tengah · 94111' });
@@ -116,6 +116,23 @@ test('MEMBER-03: the order link sends the recipient typed so far with a price re
     fields['#customer_phone'].value = '';
     assert.deepEqual(typedRecipient(form), { customer_name: 'UJI Siti', customer_phone: '' });
     assert.deepEqual(typedRecipient({ querySelector: () => null }), { customer_name: '', customer_phone: '' });
+
+    // Either of the two can change whose order it is.
+    const heard = [];
+    onTypedRecipient({
+        querySelectorAll: (selectors) => selectors.split(', ').map((selector) => ({ addEventListener: (type, listener) => { heard.push(`${selector} ${type}`); listener(); } })),
+    }, () => heard.push('asked'));
+    assert.deepEqual(heard, ['#customer_name change', 'asked', '#customer_phone change', 'asked']);
+});
+
+test('MEMBER-03: the courier picked last stays chosen at its new price, and never an earlier one', () => {
+    const instant = [{ id: 'g2', kind: 'instant', provider: 'grab' }, { id: 's2', kind: 'instant', provider: 'gosend' }];
+    const jnt = [{ id: 'j2', kind: 'jnt', provider: 'jnt' }];
+    assert.equal(keptCourier({ kind: 'instant', provider: 'gosend' }, instant).id, 's2');
+    assert.equal(keptCourier({ kind: 'instant', provider: 'gosend' }, jnt), null, 'another courier was picked after J&T');
+    assert.equal(keptCourier({ kind: 'pickup', provider: undefined }, jnt), null);
+    assert.equal(keptCourier({ kind: 'instant', provider: 'gosend' }, [instant[0]]), null, 'not offered any more');
+    assert.equal(keptCourier(null, jnt), null, 'nothing is chosen for the customer');
 });
 
 test('the pin summary shows a rounded distance from the store', () => {

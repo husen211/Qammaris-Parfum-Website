@@ -9,7 +9,6 @@ use App\Actions\Orders\OnlineOrderWorkflow;
 use App\Actions\Orders\ShippingQuotes;
 use App\Exceptions\InvalidOrderTransition;
 use App\Exceptions\OnlineOrderRejected;
-use App\Http\Requests\Cart\CheckoutRequest;
 use App\Http\Requests\Orders\CustomerOrderDetailsRequest;
 use App\Models\OnlineOrder;
 use App\Models\Product;
@@ -194,9 +193,9 @@ class OnlineOrderController extends Controller
         if (! $order->customerPicksShipping()) {
             return $this->private(response()->json(['options' => [], 'reason' => 'cart'], 409));
         }
-        $recipient = ['customer_name' => $data['customer_name'] ?? null, 'customer_phone' => CheckoutRequest::phone($data['customer_phone'] ?? '')];
+        $quotes = $quotes->forOrder($order, array_intersect_key($data, array_flip(['customer_name', 'customer_phone'])));
 
-        return $this->private(response()->json($quotes->forOrder($order, $recipient)->answer($data, ShippingQuotes::orderItems($order), ShippingQuotes::orderCart($order))));
+        return $this->private(response()->json($quotes->answer($data, ShippingQuotes::orderItems($order), ShippingQuotes::orderCart($order))));
     }
 
     /** ORD-20: the delivery pin placed on the order link's map (Palu only), so staff can book the instant courier. */

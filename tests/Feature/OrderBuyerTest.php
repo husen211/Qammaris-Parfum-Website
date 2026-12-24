@@ -551,6 +551,12 @@ class OrderBuyerTest extends TestCase
         // Her name alone does not take away the only number the order has.
         $nameOnly = $update($create(null), ['customer_name' => 'UJI Siti']);
         $this->assertSame(['6281200550403', null], [$nameOnly->buyer_phone, $nameOnly->customer_phone]);
+        $check($update($nameOnly, ['customer_phone' => '081277990812']), true);
+        // Her name over somebody else's number: that number is still the other person's, so hers stays the one for the chats.
+        $gift = $update($create(null), ['customer_name' => 'UJI Orang Lain', 'customer_phone' => '081299990000']);
+        $named = $update($gift, ['customer_name' => 'UJI Siti']);
+        $this->assertSame(['6281200550403', '081299990000'], [$named->buyer_phone, $named->customer_phone]);
+        $check($update($named, ['customer_phone' => '081277990812']), true);
 
         // Another name is another person, also with a number that looks like hers.
         foreach (['081277990812', '081200550404'] as $phone) {

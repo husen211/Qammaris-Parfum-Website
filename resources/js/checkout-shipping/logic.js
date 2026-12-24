@@ -75,6 +75,16 @@ export function typedRecipient(form) {
     return Object.fromEntries(['customer_name', 'customer_phone'].map((id) => [id, (form.querySelector(`#${id}`)?.value ?? '').trim()]));
 }
 
+/** Runs the listener when that recipient may have changed. */
+export function onTypedRecipient(form, listener) {
+    form.querySelectorAll('#customer_name, #customer_phone').forEach((field) => field.addEventListener('change', listener));
+}
+
+/** The courier the customer picked last, at its new price; null when they picked something else or it is not offered any more. */
+export function keptCourier(picked, options) {
+    return options.find((option) => option.kind === picked?.kind && option.provider === picked?.provider) ?? null;
+}
+
 /** MEMBER-01: what a member's free ongkir was priced for; a change means the instant couriers are priced again. */
 export function memberState(phone, kode) {
     return `${String(phone ?? '').replace(/\D/g, '')}|${kode ?? ''}`;
