@@ -88,7 +88,8 @@ class MemberBenefits
         // The buyer is somebody else and known by name, like the customer staff chose in Buat pesanan. When the recipient
         // becomes them, only the name tells: under their own name, another number is their new one. Not a number that was
         // there under somebody else's name: that one is still the other person's.
-        $newNumber = $order->customer_phone !== null && ($order->isDirty('customer_phone')
+        [$number, $before] = array_map(PhoneNumber::normalize(...), [$order->customer_phone, $order->getOriginal('customer_phone')]);
+        $newNumber = $number !== null && ($number !== $before
             || ($order->isDirty('customer_name') && blank($order->getOriginal('customer_name'))));
         if ($mayBeCorrected && $newNumber && self::sameName($order->buyer_name, $order->customer_name)) {
             $order->fill(['buyer_name' => null, 'buyer_phone' => null]);

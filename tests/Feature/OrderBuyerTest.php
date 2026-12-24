@@ -557,6 +557,10 @@ class OrderBuyerTest extends TestCase
         $named = $update($gift, ['customer_name' => 'UJI Siti']);
         $this->assertSame(['6281200550403', '081299990000'], [$named->buyer_phone, $named->customer_phone]);
         $check($update($named, ['customer_phone' => '081277990812']), true);
+        foreach (['6281299990000', '81299990000', '+62 812-9999-0000'] as $written) {
+            $gift = $update($create(null), ['customer_name' => 'UJI Orang Lain', 'customer_phone' => '081299990000']);
+            $this->assertSame('6281200550403', $link($gift, 'UJI Siti', $written)->buyer_phone, 'the same number written as '.$written);
+        }
 
         // Another name is another person, also with a number that looks like hers.
         foreach (['081277990812', '081200550404'] as $phone) {

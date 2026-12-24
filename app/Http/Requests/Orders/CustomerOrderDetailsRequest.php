@@ -91,7 +91,7 @@ class CustomerOrderDetailsRequest extends FormRequest
             if ($this->quote !== null && ! $quotes->fitsRecipient($this->quote)) {
                 $validator->errors()->add('shipping_option', isset($this->quote['benefit'])
                     ? 'Gratis ongkir hanya untuk nomor HP member di pesanan ini. Pilih kurir lagi.'
-                    : 'Nomor HP ini dapat gratis ongkir. Pilih kurir lagi.');
+                    : 'Ongkir berubah. Pilih kurir lagi.');
 
                 return;
             }

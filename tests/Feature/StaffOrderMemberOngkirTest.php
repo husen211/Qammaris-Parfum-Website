@@ -304,7 +304,7 @@ class StaffOrderMemberOngkirTest extends TestCase
         // The other way around: the member never pays the usual price of a number typed by mistake.
         $own = ['customer_name' => 'UJI Member Sintetis', 'customer_phone' => '800 0000 0101'];
         $this->post(route('orders.customer.submit', $token), ['shipping_option' => $options['gosend']['id']] + $own + $form)
-            ->assertSessionHasErrors(['shipping_option' => 'Nomor HP ini dapat gratis ongkir. Pilih kurir lagi.']);
+            ->assertSessionHasErrors(['shipping_option' => 'Ongkir berubah. Pilih kurir lagi.']);
         $this->get(route('orders.customer.show', $token))->assertOk()->assertDontSee('value="'.$options['gosend']['id'].'"', false);
         // Refused for something else: her free courier is still chosen, with the number as she typed it.
         $this->post(route('orders.customer.submit', $token), ['shipping_option' => $free['gosend']['id'], 'customer_address' => 'pendek'] + $own + $form)->assertSessionHasErrors('address')->assertSessionDoesntHaveErrors('shipping_option');
@@ -330,7 +330,30 @@ class StaffOrderMemberOngkirTest extends TestCase
         Http::assertNotSent(fn (HttpRequest $request) => str_contains($request->url(), '/members/benefits') && $request['phone'] !== '6280000000101');
     }
 
-    /** @return array{0: int, 1: ?string} what GoSend costs the customer on the staff page, and the benefit named */
+    public function test_a_price_for_a_corrected_number_stays_good_once_the_order_has_that_number(): void
+    {
+        $corrected = ['customer_name' => 'UJI Member Sintetis', 'customer_phone' => '080055550202'];
+        $quote = fn (OnlineOrder $order) => $this->postJson(route('orders.customer.shipping', $order->customer_token_encrypted), ['mode' => 'instant', 'latitude' => -0.8951234, 'longitude' => 119.8561234] + $corrected)
+            ->assertOk()->json('options.0');
+        $send = fn (OnlineOrder $order, array $option, string $note = '') => $this->post(route('orders.customer.submit', $order->customer_token_encrypted), ['shipping_option' => $option['id'], 'delivery' => 'local_delivery',
+            'customer_address' => 'Jl. Sintetis No. 1, patokan uji', 'packaging' => 'no_paperbag', 'payment_preference' => 'qris', 'customer_note' => $note] + $corrected)->assertRedirect()->assertSessionHasNoErrors();
+
+        // The same form sent twice: Back with a note added, or a retry after a lost connection.
+        $order = $this->memberOrder('local_delivery', ['location_url' => self::PIN]);
+        $option = $quote($order);
+        $this->assertArrayNotHasKey('benefit_withheld', $option, 'whose price it is stays on the server');
+        $send($order, $option)->assertSessionHas('success');
+        $send($order, $option, 'Titip di satpam')->assertSessionHas('success');
+        $this->assertSame([sprintf('%d.00', $option['charged']), 'Titip di satpam', null], [$order->refresh()->shipping_fee, $order->customer_note, $order->shippingBenefitLabel()]);
+
+        // Staff corrected the number while the page was open.
+        $order = $this->memberOrder('local_delivery', ['location_url' => self::PIN]);
+        $option = $quote($order);
+        app(OnlineOrderDetails::class)->updateByAdmin($order, $order->revision, $this->staff, ['customer_phone' => '080055550202']);
+        $send($order, $option)->assertSessionHas('success');
+        $this->assertSame(sprintf('%d.00', $option['charged']), $order->refresh()->shipping_fee);
+    }
+
     public function test_an_order_without_a_free_ongkir_asks_its_prices_once(): void
     {
         $this->strangers = ['6280055550202'];
@@ -351,6 +374,7 @@ class StaffOrderMemberOngkirTest extends TestCase
         $this->assertSame(['080066660303', null], [$order->refresh()->customer_phone, $order->buyer_phone]);
     }
 
+    /** @return array{0: int, 1: ?string} what GoSend costs the customer on the staff page, and the benefit named */
     private function gosend(): array
     {
         $option = collect(session('staff_shipping_quotes.options'))->firstWhere('provider', 'gosend');

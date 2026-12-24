@@ -253,7 +253,12 @@ class ShippingQuotes
      */
     public function fitsRecipient(array $quote): bool
     {
-        return ! isset($quote[$this->sameMember ? 'benefit_withheld' : 'benefit']);
+        if (! $this->sameMember) {
+            return ! isset($quote['benefit']);
+        }
+
+        // Priced for a corrected number, it is right once the order has that number (the form sent twice, staff were first).
+        return ! isset($quote['benefit_withheld']) || ! MemberBenefits::sameNumber(['phone_hash' => $quote['benefit_withheld']], $this->order?->buyerPhone());
     }
 
     /** What the browser may see of a stored option (never the pin itself). */
@@ -282,9 +287,9 @@ class ShippingQuotes
         $amounts = self::discounted($kind, $rate['price']);
         // MEMBER-01: an order staff made for a member (step 4); the checkout passes its own benefit in.
         $benefit ??= $this->order ? app(MemberBenefits::class)->forStaffOrder($this->order, $items) : null;
-        // MEMBER-03: free for that member, but not for the recipient typed so far.
-        $withheld = $benefit !== null && ! $this->sameMember;
-        $benefit = $withheld ? null : $benefit;
+        // MEMBER-03: free for that member, but not for the recipient typed so far; whose it would be is kept with the option.
+        $withheld = $this->sameMember ? null : ($benefit['phone_hash'] ?? null);
+        $benefit = $withheld !== null ? null : $benefit;
         // A member's free ongkir replaces the store's discount; `waived` is what they would have paid.
         if ($benefit !== null) {
             $benefit += ['waived' => $amounts['charged']];
@@ -300,7 +305,7 @@ class ShippingQuotes
             'price' => $rate['price'],
             ...$amounts,
             ...($benefit !== null ? ['benefit' => $benefit] : []),
-            ...($withheld ? ['benefit_withheld' => true] : []),
+            ...($withheld !== null ? ['benefit_withheld' => $withheld] : []),
             'destination' => $destination,
             'weight_grams' => array_sum(array_column($this->items($items), 'quantity')) * (int) config('orders.shipping_quotes.item_weight_grams'),
             'quoted_at' => now()->toIso8601String(),
