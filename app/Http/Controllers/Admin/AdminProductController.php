@@ -17,9 +17,9 @@ use App\Models\Product;
 use App\Models\ProductExternalIdentity;
 use App\Models\ProductImage;
 use App\Models\ProductVariant;
+use App\Support\ProductList;
 use App\Support\Rupiah;
 use Illuminate\Auth\Access\AuthorizationException;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -27,16 +27,7 @@ use Throwable;
 
 class AdminProductController extends Controller
 {
-    private const CATALOG_SORTS = ['latest', 'name_asc', 'name_desc'];
-
-    /** CAT-ADMIN-ONE-01: short words for the publish blockers a draft row lists. */
-    private const MISSING_LABELS = [
-        'name' => 'nama', 'slug' => 'slug', 'brand' => 'merek', 'category' => 'kategori', 'description' => 'deskripsi',
-        'gender' => 'peruntukan', 'offer' => 'ukuran & harga', 'volume' => 'ukuran & harga', 'price' => 'ukuran & harga',
-        'primary_image' => 'foto', 'primary_image_file' => 'foto',
-    ];
-
-    public function index(Request $request, EvaluateProductPublicationReadiness $readiness, FillAppDraftOffer $fill)
+    public function index(Request $request, ProductList $list, FillAppDraftOffer $fill)
     {
         $catalogContext = $this->normalizeCatalogContext($request->query());
         // STAFF-CATALOG-01: Staff Order works on drafts and published products; the archive tab stays the Owner's.
@@ -44,35 +35,8 @@ class AdminProductController extends Controller
         if (! $canManage && ($catalogContext['publication'] ?? null) === Product::PUBLICATION_ARCHIVED) {
             unset($catalogContext['publication']);
         }
-        $query = Product::with(['brand', 'category', 'primaryImage', 'variants', 'externalIdentities']);
-
-        if (isset($catalogContext['brand_id'])) {
-            $query->where('brand_id', $catalogContext['brand_id']);
-        }
-
-        if (isset($catalogContext['availability'])) {
-            $this->applyAvailabilityFilter($query, $catalogContext['availability']);
-        }
-
-        match ($catalogContext['publication'] ?? null) {
-            'check' => $query->needsAppCheck(),
-            // Archived products only appear under their own tab, so retired duplicates stop cluttering the list.
-            null => $query->where('publication_status', '!=', Product::PUBLICATION_ARCHIVED),
-            default => $query->where('publication_status', $catalogContext['publication']),
-        };
-
-        if (isset($catalogContext['search'])) {
-            $query->search($catalogContext['search'], ($catalogContext['sort'] ?? 'latest') === 'latest');
-        }
-
-        match ($catalogContext['sort'] ?? 'latest') {
-            'name_asc' => $query->orderBy('name')->orderBy('id'),
-            'name_desc' => $query->orderByDesc('name')->orderByDesc('id'),
-            default => $query->orderByDesc('created_at')->orderByDesc('id'),
-        };
-
         $currentPage = $catalogContext['page'] ?? 1;
-        $products = $query->paginate(10, ['*'], 'page', $currentPage);
+        $products = $list->query($catalogContext)->paginate(10, ['*'], 'page', $currentPage);
 
         if ($currentPage > $products->lastPage()) {
             if ($products->lastPage() > 1) {
@@ -88,15 +52,8 @@ class AdminProductController extends Controller
 
         $brands = Brand::orderBy('name', 'asc')->get();
         $catalogReturnPath = route('admin.products.index', $catalogContext, false);
-        $blockers = $readiness->forReview($products->getCollection()->where('publication_status', Product::PUBLICATION_DRAFT));
-        $rowNotes = $products->getCollection()->mapWithKeys(fn (Product $product) => [$product->id => $this->rowNote($product, $blockers->get($product->id))]);
-        $counts = [
-            'all' => Product::where('publication_status', '!=', Product::PUBLICATION_ARCHIVED)->count(),
-            'draft' => Product::where('publication_status', Product::PUBLICATION_DRAFT)->count(),
-            'published' => Product::where('publication_status', Product::PUBLICATION_PUBLISHED)->count(),
-            'check' => Product::needsAppCheck()->count(),
-            'archived' => Product::where('publication_status', Product::PUBLICATION_ARCHIVED)->count(),
-        ];
+        $rowNotes = $list->notes($products->getCollection());
+        $counts = $list->counts();
         // App products held back as possible duplicates have no Website product yet; the Owner pairs them on the App data page.
         $unlinked = $canManage ? DB::table('qammaris_app_products')
             ->whereNotIn('id', ProductExternalIdentity::where('provider', ProductExternalIdentity::PROVIDER_QAMMARIS_APP)->select('external_product_id'))
@@ -114,27 +71,6 @@ class AdminProductController extends Controller
             'sync',
             'canManage'
         ) + ['waiting' => $canManage ? $fill->waiting() : collect()]);
-    }
-
-    /** @return array{from_app: bool, check: ?string, missing: list<string>} */
-    private function rowNote(Product $product, ?array $blockers): array
-    {
-        $fromApp = $product->externalIdentities->contains('provider', ProductExternalIdentity::PROVIDER_QAMMARIS_APP);
-        $check = null;
-        // Same conditions as Product::scopeNeedsAppCheck.
-        if ($fromApp && $product->publication_status !== Product::PUBLICATION_ARCHIVED) {
-            if ($product->qammaris_app_hidden) {
-                $check = 'Disembunyikan di aplikasi';
-            } elseif (! $product->variants->contains(fn ($offer) => $offer->is_active && (float) $offer->price > 0)) {
-                $check = (float) $product->base_price > 0 ? 'Ukuran belum diisi' : 'Harga belum ada di aplikasi';
-            }
-        }
-
-        return [
-            'from_app' => $fromApp,
-            'check' => $check,
-            'missing' => array_values(array_unique(array_map(fn ($key) => self::MISSING_LABELS[$key] ?? $key, array_keys($blockers ?? [])))),
-        ];
     }
 
     public function create()
@@ -328,26 +264,17 @@ class AdminProductController extends Controller
         }
 
         $availability = $query['availability'] ?? null;
-        if (is_string($availability) && in_array($availability, [
-            Product::AVAILABILITY_UNKNOWN,
-            Product::AVAILABILITY_AVAILABLE,
-            Product::AVAILABILITY_SOLD_OUT,
-        ], true)) {
+        if (is_string($availability) && in_array($availability, ProductList::AVAILABILITIES, true)) {
             $context['availability'] = $availability;
         }
 
         $publication = $query['publication'] ?? null;
-        if (is_string($publication) && in_array($publication, [
-            Product::PUBLICATION_DRAFT,
-            Product::PUBLICATION_PUBLISHED,
-            Product::PUBLICATION_ARCHIVED,
-            'check',
-        ], true)) {
+        if (is_string($publication) && in_array($publication, ProductList::PUBLICATIONS, true)) {
             $context['publication'] = $publication;
         }
 
         $sort = $query['sort'] ?? null;
-        if (is_string($sort) && in_array($sort, self::CATALOG_SORTS, true) && $sort !== 'latest') {
+        if (is_string($sort) && in_array($sort, ProductList::SORTS, true) && $sort !== 'latest') {
             $context['sort'] = $sort;
         }
 
@@ -397,11 +324,6 @@ class AdminProductController extends Controller
         }
 
         return route('admin.products.index', $this->normalizeCatalogContext($query), false);
-    }
-
-    private function applyAvailabilityFilter(Builder $query, string $availability): void
-    {
-        $query->effectiveAvailability($availability);
     }
 
     private function positiveInteger(mixed $value): ?int

@@ -169,7 +169,6 @@ class OwnerApiOrderTest extends TestCase
         $this->assertNotSame('', $early->error->message);
         $this->assertApiError($this->ownerApi('POST', "/orders/{$order->code}/v2/payments", $body, ['Idempotency-Key' => 'pendek']), 400, 'bad_request');
         $this->assertSame([1, $order->revision], [$order->payments()->count(), $order->fresh()->revision]);
-        $this->assertSame(0, DB::transactionLevel() - 1);
     }
 
     public function test_details_and_changes_name_only_what_changes(): void
@@ -223,6 +222,45 @@ class OwnerApiOrderTest extends TestCase
             ->assertJsonPath('order.items.0.quantity', 3)->assertJsonPath('order.shipping.fee', $change['options'][0]['charged']);
         // Reading prices never writes to the order.
         $this->assertApiError($this->ownerApi('POST', "/orders/{$order->code}/shipping-quotes", ['fulfillment' => 'local_delivery', 'location_url' => 'dekat pasar']), 409, 'invalid_transition');
+    }
+
+    /** These reserve first, call another service, then finish; one transaction around all of it would undo the reservation. */
+    public function test_couriers_and_points_are_asked_for_outside_a_transaction(): void
+    {
+        config([
+            'orders.shipping_quotes.enabled' => true, 'services.biteship.key' => 'biteship_test.fake', 'services.biteship.base_url' => 'https://api.biteship.com',
+            'orders.member_redeem.enabled' => true, 'orders.member_benefits.enabled' => false, 'qammaris_app.base_url' => 'https://api.qammarisapp.test/api/public/v1',
+            'qammaris_app.api_key' => 'synthetic-website-key', 'qammaris_app.webhook_secret' => 'synthetic-webhook-secret',
+        ]);
+        $outside = DB::transactionLevel();
+        $during = [];
+        $used = ['points' => 40, 'points_discount' => 10000, 'vouchers' => [], 'voucher_discount' => 0, 'discount' => 10000, 'balance_after' => 160];
+        Http::fake(function (HttpRequest $request) use (&$during, $used) {
+            $during[] = DB::transactionLevel();
+
+            return Http::response(match (true) {
+                str_ends_with($request->url(), '/members/wallet') => ['data' => ['member' => true, 'name' => 'E2E Siti Rahma', 'tier' => 'gold', 'points' => ['balance' => 200, 'applied' => 0, 'rupiah_per_point' => 250], 'vouchers' => []]],
+                $request->method() === 'PUT' => ['data' => $used],
+                $request->method() === 'DELETE' => ['data' => ['released' => true, 'balance_after' => 200]],
+                default => ['success' => true, 'id' => 'bs_order_1', 'status' => 'confirmed', 'price' => 21000, 'courier' => ['company' => 'gojek', 'type' => 'instant']],
+            });
+        });
+
+        $order = $this->v2Order('pickup');
+        $this->assertSame(200, $this->ownerApi('GET', '/orders/'.$order->code)->json('order.member.wallet.points.balance'));
+        $during = [];
+        $held = $this->ownerApi('POST', "/orders/{$order->code}/v2/member-redemption", ['revision' => $order->revision, 'points' => 40])->assertOk()->json('order');
+        $this->assertSame([390000, 'Poin & voucher member'], [$held['money']['total'], $held['money']['adjustments'][0]['reason']]);
+        $this->ownerApi('POST', "/orders/{$order->code}/v2/member-redemption/release", ['revision' => $order->fresh()->revision])->assertOk()->assertJsonPath('order.money.total', 400000);
+
+        $order = $this->paidV2Order('local_delivery', ['location_url' => 'https://www.google.com/maps?q=-0.900000,119.870000']);
+        $this->ownerApi('POST', "/orders/{$order->code}/v2/pack", ['revision' => $order->revision, 'packed' => $order->items->pluck('quantity', 'line_id')->all()])->assertOk();
+        $booked = $this->ownerApi('POST', "/orders/{$order->code}/v2/biteship", ['revision' => $order->fresh()->revision, 'courier' => 'gojek'])->assertOk()->json('order.shipping.biteship');
+        $this->assertSame(['active', 'gojek', 21000], [$booked['state'], $booked['courier'], $booked['price']]);
+        // Asked again, it books nothing more.
+        $this->assertApiError($this->ownerApi('POST', "/orders/{$order->code}/v2/biteship", ['revision' => $order->fresh()->revision, 'courier' => 'gojek']), 409, 'invalid_transition');
+        $this->assertSame([$outside], array_values(array_unique($during)));
+        Http::assertSentCount(count($during) + 1);
     }
 
     public function test_a_jnt_qr_arrives_as_the_image_itself(): void

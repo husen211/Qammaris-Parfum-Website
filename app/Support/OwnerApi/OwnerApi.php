@@ -2,6 +2,7 @@
 
 namespace App\Support\OwnerApi;
 
+use App\Support\Rupiah;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
 
@@ -37,6 +38,12 @@ final class OwnerApi
         if (self::handles($request)) {
             $request->merge(array_diff_key($stored, $request->all()));
         }
+    }
+
+    /** Whole rupiah, as amounts are read everywhere in this API. */
+    public static function rupiah(int|float|string|null $amount): ?int
+    {
+        return $amount === null ? null : intdiv(Rupiah::minorUnits((string) $amount), 100);
     }
 
     /** Store time (WITA), so a date never reads as another day than on the admin pages. */

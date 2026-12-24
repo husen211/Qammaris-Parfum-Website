@@ -6,6 +6,7 @@ use App\Support\OwnerApi\OwnerApi;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -22,7 +23,9 @@ class RawImageBody
         $path = (string) tempnam(sys_get_temp_dir(), 'owner-image-');
         file_put_contents($path, $request->getContent());
         // "Test mode" only skips is_uploaded_file(); size and type are still checked from the file itself.
-        $request->files->set($field, new UploadedFile($path, 'image', null, null, true));
+        $image = new UploadedFile($path, 'image', null, null, true);
+        // As in a form, a name that ends in [] is a list.
+        $request->files->set(Str::before($field, '[]'), str_ends_with($field, '[]') ? [$image] : $image);
 
         try {
             return $next($request);

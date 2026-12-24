@@ -8,7 +8,6 @@ use App\Http\Requests\Admin\CategoryUpdateRequest;
 use App\Models\Category;
 use App\Support\SearchMatcher;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 
 class AdminCategoryController extends Controller
 {
@@ -35,7 +34,6 @@ class AdminCategoryController extends Controller
     public function store(CategoryStoreRequest $request)
     {
         Category::create($request->validated());
-        Cache::forget('footer_categories');
 
         return redirect()->route('admin.categories.index')->with('success', 'Kategori berhasil dibuat.');
     }
@@ -50,7 +48,6 @@ class AdminCategoryController extends Controller
     public function update(CategoryUpdateRequest $request, Category $category)
     {
         $category->update($request->validated());
-        Cache::forget('footer_categories');
 
         return redirect()->route('admin.categories.index')->with('success', 'Kategori berhasil diperbarui.');
     }
@@ -59,7 +56,6 @@ class AdminCategoryController extends Controller
     {
         $validated = $request->validate(['is_active' => ['required', 'boolean']]);
         $category->update($validated);
-        Cache::forget('footer_categories');
 
         $message = $category->is_active ? 'Kategori berhasil diaktifkan.' : 'Kategori berhasil dinonaktifkan.';
 

@@ -48,7 +48,7 @@ final class OrderData
             'recipient_name' => $order->customer_name,
             'items' => $order->itemSummary(),
             'fulfillment' => OnlineOrder::FULFILLMENTS[$order->fulfillment] ?? null,
-            'total' => self::rupiah($order->customerTotal()),
+            'total' => OwnerApi::rupiah($order->customerTotal()),
             'status' => self::status($order, (int) $order->open_issues_count),
             'open_issues' => (int) $order->open_issues_count,
             'cancel_reason' => $order->cancel_reason,
@@ -179,13 +179,13 @@ final class OrderData
             'overpaid' => intdiv(OnlineOrderAdjustments::overpaidCents($order), 100),
             'refund_decision' => $order->refund_status === null ? null : [
                 'status' => OnlineOrderLabels::REFUND[$order->refund_status] ?? $order->refund_status,
-                'due' => $order->refund_due_amount === null ? null : self::rupiah($order->refund_due_amount),
+                'due' => OwnerApi::rupiah($order->refund_due_amount),
                 'reason' => $order->refund_reason,
             ],
             'entries' => $order->payments->map(fn (OnlineOrderPayment $entry) => [
                 'id' => $entry->id,
                 'kind' => $entry->basis === 'reversal' ? 'reversal' : $entry->type,
-                'amount' => self::rupiah($entry->amount),
+                'amount' => OwnerApi::rupiah($entry->amount),
                 'method' => OnlineOrder::PAYMENT_METHODS[$entry->method] ?? $entry->method,
                 'checked_from' => OnlineOrderLabels::CONFIRMATION_SOURCES[$entry->confirmation_source] ?? $entry->confirmation_source,
                 'reference' => $entry->reference,
@@ -196,7 +196,7 @@ final class OrderData
             ])->values()->all(),
             'adjustments' => $order->adjustments->map(fn (OnlineOrderAdjustment $adjustment) => [
                 'id' => $adjustment->id,
-                'amount' => self::rupiah($adjustment->amount),
+                'amount' => OwnerApi::rupiah($adjustment->amount),
                 'reason' => $adjustment->isMemberRedemption() ? OnlineOrderAdjustment::MEMBER_REDEMPTION_LABEL : $adjustment->reason,
                 'status' => $adjustment->status,
                 'decision_note' => $adjustment->decision_note,
@@ -210,7 +210,7 @@ final class OrderData
         $courier = $order->courier_booking ?? [];
 
         return [
-            'fee' => $order->shipping_fee === null ? null : self::rupiah($order->shipping_fee),
+            'fee' => OwnerApi::rupiah($order->shipping_fee),
             'payer' => $order->shipping_payer,
             'payer_label' => OnlineOrder::SHIPPING_PAYERS[$order->shipping_payer] ?? null,
             'benefit' => $order->shippingBenefitLabel(),
@@ -252,10 +252,5 @@ final class OrderData
     private static function phone(?string $number): ?string
     {
         return $number === null ? null : PhoneNumber::local($number);
-    }
-
-    private static function rupiah(mixed $amount): int
-    {
-        return intdiv(Rupiah::minorUnits((string) $amount), 100);
     }
 }

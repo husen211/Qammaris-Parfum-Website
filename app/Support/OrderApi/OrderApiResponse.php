@@ -17,6 +17,7 @@ use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Customer;
 use App\Models\CustomerAddress;
+use App\Models\OnlineOrder;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Support\OwnerApi\OwnerApi;
@@ -115,7 +116,8 @@ final class OrderApiResponse
             Category::class => 'Kategori',
             Customer::class => 'Pelanggan',
             CustomerAddress::class => 'Alamat',
-            default => null,
+            OnlineOrder::class => null,
+            default => OwnerApi::handles($request) ? 'Data' : null,
         };
 
         return $what === null

@@ -5,12 +5,16 @@ use App\Http\Controllers\Integrations\BiteshipWebhookController;
 use App\Http\Controllers\Integrations\CustomerExportApiController;
 use App\Http\Controllers\Integrations\OrderApiReadController;
 use App\Http\Controllers\Integrations\OrderApiWriteController;
+use App\Http\Controllers\Integrations\OwnerCatalogController;
+use App\Http\Controllers\Integrations\OwnerCustomerController;
 use App\Http\Controllers\Integrations\OwnerOrderController;
+use App\Http\Controllers\Integrations\OwnerProductController;
 use App\Http\Controllers\Integrations\ProductLinkApiController;
 use App\Http\Controllers\Integrations\QammarisAppWebhookController;
 use App\Http\Middleware\ActAsWebsiteOwner;
 use App\Http\Middleware\AuthenticateOrderApi;
 use App\Http\Middleware\IdempotentOwnerWrite;
+use App\Http\Middleware\RawImageBody;
 use App\Support\OwnerApi\OwnerApi;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Route;
@@ -60,4 +64,35 @@ Route::prefix(OwnerApi::PATH)->name('integrations.owner.')
         });
         Route::get('areas', [AdminOnlineOrderV2Controller::class, 'areas'])->name('areas');
         require __DIR__.'/order-actions.php';
+
+        Route::controller(OwnerProductController::class)->name('products.')->group(function () {
+            Route::get('products', 'index')->name('index');
+            Route::post('products', 'store')->name('store');
+            Route::prefix('products/{product:id}')->whereNumber(['product', 'photo'])->group(function () {
+                Route::get('/', 'show')->name('show');
+                Route::patch('/', 'update')->name('update');
+                Route::post('publish', 'publish')->name('publish');
+                Route::post('archive', 'archive')->name('archive');
+                Route::post('photos', 'addPhoto')->middleware(RawImageBody::class.':new_images[]')->name('photos.store');
+                Route::post('photos/{photo}/primary', 'primaryPhoto')->name('photos.primary');
+                Route::post('photos/{photo}/move', 'movePhoto')->name('photos.move');
+                Route::delete('photos/{photo}', 'removePhoto')->name('photos.destroy');
+            });
+        });
+        Route::controller(OwnerCatalogController::class)->group(function () {
+            Route::get('catalog', 'index')->name('catalog');
+            Route::post('brands', 'storeBrand')->name('brands.store');
+            Route::patch('brands/{brand:id}', 'updateBrand')->whereNumber('brand')->name('brands.update');
+            Route::post('categories', 'storeCategory')->name('categories.store');
+            Route::patch('categories/{category:id}', 'updateCategory')->whereNumber('category')->name('categories.update');
+            Route::post('app-products/sync', 'sync')->name('app-products.sync');
+        });
+        Route::controller(OwnerCustomerController::class)->prefix('customers')->name('customers.')->whereNumber(['customer', 'address'])->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::get('{customer}', 'show')->name('show');
+            Route::patch('{customer}', 'update')->name('update');
+            Route::patch('{customer}/addresses/{address}', 'updateAddress')->name('addresses.update');
+            Route::post('{customer}/addresses/{address}/archive', 'archiveAddress')->name('addresses.archive');
+            Route::post('{customer}/anonymize', 'anonymize')->name('anonymize');
+        });
     });
