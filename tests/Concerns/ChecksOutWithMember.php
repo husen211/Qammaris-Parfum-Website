@@ -118,9 +118,9 @@ trait ChecksOutWithMember
         return $this->postJson(route('cart.checkout.member.status'), ['token' => $token]);
     }
 
-    protected function keepForm(string $token, array $draft): TestResponse
+    protected function keepForm(string $token, array $draft, ?int $at = null): TestResponse
     {
-        return $this->postJson(route('cart.checkout.member.keep'), ['token' => $token, 'draft' => $draft]);
+        return $this->postJson(route('cart.checkout.member.keep'), ['token' => $token, 'draft' => $draft, 'at' => $at ?? now()->getTimestampMs()]);
     }
 
     /** The whole way: a code, the chat from this number, and the page that asks again. */

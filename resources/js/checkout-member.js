@@ -6,6 +6,8 @@ import { blockedBy, cardState, draftOf, keptPicks, linkOf, ordersForAnother, pic
 import { phoneText, STEP_SETTLE_MS } from './checkout-steps/logic.js';
 
 const TAPPED = 'qammaris-member-code';
+/** Remembered in place of a code: "Ganti nomor" was pressed, and the server has not said yet that it forgot the proven number. */
+const GIVEN_UP = 'given-up';
 const LATE_MS = 30000;
 const ANSWER_LIMIT_MS = 12000;
 
@@ -46,10 +48,11 @@ function setup(form, card) {
     const late = () => Date.now() - seenSince > LATE_MS;
     const usable = () => link !== null && link.staleAt > Date.now();
 
-    // The code WhatsApp was opened with; it outlives a reload (private browsing may refuse the storage).
+    // The code WhatsApp was opened with, or GIVEN_UP; it outlives a reload (private browsing may refuse the storage).
     let code = null;
     try { code = sessionStorage.getItem(TAPPED); } catch { /* only for this page then */ }
-    const tapped = () => code;
+    const givenUp = () => code === GIVEN_UP;
+    const tapped = () => (givenUp() ? null : code);
     const remember = (value) => {
         code = value;
         try { if (value) sessionStorage.setItem(TAPPED, value); else sessionStorage.removeItem(TAPPED); } catch { /* same */ }
@@ -86,12 +89,13 @@ function setup(form, card) {
         if (!next?.state && answer.state === 'loading' && !('offered' in card.dataset)) return;
         receive(next?.state ? next : { state: 'unavailable' });
     };
-    const status = () => ask(card.dataset.status);
-    const start = (body) => {
+    const start = () => {
         startedAt = Date.now();
 
-        return ask(card.dataset.start, body);
+        return ask(card.dataset.start, { fresh: givenUp() });
     };
+    // The request of "Ganti nomor" can get lost; then every next question is that one again, never one about the old number.
+    const status = () => (givenUp() ? start() : ask(card.dataset.status));
 
     const receive = (next) => {
         if (next.state === 'unavailable') {
@@ -100,7 +104,7 @@ function setup(form, card) {
         } else {
             misses = 0;
             if (next.state !== 'hidden' || late()) resent = false;
-            if (['off', 'ready', 'member', 'not_member'].includes(next.state)) remember(null);
+            if (givenUp() || ['off', 'ready', 'member', 'not_member'].includes(next.state)) remember(null);
             if (next.state === 'member') picked = keptPicks(goods, next.vouchers, answer.phone === next.phone ? picked : wanted.vouchers);
             answer = next;
             link = linkOf(next, Date.now());
@@ -157,7 +161,7 @@ function setup(form, card) {
         const now = JSON.stringify(draft);
         if (now === kept) return;
         kept = now;
-        const answered = await post(card.dataset.keep, { draft }, { keepalive: true });
+        const answered = await post(card.dataset.keep, { draft, at: Date.now() }, { keepalive: true });
         if (answered) keeps = answered.kept;
         else if (kept === now) {
             kept = null;
@@ -208,14 +212,14 @@ function setup(form, card) {
         status();
     });
     part('change').addEventListener('click', () => {
-        remember(null);
+        remember(GIVEN_UP);
         releaseBuyer();
         usesPoints = true;
         answer = { state: 'ready' };
         link = null;
         render();
         open.focus({ preventScroll: true });
-        start({ fresh: true });
+        start();
     });
 
     // --- Whose order it is ---
@@ -377,6 +381,8 @@ function setup(form, card) {
         status();
     });
 
+    // Loaded again before the server knew about "Ganti nomor": the form came back with the old number.
+    if (givenUp()) releaseBuyer();
     // The form can be newer than what the server has: a refused try fills it in with what was sent.
     keepSoon();
     card.dataset.running = '';

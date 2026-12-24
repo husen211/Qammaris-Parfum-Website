@@ -234,7 +234,7 @@ class CheckoutMemberProofTest extends TestCase
         $this->memberStatus($token)->assertExactJson(['state' => 'ready']);
     }
 
-    public function test_kirim_ulang_pressed_twice_ends_with_the_same_code(): void
+    public function test_ganti_nomor_pressed_twice_ends_with_the_same_code(): void
     {
         $token = $this->token();
         $old = $this->startMember($token)->json('code');
@@ -528,6 +528,24 @@ class CheckoutMemberProofTest extends TestCase
         // After two hours it is gone.
         $this->travel(121)->minutes();
         $this->get(route('cart.checkout.show'))->assertDontSee('UJI Penerima Sintetis');
+    }
+
+    public function test_an_older_form_that_comes_in_late_does_not_count(): void
+    {
+        $token = $this->token();
+        $address = fn (): ?string => CheckoutMember::draft(session('checkout_key'))['customer_address'] ?? null;
+        $now = now()->getTimestampMs();
+        $this->keepForm($token, ['customer_address' => 'Jl. Baru No. 2'], $now);
+        $this->keepForm($token, ['customer_address' => 'Jl. Lama No. 1'], $now - 3000)->assertExactJson(['kept' => true]);
+        $this->assertSame('Jl. Baru No. 2', $address());
+        $this->keepForm($token, ['customer_address' => 'Jl. Terakhir No. 3'], $now + 1);
+        $this->assertSame('Jl. Terakhir No. 3', $address());
+
+        // A clock that was put back, or a page that names no time: what comes in counts.
+        $this->keepForm($token, ['customer_address' => 'Jl. Jam Mundur No. 4'], $now - 3600000);
+        $this->assertSame('Jl. Jam Mundur No. 4', $address());
+        $this->postJson(route('cart.checkout.member.keep'), ['token' => $token, 'draft' => ['customer_address' => 'Jl. Tanpa Jam No. 5'], 'at' => ['x']])->assertExactJson(['kept' => true]);
+        $this->assertSame('Jl. Tanpa Jam No. 5', $address());
     }
 
     public function test_every_field_of_the_page_is_kept(): void

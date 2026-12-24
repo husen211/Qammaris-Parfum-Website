@@ -43,6 +43,9 @@ class CheckoutMember
     /** A running code is given again while it is good for more seconds than this. */
     private const CODE_LEFT = 300;
 
+    /** A form may come in this long after a newer one; what looks even older is another clock. */
+    private const LATE_MS = 60000;
+
     private const OFFERED = 'checkout-member-offered';
 
     private const CHANGED = 'Poin atau voucher berubah. Periksa lagi.';
@@ -84,7 +87,7 @@ class CheckoutMember
     /** @return array<string, string|int|list<string>>|null the form as it was last, for a page that is loaded again */
     public static function draft(string $key): ?array
     {
-        return self::stored($key, 'draft');
+        return self::stored($key, 'draft')['typed'] ?? null;
     }
 
     /** The WhatsApp number proven for this checkout, as digits with the country code. */
@@ -104,22 +107,27 @@ class CheckoutMember
      * Keeps the form as it is now. A phone may drop the page while WhatsApp is open, and the page sends what changes after that too,
      * so an older address or choice never comes back.
      *
+     * @param  mixed  $at  the page's clock (ms) when it read the form: on a weak connection an older form can come in last
      * @return bool false when nothing is kept for this checkout (any more)
      */
-    public static function keep(mixed $token, mixed $typed): bool
+    public static function keep(mixed $token, mixed $typed, mixed $at): bool
     {
         $key = self::openCheckout($token);
         if ($key === null || ! is_array($typed)) {
             return false;
         }
-        self::store($key, 'draft', self::typed($typed));
+        $at = is_int($at) ? $at : 0;
+        $behind = (self::stored($key, 'draft')['at'] ?? 0) - $at;
+        if ($behind <= 0 || $behind > self::LATE_MS) {
+            self::store($key, 'draft', ['at' => $at, 'typed' => self::typed($typed)]);
+        }
 
         return true;
     }
 
     /**
-     * The code to send: the running one, or a new one when it ends within five minutes. `$fresh` ("Ganti nomor", "Kirim ulang")
-     * always means a new one, and the number proven so far is forgotten.
+     * The code to send: the running one, or a new one when it ends within five minutes. `$fresh` ("Ganti nomor") always means a
+     * new one, and the number proven so far is forgotten.
      *
      * @return array<string, mixed> the `state` for the card on the page, with what it shows
      */

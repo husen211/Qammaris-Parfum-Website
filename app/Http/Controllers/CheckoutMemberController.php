@@ -24,7 +24,7 @@ class CheckoutMemberController extends Controller
     /** The form as it is now, for a page that is loaded again. */
     public function keep(Request $request): JsonResponse
     {
-        return $this->answer(['kept' => CheckoutMember::keep($request->input('token'), $request->input('draft'))]);
+        return $this->answer(['kept' => CheckoutMember::keep($request->input('token'), $request->input('draft'), $request->input('at'))]);
     }
 
     private function answer(array $data): JsonResponse
