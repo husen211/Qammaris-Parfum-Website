@@ -11,10 +11,16 @@
 @php
     $status = fn ($order) => match (true) {
         $order->lifecycle === 'cancelled' => 'Dibatalkan',
-        $order->lifecycle === 'draft' => $order->customerCanPay() ? 'Menunggu pembayaran' : 'Menunggu konfirmasi admin',
+        $order->lifecycle === 'draft' => match (true) {
+            $order->customerCanPay() => 'Menunggu pembayaran',
+            // MEMBER-03: only the points are still asked; stock or ongkir waits for the store first.
+            $order->payableBeforeConfirmation() && ! $order->totalIsCertain() => 'Poin & voucher diproses',
+            default => 'Menunggu konfirmasi admin',
+        },
         $order->lifecycle === 'awaiting_customer' => 'Menunggu data penerima',
         default => [
-            'pembayaran' => 'Menunggu pembayaran', 'persiapan' => 'Sedang disiapkan', 'pengiriman' => $order->fulfillment === 'pickup' ? 'Siap diambil' : 'Siap dikirim',
+            'pembayaran' => $order->totalIsCertain() ? 'Menunggu pembayaran' : 'Poin & voucher diproses',
+            'persiapan' => 'Sedang disiapkan', 'pengiriman' => $order->fulfillment === 'pickup' ? 'Siap diambil' : 'Siap dikirim',
             'selesai' => $order->fulfillment === 'pickup' || $order->delivery_status === 'delivered' ? 'Selesai' : 'Dalam pengiriman',
         ][OnlineOrderStepper::current($order) ?? 'selesai'] ?? 'Diproses',
     };
@@ -35,7 +41,7 @@
             <a href="{{ route('orders.customer.show', $entry['token']) }}" class="mt-4 flex min-h-16 items-center justify-between gap-3 border border-gray-200 bg-white p-4 [touch-action:manipulation] hover:border-brand-black active:bg-gray-50" data-my-order>
                 <span class="min-w-0">
                     <span class="block text-base font-semibold text-brand-black">{{ $order->code }}</span>
-                    <span class="block text-sm text-gray-600">{{ $order->created_at->timezone('Asia/Makassar')->locale('id')->translatedFormat('j M Y') }} · {{ $order->items->sum('quantity') }} barang · <span class="whitespace-nowrap">{{ format_rupiah($order->customerTotal()) }}</span></span>
+                    <span class="block text-sm text-gray-600">{{ $order->created_at->timezone('Asia/Makassar')->locale('id')->translatedFormat('j M Y') }} · {{ $order->items->sum('quantity') }} barang @if ($order->totalIsCertain())· <span class="whitespace-nowrap">{{ format_rupiah($order->customerTotal()) }}</span>@endif</span>
                 </span>
                 <span class="shrink-0 text-right text-sm font-medium text-brand-black">{{ $status($order) }} <span aria-hidden="true">›</span></span>
             </a>

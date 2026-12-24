@@ -191,9 +191,9 @@ Every save -> OnlineOrder::keepBuyerApart: the same number = no separate buyer; 
 Read through OnlineOrder::buyerPhone()/buyerName() (chats, greetings, RememberCustomer) and MemberBenefits::numberProven
 ```
 
-`OnlineOrder::shippingBenefitLabel()` names the benefit on the customer page, the WhatsApp messages and the staff order page while the ongkir is still the free one. `resources/js/checkout-shipping.js` sends the buyer's number typed so far and the kelurahan with an instant price request and prices again when either changes, only while `memberBenefits` is true in the page config. On the link of an unpaid order staff made (`pricesRecipient`) the typed name and number go with every price request. `ShippingQuotes::forOrder($order, $recipient)` leaves the benefit out when they give the order another member number (`benefit_withheld`, the hash of the number it is for), without asking the App about the typed one; an option with either mark has `member_price`, and only those are priced again when the recipient changes. `fitsRecipient` refuses an option priced for the other answer. Staff pages (Pelanggan, the order's "Pemesan") show `MemberBenefits::tierLabel()` ("Member Gold") from the same cached lookup.
+`OnlineOrder::shippingBenefitLabel()` names the benefit on the customer page, the WhatsApp messages and the staff order page while the ongkir is still the free one. `resources/js/checkout-shipping.js` sends the buyer's number typed so far and the kelurahan with an instant price request and prices again when either changes, only while `memberBenefits` is true in the page config; the couriers stay on screen meanwhile, and the total and button of the checkout's step 2 wait for the chosen one (at most 15 seconds). On the link of an unpaid order staff made (`pricesRecipient`) the typed name and number go with every price request. `ShippingQuotes::forOrder($order, $recipient)` leaves the benefit out when they give the order another member number (`benefit_withheld`, the hash of the number it is for), without asking the App about the typed one; an option with either mark has `member_price`, and only those are priced again when the recipient changes. `fitsRecipient` refuses an option priced for the other answer. Staff pages (Pelanggan, the order's "Pemesan") show `MemberBenefits::tierLabel()` ("Member Gold") from the same cached lookup.
 
-Member points and App vouchers used by staff (MEMBER-02 step 4, also on website orders since MEMBER-03, flag `ORDERS_MEMBER_REDEEM`, App plan 0040, [r4.8 note](../integrations/R4_8_MEMBER_REDEMPTION.md)):
+Member points and App vouchers on an order (MEMBER-02 step 4, flag `ORDERS_MEMBER_REDEEM`, App plan 0040, [r4.8 note](../integrations/R4_8_MEMBER_REDEMPTION.md)). By staff:
 
 ```text
 GET staff order page -> memberBox(): MemberRedemptions::applyRefusal(order) / releaseRefusal(order)
@@ -206,7 +206,28 @@ POST member-redemption (points, voucher_ids) -> MemberRedemptions::apply
 POST member-redemption/release -> DELETE at the App -> adjustment removed
 ```
 
-Qammaris App keeps the point and voucher ledger; the Website stores only the App's answer. Payment (`RecordOnlineOrderMoney::recordPayment`) and packing refuse while `member_redemption_pending` is set; `ChangeOnlineOrder` refuses while the order holds points or vouchers. Cancel calls nothing: the App releases when it reads the cancelled order.
+Qammaris App keeps the point and voucher ledger; the Website stores only the App's answer. Payment (`RecordOnlineOrderMoney::recordPayment`) refuses while the total is not certain, packing while `member_redemption_pending` is set; `ChangeOnlineOrder` refuses while the order holds points or vouchers. Cancel calls nothing: the App releases when it reads the cancelled order.
+
+By the customer at the checkout (MEMBER-03, [ADR-075](decisions/ADR-075-customers-prove-their-number-with-a-code.md)), with the same flag and the Owner's switch at the App:
+
+```text
+POST /checkout/poin, /checkout/poin/status {token} -> CheckoutMemberController (no session) -> CheckoutMember
+  -> QammarisAppClient::createPhoneProof / phoneProof: the code to send, and the number it came from
+  -> proven: memberWallet(phone) for the card (cart/_member_points, checkout-member.js), asked at most every 15 seconds
+POST /checkout/poin/isian {token, draft} -> CheckoutMember::keep: the form as it is now, for a page that is loaded again
+POST /checkout {points, vouchers[]} -> CheckoutMember::forOrder: is the buyer the proven number? then the wallet is read again
+  -> another buyer, or something changed: CheckoutMemberRefused, back to step 2, no order (nothing picked: an order without the proof)
+  -> CreateOnlineOrder::fromWebsiteCheckout: order + member_redemption_pending (source customer) in one transaction
+  -> MemberRedemptions::settleForCustomer: PUT at the App    refused = full price; no answer = stays pending
+POST /pesanan/{token}/poin {retry|release}, qammaris:orders:settle-member-points (every minute)
+  -> settleForCustomer again (a refusal now becomes "release"), or withdrawForCustomer
+```
+
+- **Proof.** Three records per checkout in the cache, each `checkout-member:<hash of the part and checkout_key>` and encrypted with a key made from `APP_KEY` and the checkout key: `proof` (the last two codes, their state, the number) and `draft` (the form) for 120 minutes, `wallet` (the App's last answer) for 15 seconds. The token is the signed checkout key. Limiters `checkout-member`, `checkout-member-status` and `checkout-member-keep`. The App's switch is read once a minute for all; the card is rendered hidden until the App has said yes.
+- **Kept form.** `checkout-member.js` sends the whole form from the first tap on WhatsApp: at most once a second while something changes, and when the page is left. Each form carries the time it was read from the page and they are stored one at a time, so one that comes in late does not replace a newer one. `CartController::showCheckout` fills it in again only when the page has no old input.
+- **Certain total.** `OnlineOrder::totalIsCertain()` is the one answer to "can the App still move what the customer owes"; paying, the messages, the timeline, Pesanan Saya and held stock ask it. `coveredByPoints()` makes `OnlineOrderMoney` count a final total of Rp0 as paid.
+- **Two calculators, one table of cases.** `App\Support\MemberSavings` and `resources/js/checkout-member/logic.js` are both tested with `tests/fixtures/member-savings.json`; the App decides in the end.
+- **Page.** `checkout-member.js` puts the discount on the card and fires `member-points` on the form. `syncOrder` in `cart/checkout.blade.php` is the only place that works out ongkir, total, ways to pay and the button; it announces a change as `checkout-total`, and `checkout-steps.js` then ignores a tap meant for what stood there before. `checkout-member.js` does the same for the card and the ways to pay when an answer changed the card's height.
 
 ## Cart, recipient checkout, and UI navigation
 
@@ -243,7 +264,7 @@ ORD-30 (checkout address after kliketc.com): reference table `wilayah_kelurahan`
 
 ORD-33 (staff luar kota destination): "Daerah pengiriman" in `admin/orders/_area-field` (Buat pesanan, Data penerima, Ubah pesanan, a saved address) posts only `wilayah_kode`; the dialog is `partials/area-dialog` and the search is `checkout-shipping/area-search.js`, shared with the checkout; `ui/order-area-field.js` binds the staff fields (no Biteship lookup in the browser). Search: `GET admin/orders/wilayah` (`AdminOnlineOrderV2Controller::areas`, limiter `staff-area`). Requests use `Admin\StaffDestinationRules` (kode checked against `wilayah_kelurahan`, required for luar kota unless an older destination keeps its address); `OnlineOrder` and `CustomerAddress` fill postcode/kecamatan/kelurahan from the row on save. J&T: `ShippingQuotes::jntToDestination()` → `WilayahAreas::resolve()` + `jnt()`, falling back to `jntToPostcode()`. See [ADR-066](decisions/ADR-066-staff-luar-kota-destination-by-kelurahan.md).
 
-ORD-32 (order made at the payment step): with checkout pricing the checkout is two steps on one page (`data-checkout-step` on the form, `[data-step-panel]` 1 and 2, `resources/js/checkout-steps.js` + `checkout-steps/logic.js` for the recap and `history.pushState`). The page's own submit handler moves step 1 → 2 and refuses step 2 without a way to pay; only step 2 posts. `App\Support\PaymentMethods::available()` (transfer always, QRIS only with the store image) is the single list for `CheckoutRequest`, `OnlineOrderController::pay` and `changePayment` (`POST /pesanan/{token}/cara-bayar`, which calls `OnlineOrderDetails::choosePaymentByCustomer`). `orders.customer` shows only the chosen way when the order has one. See [ADR-065](decisions/ADR-065-order-made-at-the-payment-step.md).
+ORD-32 (order made at the payment step): with checkout pricing the checkout is two steps on one page (`data-checkout-step` on the form, `[data-step-panel]` 1 and 2, `resources/js/checkout-steps.js` + `checkout-steps/logic.js` for the recap and `history.pushState`). The page's own submit handler moves step 1 → 2 and refuses step 2 without a way to pay (unless points cover the total); only step 2 posts. `App\Support\PaymentMethods::available()` (transfer always, QRIS only with the store image) is the single list for `CheckoutRequest`, `OnlineOrderController::pay` and `changePayment` (`POST /pesanan/{token}/cara-bayar`, which calls `OnlineOrderDetails::choosePaymentByCustomer`). `orders.customer` shows only the chosen way when the order has one. See [ADR-065](decisions/ADR-065-order-made-at-the-payment-step.md).
 
 POS-02 (flag `ORDERS_MAJOO_CASHIER`, default false since W10 2026-12-19; the store moved to Qammaris POS on 2026-12-13): `AdminOnlineOrderV2Controller::recordPayment` requires `recorded_in_majoo` and defaults the ledger source to `majoo` only while it is on; off, the source defaults to `proof_in_chat` and no form writes `recorded_in_majoo` (column and `payment.recorded_in_majoo` in the Order API kept for older orders). [ADR-063](decisions/ADR-063-majoo-switch-removed-after-cutover.md), [runbook](../runbooks/POS_CUTOVER_MAJOO.md).
 
@@ -339,7 +360,7 @@ STAFF-CATALOG-01 ([ADR-069](decisions/ADR-069-staff-order-completes-products.md)
 - ORD-15:
   - `qammaris:orders:expire-unpaid` (scheduler, every 5 minutes, `ORDERS_UNPAID_CANCEL_HOURS`, default 48) keeps `online_orders.payment_due_at`: it sets the deadline when an order becomes payable (`ExpireUnpaidOrders::expirable`: `customerCanPay()`, nothing received, no active keep, not handed over), saved without a revision, and clears it otherwise; every unpaid draft/active V2 order is visited in id order with `chunkById` (a fixed batch of 200 used to let unpayable drafts crowd out new orders, W1); a Website draft that cannot be paid and has had no event for `ORDERS_ABANDONED_DRAFT_DAYS` (default 7, 0 = off; `ExpireUnpaidOrders::abandoned`) is cancelled by `OnlineOrderFulfillment::cancelAbandonedDraft`;
   - `OnlineOrderFulfillment::expireUnpaid` cancels an overdue order under the lock as `OrderActor::system()` (`actor_type=system`, `source=system`, "Sistem (otomatis)");
-  - the scheduler starts the sweep and the heavy minute tasks (thumbnails, catalog photos, catalog feed) with `runInBackground()`, so `schedule:run` ends within the minute and the host's `flock -n` tick does not skip the next one (W9);
+  - the scheduler starts the sweep and the minute tasks that can take long (member points, thumbnails, catalog photos, catalog feed) with `runInBackground()`, so `schedule:run` ends within the minute and the host's `flock -n` tick does not skip the next one (W9);
   - held stock (`CheckoutStock::heldByOrders`) counts only V2 orders: a legacy order left active holds nothing (W3);
   - logos: `App\Support\PartnerLogos` and `<x-partner-logo>` (files in `public/images/partners`).
 - The ORD-01 workflow and bearer staff links refuse V2 orders.

@@ -98,9 +98,12 @@ final class OnlineOrderMessages
         }
 
         $lines[] = '';
-        $notes = [$order->payment_status === 'paid'
-            ? 'sudah lunas'.($order->payment_method ? ' ('.mb_strtolower(OnlineOrder::PAYMENT_METHODS[$order->payment_method]).')' : '')
-            : 'belum lunas'];
+        $notes = [match (true) {
+            $order->payment_status !== 'paid' => 'belum lunas',
+            // MEMBER-03: Rp0 to pay, so there is no payment method to name.
+            $order->paidWithPoints() => 'sudah lunas (poin & voucher)',
+            default => 'sudah lunas'.($order->payment_method ? ' ('.mb_strtolower(OnlineOrder::PAYMENT_METHODS[$order->payment_method]).')' : ''),
+        }];
         if ($shipping = $this->shippingNote($order)) {
             $notes[] = $shipping;
         }
@@ -159,7 +162,7 @@ final class OnlineOrderMessages
         };
         // MEMBER-02 step 4: points and App vouchers on their own line, then the store's own Potongan or Tambahan.
         foreach ($order->adjustmentLines() as $line) {
-            $lines[] = $line['label'].': '.Rupiah::format($line['amount']);
+            $lines[] = $line['label'].': '.($line['amount'] === null ? 'menunggu konfirmasi' : Rupiah::format($line['amount']));
         }
         $lines[] = '*Total pembayaran: '.Rupiah::format(Rupiah::decimal($total)).'*';
         if ($received > 0) {

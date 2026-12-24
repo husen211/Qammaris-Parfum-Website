@@ -50,10 +50,10 @@ return [
     ],
 
     /*
-     * MEMBER-02 step 4 (Owner 2026-12-13; flag, needs the Qammaris App key): on an order staff made, staff see the member's
-     * points and App vouchers (stamp and tier gift) and use them. Qammaris App keeps the only point ledger and checks
-     * every use; the Website keeps the App's answer as one locked discount. Off: the box is not shown and nothing is
-     * asked; a discount already applied stays on its order.
+     * MEMBER-02 step 4 (Owner 2026-12-13; flag, needs the Qammaris App key): points and App vouchers (stamp and tier gift) on
+     * an order, used by staff or, MEMBER-03, by the customer at the checkout (also needs the Owner's switch at the App).
+     * Qammaris App keeps the only point ledger and checks every use; the Website keeps the App's answer as one locked
+     * discount. Off: nothing is shown or asked; a discount already applied stays on its order.
      */
     'member_redeem' => [
         'enabled' => (bool) env('ORDERS_MEMBER_REDEEM', false),

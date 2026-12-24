@@ -16,6 +16,10 @@ Schedule::command('qammaris:restock-requests:deliver')->everyMinute()->withoutOv
 // In the background like the heavy tasks below: the server tick skips a minute while schedule:run is still busy (W9).
 Schedule::command('qammaris:orders:expire-unpaid')->everyFiveMinutes()->withoutOverlapping(10)->runInBackground()
     ->appendOutputTo(storage_path('logs/qammaris-scheduler.log'));
+// MEMBER-03: points and vouchers of a website checkout Qammaris App gave no answer for. In the background: a slow App must
+// not hold up the other every-minute tasks.
+Schedule::command('qammaris:orders:settle-member-points')->everyMinute()->withoutOverlapping(10)->runInBackground()
+    ->appendOutputTo(storage_path('logs/qammaris-scheduler.log'));
 // POS-PHOTO-01: small product photos for the Qammaris POS grid; after the backfill a run only checks files.
 // The overlap lock expires after 10 minutes, so a run that died cannot block thumbnails for a day.
 Schedule::command('qammaris:product-thumbnails')->everyMinute()->withoutOverlapping(10)->runInBackground()

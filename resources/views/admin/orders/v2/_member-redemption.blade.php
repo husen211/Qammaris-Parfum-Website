@@ -35,9 +35,13 @@
         </form>
     @endif
 
-    {{-- Any request still on the order lacks a clear answer (an in-flight one takes seconds); payment and packing wait for it. --}}
+    {{-- Any request still on the order lacks a clear answer (an in-flight one takes seconds); payment and packing wait for it.
+         MEMBER-03: the customer's own request goes out again by itself; staff may still settle it here. --}}
     @php($pendingLine = match (true) {
         ! $intent || $noticeHere => null,
+        $memberBox['customerAsked'] => ($intent['action'] === 'apply'
+            ? 'Customer minta '.collect([\App\Actions\Orders\MemberRedemptions::pointsLabel($intent['points']), $intent['voucher_ids'] !== [] ? count($intent['voucher_ids']).' voucher' : null])->filter()->join(' · ')
+            : 'Poin & voucher tidak jadi dipakai').'. Qammaris App belum menjawab, dicoba lagi otomatis.',
         $formShown => \App\Actions\Orders\MemberRedemptions::PENDING,
         $memberBox['releasable'] => \App\Actions\Orders\MemberRedemptions::PENDING_RELEASE,
         $memberBox['appMissing'] => \App\Actions\Orders\MemberRedemptions::PENDING_APP_MISSING,
@@ -49,7 +53,7 @@
         <p class="mt-2 text-amber-800" data-member-app-missing>{{ \App\Actions\Orders\MemberRedemptions::APP_MISSING }}</p>
     @endif
     @if ($row && ! $formShown)
-        <p class="mt-2 break-words text-gray-700" data-member-applied>Dipakai: {{ collect([($details['points'] ?? 0) > 0 ? $details['points'].' poin' : null])->merge(collect($details['vouchers'] ?? [])->pluck('label'))->filter()->join(' · ') }}</p>
+        <p class="mt-2 break-words text-gray-700" data-member-applied>Dipakai: {{ collect([\App\Actions\Orders\MemberRedemptions::pointsLabel($details['points'] ?? 0)])->merge(collect($details['vouchers'] ?? [])->pluck('label'))->filter()->join(' · ') }}</p>
     @endif
     @if ($memberBox['numberChanged'])
         <p class="mt-1 text-xs text-amber-800" data-member-number-changed>Nomor berubah. Lepas dulu.</p>

@@ -34,6 +34,23 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(30)->by('shipping-area-min|'.$request->ip()),
             Limit::perHour(300)->by('shipping-area-hour|'.$request->ip()),
         ]);
+        // MEMBER-03: a code for points at the checkout, and the question whether it came in, which the page repeats every few
+        // seconds. Several customers can share one mobile IP, so one checkout also has its own smaller share.
+        $checkoutToken = fn (Request $request): string => is_string($token = $request->input('token')) ? $token : '';
+        RateLimiter::for('checkout-member', fn (Request $request) => [
+            Limit::perMinute(30)->by('checkout-member-min|'.$request->ip()),
+            Limit::perHour(300)->by('checkout-member-hour|'.$request->ip()),
+            Limit::perMinute(12)->by('checkout-member-token|'.$checkoutToken($request)),
+        ]);
+        RateLimiter::for('checkout-member-status', fn (Request $request) => [
+            Limit::perMinute(240)->by('checkout-member-status-min|'.$request->ip()),
+            Limit::perMinute(40)->by('checkout-member-status-token|'.$checkoutToken($request)),
+        ]);
+        // The form as it is typed, at most once a second.
+        RateLimiter::for('checkout-member-keep', fn (Request $request) => [
+            Limit::perMinute(240)->by('checkout-member-keep-min|'.$request->ip()),
+            Limit::perMinute(80)->by('checkout-member-keep-token|'.$checkoutToken($request)),
+        ]);
         // ORD-33: staff "Daerah pengiriman" search, per signed-in user (only the local kelurahan table is read).
         RateLimiter::for('staff-area', fn (Request $request) => Limit::perMinute(60)->by('staff-area|'.($request->user()?->id ?? $request->ip())));
         // Card #209: a guest pastes a Sharelok into the pin map; each unread link is one request to Google.

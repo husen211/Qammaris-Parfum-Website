@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\Orders\MemberRedemptions;
 use App\Actions\Orders\OnlineOrderChangeRequests;
 use App\Actions\Orders\OnlineOrderDetails;
 use App\Actions\Orders\OnlineOrderFulfillment;
@@ -48,9 +49,9 @@ class OnlineOrderController extends Controller
         $paymentAccounts = $showPayment ? StorePaymentAccount::query()->usable()->get() : collect();
         $proofMessage = $whatsApp->paymentProofMessage($order, $order->payment_preference ?? 'transfer');
         // ORD-13: why a website order waits for staff before it can be paid (shown with a clock on the page).
-        $waitingFor = $order->lifecycle === 'draft' && config('orders.shipping_quotes.enabled') && ! $showPayment
-            ? ['stock' => $order->items->filter(fn ($item) => $item->needsStockCheck())->values(), 'ongkir' => ! OnlineOrderStepper::totalIsFinal($order)]
-            : null;
+        $stockToCheck = $order->items->filter(fn ($item) => $item->needsStockCheck())->values();
+        $waitingFor = $order->lifecycle === 'draft' && config('orders.shipping_quotes.enabled')
+            && ($stockToCheck->isNotEmpty() || ! OnlineOrderStepper::totalIsFinal($order)) ? ['stock' => $stockToCheck] : null;
         // V2: after payment or once packing started, the same form sends a change request for review.
         $requestsChange = $order->isV2() && $order->lifecycle === 'active' && $order->handover_status === 'pending'
             && OnlineOrderChangeRequests::customerMustRequest($order);
@@ -89,6 +90,10 @@ class OnlineOrderController extends Controller
             'proofWhatsappUrl' => $showPayment ? $whatsApp->textUrl($this->storeNumber(), $proofMessage) : null,
             'proofMessage' => $proofMessage,
             'waitingFor' => $waitingFor,
+            // MEMBER-03: points and vouchers without an answer yet, the customer's own request or one of staff.
+            'memberPending' => ! $order->totalIsCertain(),
+            'memberAsked' => MemberRedemptions::customerAsked($order),
+            'memberRefused' => session('member_refused') ?? MemberRedemptions::customerNotice($order),
         ]));
     }
 
@@ -129,6 +134,31 @@ class OnlineOrderController extends Controller
 
         return $this->private(redirect()->route('orders.customer.show', $token)->with('success', 'Cara bayar diganti ke '.($method === 'transfer'
             ? PaymentMethods::transferLabel(StorePaymentAccount::query()->usable()->get()) : PaymentMethods::label($method)).'.'));
+    }
+
+    /**
+     * MEMBER-03: points and vouchers Qammaris App has not answered for. "Coba lagi" asks again; "Lanjut tanpa poin" gives them
+     * up, so the order can be paid at the full price. Both only touch a request that is still open, so a second press or a
+     * second tab changes nothing.
+     */
+    public function memberPoints(Request $request, string $token, MemberRedemptions $redemptions)
+    {
+        $order = $this->usableOrder($token);
+        abort_unless($order, 404);
+        abort_unless(in_array($request->input('action'), ['retry', 'release'], true), 422);
+        $back = redirect()->route('orders.customer.show', $token);
+
+        try {
+            if ($request->input('action') === 'release') {
+                $redemptions->withdrawForCustomer($order);
+            } elseif (($refused = $redemptions->settleForCustomer($order)[1]) !== null) {
+                $back->with('member_refused', $refused);
+            }
+        } catch (OnlineOrderRejected) {
+            $back->with('member_waiting', true);
+        }
+
+        return $this->private($back);
     }
 
     /**

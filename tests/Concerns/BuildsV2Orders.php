@@ -24,6 +24,19 @@ trait BuildsV2Orders
     {
         config(['orders.v2_enabled' => true]);
         $this->orderOwner ??= User::factory()->create(['role' => User::ROLE_SUPER_ADMIN])->fresh();
+        $customer = $fulfillment === null ? null : array_merge([
+            'customer_name' => 'E2E Siti Rahma', 'customer_phone' => '081234567890', 'fulfillment' => $fulfillment,
+            'address' => $fulfillment === 'pickup' ? null : 'Jl. Sintetis 1', 'postcode' => $fulfillment === 'intercity' ? '90111' : null,
+            'packaging' => 'no_paperbag', 'customer_note' => null,
+        ], $details);
+        [$order] = app(CreateOnlineOrder::class)->handle($this->orderOwner, $this->orderLines(), $customer);
+
+        return $order->fresh(['items']);
+    }
+
+    /** @return array<int, int> variant ID => quantity: Alpha 2 × 150.000 + Beta 1 × 100.000 = Rp400.000 */
+    protected function orderLines(): array
+    {
         if ($this->orderLines === []) {
             $brand = Brand::create(['name' => 'API Brand', 'is_active' => true]);
             $category = Category::create(['name' => 'EDP']);
@@ -37,14 +50,8 @@ trait BuildsV2Orders
                 $this->orderLines[$product->variants()->create(['volume' => 50, 'price' => $price, 'stock' => 0, 'is_active' => true])->id] = $quantity;
             }
         }
-        $customer = $fulfillment === null ? null : array_merge([
-            'customer_name' => 'E2E Siti Rahma', 'customer_phone' => '081234567890', 'fulfillment' => $fulfillment,
-            'address' => $fulfillment === 'pickup' ? null : 'Jl. Sintetis 1', 'postcode' => $fulfillment === 'intercity' ? '90111' : null,
-            'packaging' => 'no_paperbag', 'customer_note' => null,
-        ], $details);
-        [$order] = app(CreateOnlineOrder::class)->handle($this->orderOwner, $this->orderLines, $customer);
 
-        return $order->fresh(['items']);
+        return $this->orderLines;
     }
 
     /** ORD-04 P0: an order the App may claim, pack and hand over (fully paid). */

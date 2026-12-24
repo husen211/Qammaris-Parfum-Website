@@ -50,8 +50,8 @@ class RecordOnlineOrderMoney
             if ($order->lifecycle === 'draft') {
                 throw new OnlineOrderRejected('Konfirmasi pesanan website dulu sebelum mencatat pembayaran.');
             }
-            // MEMBER-02 step 4: while the App's answer is unknown, the total the customer owes is not known either.
-            if ($order->member_redemption_pending !== null) {
+            // MEMBER-02 step 4: while the App's answer can still move it, the total the customer owes is not known.
+            if (! $order->totalIsCertain()) {
                 throw new OnlineOrderRejected(MemberRedemptions::PENDING);
             }
             if (! array_key_exists($method, OnlineOrder::PAYMENT_METHODS) || ($source !== null && ! in_array($source, [...self::CONFIRMATION_SOURCES, self::ADMIN_RECORDED], true))) {

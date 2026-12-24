@@ -234,7 +234,8 @@ class CheckoutStock
         if ($draft->payment_status === 'paid' || $money['received'] - $money['refunded'] > 0) {
             return true;
         }
-        if (! $draft->items->contains(fn (OnlineOrderItem $item) => $item->stock_checked) && ! $draft->customerCanPay()) {
+        // MEMBER-03: while Qammaris App is still asked about points nobody can pay yet, but the goods wait for this customer.
+        if (! $draft->items->contains(fn (OnlineOrderItem $item) => $item->stock_checked) && ! $draft->customerCanPay() && $draft->totalIsCertain()) {
             return false;
         }
         [$since, $dueSince] = self::holdWindow();

@@ -48,7 +48,7 @@ class OrderCustomerDirectoryTest extends TestCase
         // A website checkout is only a draft: nobody is remembered until staff confirm it after the chat.
         $variant = array_key_first($this->orderLines);
         [$draft] = app(CreateOnlineOrder::class)->fromWebsiteCheckout([$variant => ['quantity' => 1, 'price' => '150000']], [
-            'customer_name' => 'Rina', 'customer_phone' => '+62 812 0000 0099', 'fulfillment' => 'pickup', 'packaging' => 'no_paperbag',
+            'customer_name' => 'Rina', 'customer_phone' => '+62 812 0000 0099', 'fulfillment' => 'pickup', 'packaging' => 'no_paperbag', 'payment_preference' => 'transfer',
         ], (string) Str::uuid());
         $this->assertNull($draft->customer_id);
         $confirmed = app(OnlineOrderFulfillment::class)->confirmWebsiteOrder($draft, $draft->revision, OrderActor::user($this->staff));

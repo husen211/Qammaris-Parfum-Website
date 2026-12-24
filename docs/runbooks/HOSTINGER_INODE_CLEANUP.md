@@ -38,7 +38,7 @@ The commands stream the script over SSH, so nothing new is written on the full s
 4. hPanel → File Manager → **Trash**: files deleted in File Manager stay in the trash and still count. Empty it if it holds old deletions.
 
 Other items from step 1, decided case by case:
-- `shared/.../storage/framework/cache` large: with `CACHE_STORE=file` expired entries are never deleted. `php artisan cache:clear` in `current` is safe: config/route caches are separate, and the App employee list reloads within one page view.
+- `shared/.../storage/framework/cache` large: with `CACHE_STORE=file` expired entries are never deleted. `php artisan cache:clear` in `current` is safe: config/route caches are separate, and the App employee list reloads within one page view. A customer who is just proving their number for points sends the code again (MEMBER-03), so prefer a quiet hour.
 - `storage/framework/sessions` large: run `php artisan session:gc` only if sessions use files. Active admins may need to log in again.
 - An old `public_html` site, `~/.cache/composer` or `~/.npm`: report first; remove only when nothing links to it.
 

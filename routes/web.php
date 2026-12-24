@@ -25,6 +25,7 @@ use App\Http\Controllers\Admin\AdminUserController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BlogController;
 use App\Http\Controllers\CartController;
+use App\Http\Controllers\CheckoutMemberController;
 use App\Http\Controllers\FragrancePreferenceController;
 use App\Http\Controllers\FragranceQuizController;
 use App\Http\Controllers\HomeController;
@@ -76,6 +77,13 @@ Route::prefix('cart')->name('cart.')->group(function () {
     Route::get('/checkout/wilayah', [CartController::class, 'shippingAreas'])->middleware('throttle:shipping-area')->name('checkout.areas');
     // ORD-17: the kecamatan of the delivery pin (OpenStreetMap), only to warn about a mismatch.
     Route::get('/checkout/titik', [CartController::class, 'pinKecamatan'])->middleware('throttle:shipping-quote')->name('checkout.pin');
+    // MEMBER-03: the customer proves their WhatsApp number to use points. Asked every few seconds, so without the session:
+    // each session request writes the whole session back, and a slow one would bring back a cart that was just ordered.
+    Route::withoutMiddleware('web')->group(function () {
+        Route::post('/checkout/poin', [CheckoutMemberController::class, 'start'])->middleware('throttle:checkout-member')->name('checkout.member');
+        Route::post('/checkout/poin/status', [CheckoutMemberController::class, 'status'])->middleware('throttle:checkout-member-status')->name('checkout.member.status');
+        Route::post('/checkout/poin/isian', [CheckoutMemberController::class, 'keep'])->middleware('throttle:checkout-member-keep')->name('checkout.member.keep');
+    });
     // cart data for drawer
     Route::get('/data', [CartController::class, 'getCartData'])->name('data');
 });
@@ -92,6 +100,8 @@ Route::middleware('throttle:30,1')->group(function () {
 // ORD-26: courier prices on the order link (JSON for the page's own script), bound to the order's lines. Limited like the
 // checkout's, apart from the group below: asking prices never uses up what the customer needs to send the form.
 Route::post('/pesanan/{token}/ongkir', [OnlineOrderController::class, 'shippingQuote'])->middleware('throttle:shipping-quote')->name('orders.customer.shipping');
+// MEMBER-03: "Coba lagi" and "Lanjut tanpa poin", with a counter of their own: the page also looks for the answer by itself.
+Route::post('/pesanan/{token}/poin', [OnlineOrderController::class, 'memberPoints'])->middleware('throttle:10,1,member-points')->name('orders.customer.member');
 Route::middleware('throttle:10,1')->group(function () {
     Route::post('/pesanan-saya/lupakan', [OnlineOrderController::class, 'forgetMine'])->name('orders.customer.forget');
     Route::post('/pesanan/{token}', [OnlineOrderController::class, 'submit'])->name('orders.customer.submit');

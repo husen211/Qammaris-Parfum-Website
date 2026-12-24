@@ -280,9 +280,10 @@ class QammarisAppClient
     }
 
     /**
-     * MEMBER-02 step 4 (App plan 0040): a member's points and the App vouchers usable today, for the staff order page
-     * only (never the public checkout). With `$orderId`, what that order already holds comes back with `applied`. The
-     * number goes in the body. `member: false` for a number the App does not know.
+     * MEMBER-02 step 4 (App plan 0040): a member's points and the App vouchers usable today, only for a number known to be
+     * that member's own: by staff on the order page, or proven at the checkout (`phoneProof`). Never for a number a visitor
+     * only typed. With `$orderId`, what that order already holds comes back with `applied`. The number goes in the body.
+     * `member: false` for a number the App does not know.
      *
      * @return array{member: bool, name: ?string, tier: ?string, points: array{balance: int, applied: int, rupiah_per_point: int}|null,
      *     vouchers: list<array{id: string, kind: string, label: string, value: int, min_spend: int, expires_on: string, applied: bool}>}
@@ -291,7 +292,7 @@ class QammarisAppClient
      */
     public function memberWallet(string $phone, ?string $orderId = null): array
     {
-        // Read on a staff page view: a hanging App must not hold the page long.
+        // Somebody is looking at the page this is for: a hanging App must not hold it long.
         $data = $this->memberCall('post', '/members/wallet', array_filter(['phone' => $phone, 'order_id' => $orderId], fn ($value) => $value !== null), 16384, false, 2, 4);
         if (! is_bool($data['member'] ?? null)) {
             throw new RuntimeException('qammaris_app_invalid_wallet');
@@ -321,6 +322,82 @@ class QammarisAppClient
 
         return ['member' => true, 'name' => mb_substr($data['name'], 0, 120), 'tier' => $tier,
             'points' => ['balance' => $points['balance'], 'applied' => $points['applied'], 'rupiah_per_point' => self::RUPIAH_PER_POINT], 'vouchers' => $vouchers];
+    }
+
+    /**
+     * MEMBER-03 (App ADR 0058): whether a customer can prove their WhatsApp number now: the Owner's switch at the App is on
+     * and the App reads the chats that come in. An older App that does not know the question cannot.
+     *
+     * @throws RuntimeException when the App is not configured, cannot answer, or answers something else
+     */
+    public function phoneProofsAvailable(): bool
+    {
+        return $this->phoneProofOffer('get') !== null;
+    }
+
+    /**
+     * MEMBER-03: a new code for the customer to send from their own WhatsApp to the store's number; `phoneProof` then tells
+     * whose number it came from. Null when that is not possible now.
+     *
+     * @return array{id: string, code: string, until: int}|null `until`: when it runs out, in unix seconds
+     *
+     * @throws RuntimeException when the App is not configured, cannot answer, or answers something else
+     */
+    public function createPhoneProof(): ?array
+    {
+        $data = $this->phoneProofOffer('post');
+        if ($data === null) {
+            return null;
+        }
+        if (! Str::isUuid($data['id'] ?? null) || ! is_string($data['code'] ?? null) || preg_match(self::PROOF_CODE, $data['code']) !== 1
+            || ! is_string($data['expires_at'] ?? null) || preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z$/D', $data['expires_at']) !== 1
+            || ($until = strtotime($data['expires_at'])) === false) {
+            throw new RuntimeException('qammaris_app_invalid_proof');
+        }
+
+        return ['id' => $data['id'], 'code' => $data['code'], 'until' => $until];
+    }
+
+    /**
+     * MEMBER-03: whether a code came in, and from which number (digits with the country code, only when `verified`).
+     * `hidden`: it came, but WhatsApp did not show the sender's number; until it runs out the same code can still be sent
+     * from another number. Null when the App does not have this code any more.
+     *
+     * @return array{status: string, phone: ?string}|null
+     *
+     * @throws RuntimeException when the App is not configured, cannot answer, or answers something else
+     */
+    public function phoneProof(string $id): ?array
+    {
+        try {
+            $data = $this->memberCall('get', '/members/phone-proofs/'.rawurlencode($id), null, 1024, true, 2, 4);
+        } catch (QammarisAppRefused $refused) {
+            return $refused->appCode === 'PHONE_PROOF_NOT_FOUND' ? null : throw $refused;
+        }
+        $status = $data['status'] ?? null;
+        $phone = $status === 'verified' ? ($data['phone'] ?? null) : null;
+        if (! in_array($status, ['waiting', 'verified', 'hidden', 'expired'], true)
+            || ($status === 'verified' && (! is_string($phone) || preg_match('/^[1-9][0-9]{7,14}$/D', $phone) !== 1))) {
+            throw new RuntimeException('qammaris_app_invalid_proof');
+        }
+
+        return ['status' => $status, 'phone' => $phone];
+    }
+
+    /** @return array<string, mixed>|null the App's answer about codes, or null when it does not make them now */
+    private function phoneProofOffer(string $method): ?array
+    {
+        try {
+            $data = $this->memberCall($method, '/members/phone-proofs', null, 1024, true, 2, 4);
+        } catch (QammarisAppRefused $refused) {
+            // Members switched off there, or an older App. Any other refusal (wrong key, too many requests) says nothing about it.
+            return $refused->status === 404 || in_array($refused->appCode, self::SWITCHED_OFF, true) ? null : throw $refused;
+        }
+        if (! is_bool($data['available'] ?? null)) {
+            throw new RuntimeException('qammaris_app_invalid_proof');
+        }
+
+        return $data['available'] ? $data : null;
     }
 
     /**
@@ -391,12 +468,16 @@ class QammarisAppClient
     /** One rupiah value per App point (POS rule §54); an App answering another value is not trusted. */
     public const RUPIAH_PER_POINT = 250;
 
+    /** The code a customer sends by WhatsApp: the App's alphabet has no letters or digits that look alike. */
+    private const PROOF_CODE = '/^PAKAI-POIN(-[2-9BCDFGHJKMNPQRSTVWXYZ]{4}){2}$/D';
+
     /**
+     * @param  array<string, mixed>|null  $body  null sends none
      * @return array<string, mixed> the `data` of the App's answer
      *
      * @throws QammarisAppRefused for a 4xx with an error code, when `$refusals` is on
      */
-    private function memberCall(string $method, string $path, array $body, int $maxBytes, bool $refusals, int $connect = 3, int $timeout = 8): array
+    private function memberCall(string $method, string $path, ?array $body, int $maxBytes, bool $refusals, int $connect = 3, int $timeout = 8): array
     {
         if (! $this->configured()) {
             throw new RuntimeException('qammaris_app_not_configured');
@@ -407,7 +488,7 @@ class QammarisAppClient
                 ->withHeaders(['X-Api-Key' => config('qammaris_app.api_key')])
                 ->connectTimeout($connect)->timeout($timeout)
                 ->withOptions(['allow_redirects' => false])
-                ->send(strtoupper($method), rtrim(config('qammaris_app.base_url'), '/').$path, ['json' => $body]);
+                ->send(strtoupper($method), rtrim(config('qammaris_app.base_url'), '/').$path, $body === null ? [] : ['json' => $body]);
         } catch (Throwable) {
             // Do not retain HTTP exceptions: they can contain the key or the number.
             throw new RuntimeException('qammaris_app_members_unavailable');

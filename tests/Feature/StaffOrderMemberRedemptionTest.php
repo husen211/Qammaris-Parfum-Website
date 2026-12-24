@@ -18,12 +18,10 @@ use App\Support\OnlineOrderMessages;
 use App\Support\OrderActor;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Http\Client\Request as HttpRequest;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use RuntimeException;
 use Tests\Concerns\BuildsV2Orders;
+use Tests\Concerns\FakesMemberApp;
 use Tests\Concerns\SignsOrderApiRequests;
 use Tests\TestCase;
 
@@ -34,36 +32,9 @@ use Tests\TestCase;
  */
 class StaffOrderMemberRedemptionTest extends TestCase
 {
-    use BuildsV2Orders, RefreshDatabase, SignsOrderApiRequests;
-
-    /** Synthetic number and its App form. */
-    private const PHONE = '0800 0000 0101';
-
-    private const MEMBER = '6280000000101';
-
-    private const STAMP = '0b9f6f0e-5d1c-4c7a-9a43-3f0f2c1d0001';
-
-    private const TIER = '0b9f6f0e-5d1c-4c7a-9a43-3f0f2c1d0002';
+    use BuildsV2Orders, FakesMemberApp, RefreshDatabase, SignsOrderApiRequests;
 
     private User $staff;
-
-    /** What the fake App holds for the order: points and voucher ids. */
-    private array $held = ['points' => 0, 'vouchers' => []];
-
-    private int $balance = 200;
-
-    /**
-     * Next answer for PUT/DELETE: null = normal; 'timeout', 'bad_gateway' or 'malformed' (the App applied it, the answer
-     * is lost or broken); 'switched_off' (the App's own 503, nothing applied); or an App error code (409).
-     */
-    private ?string $fail = null;
-
-    private bool $member = true;
-
-    private bool $walletDown = false;
-
-    /** @var list<array{method: string, url: string, body: array}> */
-    private array $calls = [];
 
     protected function setUp(): void
     {
@@ -71,13 +42,9 @@ class StaffOrderMemberRedemptionTest extends TestCase
         $this->withoutVite();
         Queue::fake();
         $this->enableOrderApi();
-        config([
-            'orders.v2_enabled' => true, 'orders.simple_ux' => true, 'orders.member_redeem.enabled' => true, 'orders.member_benefits.enabled' => false,
-            'qammaris_app.base_url' => 'https://api.qammarisapp.test/api/public/v1',
-            'qammaris_app.api_key' => 'synthetic-website-key', 'qammaris_app.webhook_secret' => 'synthetic-webhook-secret',
-        ]);
+        config(['orders.v2_enabled' => true, 'orders.simple_ux' => true]);
+        $this->fakeMemberApp();
         $this->staff = User::factory()->create(['role' => User::ROLE_STAFF_ORDER, 'name' => 'UJI Staf Order'])->fresh();
-        Http::fake(fn (HttpRequest $request) => $this->app($request));
     }
 
     public function test_staff_see_the_members_points_and_vouchers_and_use_them(): void
@@ -489,63 +456,5 @@ class StaffOrderMemberRedemptionTest extends TestCase
     private function served(OnlineOrder $order): object
     {
         return $this->assertMatchesApiSchema($this->orderApi('GET', '/orders/'.$order->public_id)->assertOk(), 'Order');
-    }
-
-    /** A small stand-in for the App's wallet and redemption endpoints (App plan 0040). */
-    private function app(HttpRequest $request)
-    {
-        $body = json_decode($request->body() ?: '[]', true) ?? [];
-        $this->calls[] = ['method' => $request->method(), 'url' => $request->url(), 'body' => $body];
-        $vouchers = [
-            self::STAMP => ['kind' => 'stamp', 'label' => 'Hadiah stamp', 'value' => 100000, 'min_spend' => 300000, 'expires_on' => '2027-01-31'],
-            self::TIER => ['kind' => 'tier', 'label' => 'Voucher Platinum', 'value' => 50000, 'min_spend' => 300000, 'expires_on' => '2027-02-10'],
-        ];
-        if (str_ends_with($request->url(), '/members/wallet')) {
-            if ($this->walletDown) {
-                return Http::response('', 503);
-            }
-
-            return Http::response(['data' => $this->member ? [
-                'member' => true, 'name' => 'UJI Member Sintetis', 'tier' => 'gold',
-                'points' => ['balance' => $this->balance, 'applied' => $this->held['points'], 'rupiah_per_point' => 250],
-                'vouchers' => collect($vouchers)->map(fn ($voucher, $id) => ['id' => $id] + $voucher + ['applied' => in_array($id, $this->held['vouchers'], true)])->values()->all(),
-            ] : ['member' => false]]);
-        }
-        if (str_ends_with($request->url(), '/member-redemption')) {
-            if (in_array($this->fail, ['timeout', 'bad_gateway', 'malformed'], true)) {
-                // The App applies it, but no clear answer arrives.
-                $this->held = $request->method() === 'PUT' ? ['points' => $body['points'], 'vouchers' => $body['voucher_ids']] : ['points' => 0, 'vouchers' => []];
-
-                return match ($this->fail) {
-                    'timeout' => throw new ConnectionException('timed out'),
-                    'bad_gateway' => Http::response('<html>Bad gateway</html>', 502),
-                    'malformed' => Http::response(['data' => ['points' => 'banyak']]),
-                };
-            }
-            if ($this->fail === 'switched_off') {
-                return Http::response(['error' => ['code' => 'MEMBER_BENEFITS_DISABLED', 'message' => 'x']], 503);
-            }
-            if ($this->fail !== null) {
-                return Http::response(['error' => ['code' => $this->fail, 'message' => 'x']], 409);
-            }
-            if ($request->method() === 'DELETE') {
-                $released = $this->held['points'] > 0 || $this->held['vouchers'] !== [];
-                $this->balance += $this->held['points'];
-                $this->held = ['points' => 0, 'vouchers' => []];
-
-                return Http::response(['data' => ['released' => $released, 'balance_after' => $this->balance]]);
-            }
-            $this->balance += $this->held['points'] - $body['points'];
-            $this->held = ['points' => $body['points'], 'vouchers' => $body['voucher_ids']];
-            $used = collect($body['voucher_ids'])->map(fn ($id) => ['id' => $id, 'kind' => $vouchers[$id]['kind'], 'label' => $vouchers[$id]['label'], 'discount' => $vouchers[$id]['value']])->values()->all();
-            $voucherDiscount = (int) collect($used)->sum('discount');
-
-            return Http::response(['data' => [
-                'points' => $body['points'], 'points_discount' => $body['points'] * 250, 'vouchers' => $used, 'voucher_discount' => $voucherDiscount,
-                'discount' => $body['points'] * 250 + $voucherDiscount, 'balance_after' => $this->balance,
-            ]]);
-        }
-
-        return Http::response('', 503);
     }
 }

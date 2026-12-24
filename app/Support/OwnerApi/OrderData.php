@@ -115,7 +115,7 @@ final class OrderData
         $messages = [];
         if ($order->lifecycle === 'awaiting_customer') {
             $messages['invite'] = $toBuyer($texts->customerInvite($order, self::customerUrl($order)));
-        } elseif ($open && $order->payment_status === 'unpaid') {
+        } elseif ($open && $order->payment_status === 'unpaid' && $order->totalIsCertain()) {
             $messages['payment'] = $toBuyer($texts->paymentInstructions($order));
         }
         if ($order->lifecycle === 'active' && $order->handover_status === 'pending') {

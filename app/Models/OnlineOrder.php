@@ -484,11 +484,6 @@ class OnlineOrder extends Model
     }
 
     /**
-     * ORD-23 (Owner 2026-11-15): the order link's form asks for the delivery pin with "Pengiriman Dalam Kota", so a
-     * WhatsApp order can be booked through Biteship like a website order. Not for a website instant order (its
-     * checkout pin priced the ongkir) or once a courier is on the way.
-     */
-    /**
      * ORD-26 (Owner 2026-11-16): like the checkout, the order link asks the address first and then shows every way to
      * receive with its price, while the customer's details still apply directly, nothing is paid, no courier is on
      * the way, and staff have not set the ongkir by hand or made it free (a checkout price stays as it was).
@@ -587,6 +582,11 @@ class OnlineOrder extends Model
         $this->shipping_estimate_source = null;
     }
 
+    /**
+     * ORD-23 (Owner 2026-11-15): the order link's form asks for the delivery pin with "Pengiriman Dalam Kota", so a
+     * WhatsApp order can be booked through Biteship like a website order. Not for a website instant order (its
+     * checkout pin priced the ongkir) or once a courier is on the way.
+     */
     public function customerFormAsksPin(): bool
     {
         return $this->isV2() && (bool) config('orders.shipping_quotes.enabled') && $this->handover_status === 'pending'
@@ -629,10 +629,13 @@ class OnlineOrder extends Model
             && ! in_array($this->courier_booking['status'] ?? null, ['returned', 'disposed', 'cancelled', 'rejected', 'courier_not_found'], true);
     }
 
-    /** ORD-04/ORD-13: the customer page shows how to pay: final total, unpaid, and confirmed or payable before confirmation. */
+    /**
+     * ORD-04/ORD-13: the customer page shows how to pay: final total that points and vouchers cannot change anymore,
+     * unpaid, and confirmed or payable before confirmation.
+     */
     public function customerCanPay(): bool
     {
-        return $this->isV2() && $this->payment_status !== 'paid' && OnlineOrderStepper::totalIsFinal($this)
+        return $this->isV2() && $this->payment_status !== 'paid' && OnlineOrderStepper::totalIsFinal($this) && $this->totalIsCertain()
             && ($this->lifecycle === 'active' || $this->payableBeforeConfirmation());
     }
 
@@ -723,6 +726,32 @@ class OnlineOrder extends Model
         return $this->member_redemption_pending !== null || $this->memberRedemption() !== null;
     }
 
+    /**
+     * MEMBER-03: the App's answer about points and vouchers can no longer change what the customer owes. Giving back what
+     * never came off the total changes nothing, so such a request does not hold up a payment (packing still waits for it).
+     * Nobody owes anything for a closed order, whatever request it still carries.
+     */
+    public function totalIsCertain(): bool
+    {
+        return $this->member_redemption_pending === null || $this->isClosed()
+            || ($this->member_redemption_pending['action'] === 'release' && $this->memberRedemption() === null);
+    }
+
+    /** MEMBER-03: points and vouchers took off the whole final total, so there is nothing to pay and no payment follows. */
+    public function coveredByPoints(): bool
+    {
+        $member = $this->memberRedemption();
+
+        return $member !== null && Rupiah::minorUnits($member->amount) < 0 && OnlineOrderStepper::totalIsFinal($this)
+            && Rupiah::minorUnits($this->customerTotal()) === 0;
+    }
+
+    /** "Lunas dengan poin & voucher": settled, without a payment method to name. */
+    public function paidWithPoints(): bool
+    {
+        return $this->payment_status === 'paid' && $this->coveredByPoints();
+    }
+
     /** Sum of Super Admin approved price adjustments (signed, whole cents). */
     public function approvedAdjustmentCents(): int
     {
@@ -738,16 +767,17 @@ class OnlineOrder extends Model
      * What else moved the total, as the customer reads it: the member's points and vouchers, then what the store took off
      * or added. The reason staff typed stays internal.
      *
-     * @return list<array{label: string, amount: string}> signed decimal amounts
+     * @return list<array{label: string, amount: ?string}> signed decimal amounts; none while the points are not certain
      */
     public function adjustmentLines(): array
     {
         $member = $this->memberRedemption();
         $memberCents = $member ? Rupiah::minorUnits($member->amount) : 0;
         $storeCents = $this->approvedAdjustmentCents() - $memberCents;
+        $certain = $this->totalIsCertain();
 
         return array_values(array_filter([
-            $member ? ['label' => OnlineOrderAdjustment::MEMBER_REDEMPTION_LABEL, 'amount' => Rupiah::decimal($memberCents)] : null,
+            $member || ! $certain ? ['label' => OnlineOrderAdjustment::MEMBER_REDEMPTION_LABEL, 'amount' => $certain ? Rupiah::decimal($memberCents) : null] : null,
             $storeCents !== 0 ? ['label' => $storeCents < 0 ? 'Potongan' : 'Tambahan', 'amount' => Rupiah::decimal($storeCents)] : null,
         ]));
     }

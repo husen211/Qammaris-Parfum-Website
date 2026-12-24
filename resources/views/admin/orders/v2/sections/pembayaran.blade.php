@@ -23,6 +23,9 @@
     @elseif ($order->lifecycle !== 'cancelled' && $remainingCents > 0)
         @if (! $totalFinal)
             <p class="mt-3 text-sm text-gray-700">{{ $order->shipping_payer ? 'Isi nominal ongkir dulu supaya total pembayaran final.' : 'Isi ongkir dan metode pembayarannya dulu supaya total pembayaran final.' }}</p>
+        @elseif (! $order->totalIsCertain())
+            {{-- MEMBER-03: the points box says what is being asked; a payment would be refused until it is answered. --}}
+            <p class="mt-3 text-sm text-gray-700" data-payment-waits>Menunggu poin &amp; voucher member.</p>
         @elseif ($order->source === 'website')
             {{-- ORD-14 (Owner 2026-11-11): a website customer already sees the total, accounts and QRIS on their order page and sends the proof in WhatsApp; staff only check it and mark paid. --}}
             <div class="mt-3 rounded-lg bg-gray-50 p-3" data-payment-website>
@@ -61,7 +64,7 @@
                 @endif
             </div>
         @endif
-        @if ($totalFinal)
+        @if ($totalFinal && $order->totalIsCertain())
             {{-- ADM-03 (Owner 2026-10-21): marking paid opens a short check; until the POS cutover (POS-02) the payment must already be in the cashier (Majoo). --}}
             <form method="POST" action="{{ route('admin.orders.v2.payments', $order) }}" class="mt-3 space-y-3" data-paid-form>
                 @csrf {!! $hidden('pembayaran') !!}

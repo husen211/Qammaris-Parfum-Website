@@ -1,14 +1,18 @@
 // ORD-32: pure helpers of the two-step checkout (1 Pengiriman, 2 Pembayaran), tested in tests/js.
 
-/** The phone as the customer reads it: the field shows "+62" in front of a number typed as 812…. */
+/** 812…, 0812…, 62812… and +62812… are one number. */
+export const numberKey = (value) => String(value ?? '').replace(/\D/g, '').replace(/^(?:62|0)/, '');
+
+/** One number is read one way, however it was typed: +62 812 3456 7890. What is no mobile number from here stays as typed. */
 export function phoneText(value) {
     const typed = String(value ?? '').trim();
-    return /^8[0-9]/.test(typed.replace(/[\s().-]/g, '')) ? `+62 ${typed}` : typed;
+    const key = numberKey(typed);
+    if (!/^8\d{7,}$/.test(key) || /^\+(?!62)/.test(typed)) return typed;
+
+    return `+62 ${key.slice(0, 3)} ${key.slice(3).replace(/\d{4}(?=\d{2})/g, '$& ')}`;
 }
 
 const rupiah = (value) => 'Rp ' + new Intl.NumberFormat('id-ID').format(value);
-/** 812…, 0812…, 62812… and +62812… are one number. */
-const numberKey = (value) => String(value ?? '').replace(/\D/g, '').replace(/^(?:62|0)/, '');
 
 /**
  * The recap on step 2: who receives it, where (or "Ambil di toko") and which courier at which ongkir; with "Kirim ke
@@ -27,7 +31,7 @@ export function recap({ name = '', phone = '', buyer = '', address = '', area = 
     };
 }
 
-/** ORD-32 review: a submit this soon after a step change is the second tap of a double tap, not "Bayar". */
+/** ORD-32 review: a tap this soon after the page changed under the finger (another step, total or card) was meant for what stood there. */
 export const STEP_SETTLE_MS = 400;
 
 /**

@@ -119,15 +119,29 @@ final class InquiryWhatsApp
                 'Ongkir '.$quote['label'].': '.(($benefit = $order->shippingBenefitLabel()) ? 'Gratis ('.$benefit.')'
                     : Rupiah::format($order->shipping_fee).($quote['discount'] > 0 ? ' (potongan ongkir '.$quote['percent'].'% dari Qammaris)' : '')),
             ] : []),
-            // MEMBER-03: points, vouchers and Potongan can be on it before it is confirmed; the lines add up to the total.
-            ...array_map(fn (array $line) => $line['label'].': '.Rupiah::format($line['amount']), $order->adjustmentLines()),
-            ...($quote ? ['Total: '.Rupiah::format($order->customerTotal())] : []),
+            // MEMBER-03: points, vouchers and Potongan can be on it before it is confirmed; the lines add up to the total,
+            // which is only named once the points are certain.
+            ...array_map(fn (array $line) => $line['label'].': '.($line['amount'] === null ? 'sedang diproses' : Rupiah::format($line['amount'])), $order->adjustmentLines()),
+            ...($quote && $order->totalIsCertain() ? ['Total: '.Rupiah::format($order->customerTotal())] : []),
             '',
-            $quote ? 'Mohon konfirmasi stok dan pembayarannya. Terima kasih.' : 'Mohon konfirmasi stok, ongkir, dan pembayarannya. Terima kasih.',
+            match (true) {
+                $order->paidWithPoints() => 'Sudah lunas dengan poin & voucher. Mohon konfirmasi stoknya. Terima kasih.',
+                $quote !== null => 'Mohon konfirmasi stok dan pembayarannya. Terima kasih.',
+                default => 'Mohon konfirmasi stok, ongkir, dan pembayarannya. Terima kasih.',
+            },
             '',
             'Cek status pesanan saya: '.route('orders.customer.show', $order->customer_token_encrypted),
             'Link pesanan untuk admin: '.OrderTaskLink::for($order)['url'],
         ]);
+    }
+
+    /**
+     * MEMBER-03: the customer sends this code from their own WhatsApp and Qammaris App reads which number it came from
+     * (CheckoutMember). The code comes last, on its own line.
+     */
+    public function memberCodeUrl(?string $number, string $code): ?string
+    {
+        return $this->url($number, "Halo Qammaris, saya mau pakai poin saya di website. Setelah ini terkirim, saya kembali ke halaman checkout.\n\n".$code);
     }
 
     /** ORD-13: sent after paying; the proof itself is attached by the customer in the chat. */

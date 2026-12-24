@@ -90,6 +90,7 @@ class OrderMigrationsMariaDbTest extends TestCase
         Artisan::call('migrate', ['--force' => true]);
         $this->assertBackfilled($ids);
         $this->assertSame($before, $this->ord01Snapshot(), 'Re-running the migrations changes no ORD-01 value');
+        $this->assertTrue(collect(Schema::getColumns('online_order_adjustments'))->firstWhere('name', 'requested_by')['nullable'], 'MEMBER-03: points a customer used have no requester');
     }
 
     public function test_ord04_rollback_stops_instead_of_inventing_creators_for_guest_orders(): void
