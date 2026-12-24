@@ -1,0 +1,12 @@
+[
+  { "name": "points only", "goods": 500000, "balance": 149, "vouchers": [], "reaches": true, "voucher_discount": 0, "max_points": 149 },
+  { "name": "points for the whole goods", "goods": 100000, "balance": 1000, "vouchers": [], "reaches": true, "voucher_discount": 0, "max_points": 400 },
+  { "name": "goods that are not a whole number of points", "goods": 100249, "balance": 1000, "vouchers": [], "reaches": true, "voucher_discount": 0, "max_points": 400 },
+  { "name": "goods cheaper than one point", "goods": 249, "balance": 10, "vouchers": [], "reaches": true, "voucher_discount": 0, "max_points": 0 },
+  { "name": "a balance below zero", "goods": 500000, "balance": -20, "vouchers": [], "reaches": true, "voucher_discount": 0, "max_points": 0 },
+  { "name": "a voucher before the points", "goods": 300000, "balance": 2000, "vouchers": [{ "value": 50000, "min_spend": 0 }], "reaches": true, "voucher_discount": 50000, "max_points": 1000 },
+  { "name": "goods exactly at both minimums", "goods": 550000, "balance": 5000, "vouchers": [{ "value": 80000, "min_spend": 300000 }, { "value": 50000, "min_spend": 250000 }], "reaches": true, "voucher_discount": 130000, "max_points": 1680 },
+  { "name": "goods one rupiah below both minimums", "goods": 549999, "balance": 5000, "vouchers": [{ "value": 80000, "min_spend": 300000 }, { "value": 50000, "min_spend": 250000 }], "reaches": false, "voucher_discount": 130000, "max_points": 1679 },
+  { "name": "vouchers worth more than the goods", "goods": 100000, "balance": 500, "vouchers": [{ "value": 150000, "min_spend": 0 }], "reaches": true, "voucher_discount": 100000, "max_points": 0 },
+  { "name": "no goods left to pay", "goods": 0, "balance": 500, "vouchers": [{ "value": 50000, "min_spend": 0 }], "reaches": false, "voucher_discount": 0, "max_points": 0 }
+]
