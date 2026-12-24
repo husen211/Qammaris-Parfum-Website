@@ -43,9 +43,10 @@
                 class="{{ $field }}" data-search-url="{{ route('admin.orders.product-search') }}">
             <p id="product-search-status" role="status" aria-live="polite" class="mt-1 min-h-5 text-xs text-gray-500"></p>
             <ul class="max-h-80 divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-200 empty:hidden" data-results></ul>
-            <ul class="mt-2 divide-y divide-gray-100" data-selected aria-label="Produk dipilih">
+            {{-- "Stok di sistem N" under a quantity above it comes from ui/order-stock-note.js; it never stops the order. --}}
+            <ul class="mt-2 divide-y divide-gray-100" data-selected data-stock-url="{{ route('admin.orders.product-stock') }}" aria-label="Produk dipilih">
                 @foreach ($selected as $index => $item)
-                    <li class="flex items-center gap-3 py-3" data-variant="{{ $item['variant_id'] }}">
+                    <li class="flex flex-wrap items-center gap-x-3 py-3" data-variant="{{ $item['variant_id'] }}">
                         <input type="hidden" name="items[{{ $index }}][variant_id]" value="{{ $item['variant_id'] }}">
                         <span class="min-w-0 flex-1 text-sm"><span class="block font-semibold text-gray-900">{{ $item['name'] }}</span><span class="block text-gray-500">{{ $item['volume'] }} ml · {{ $item['price'] }}</span></span>
                         <label class="sr-only" for="qty-{{ $index }}">Jumlah {{ $item['name'] }}</label>
@@ -162,9 +163,9 @@
 
     const add = (item) => {
         const existing = selected.querySelector(`[data-variant="${item.variant_id}"] input[type="number"]`);
-        if (existing) { existing.value = Math.min(99, Number(existing.value || 1) + 1); existing.focus(); return; }
+        if (existing) { existing.value = Math.min(99, Number(existing.value || 1) + 1); existing.focus(); existing.dispatchEvent(new Event('input', { bubbles: true })); return; }
         const index = counter++;
-        const row = el('li', 'flex items-center gap-3 py-3');
+        const row = el('li', 'flex flex-wrap items-center gap-x-3 py-3');
         row.dataset.variant = item.variant_id;
         const hidden = el('input'); hidden.type = 'hidden'; hidden.name = `items[${index}][variant_id]`; hidden.value = item.variant_id;
         const text = el('span', 'min-w-0 flex-1 text-sm');

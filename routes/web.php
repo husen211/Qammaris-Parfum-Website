@@ -221,6 +221,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin', 'cache.head
         // ORD-04: UAT-only opt-in of this browser to the official store WhatsApp number (Super Admin).
         Route::post('orders/uat-whatsapp', [AdminStorePaymentAccountController::class, 'uatWhatsapp'])->middleware('can:orders.payment-accounts')->name('orders.uat-whatsapp');
         Route::get('orders/product-search', [AdminOnlineOrderController::class, 'productSearch'])->name('orders.product-search');
+        // "Stok di sistem N" under a quantity above the App's count (Owner 2026-12-24): a note, never a refusal.
+        Route::get('orders/product-stock', [AdminOnlineOrderController::class, 'productStock'])->name('orders.product-stock');
         Route::get('orders/customer-search', [AdminOnlineOrderV2Controller::class, 'customerSearch'])->name('orders.customer-search');
         // ORD-33: "Daerah pengiriman" for luar kota in the staff forms (the same kelurahan list as the checkout).
         Route::get('orders/wilayah', [AdminOnlineOrderV2Controller::class, 'areas'])->middleware('throttle:staff-area')->name('orders.areas');

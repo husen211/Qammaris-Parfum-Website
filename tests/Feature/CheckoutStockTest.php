@@ -311,6 +311,78 @@ class CheckoutStockTest extends TestCase
         $this->assertFalse($order->fresh()->payableBeforeConfirmation());
     }
 
+    /** Owner 2026-12-24: the shelf can hold more than the system says, so staff get a number and are never stopped. */
+    public function test_staff_read_the_app_stock_and_an_order_above_it_is_still_made(): void
+    {
+        $variant = $this->variant('Rak Lebih Sintetis', 2);
+        $soldOut = $this->variant('Rak Kosong Sintetis', 0);
+        $manual = $this->variant('Rak Manual Sintetis', null, linked: false);
+        $asked = route('admin.orders.product-stock', ['variants' => [$variant->id, $soldOut->id, $manual->id]]);
+        $this->getJson($asked)->assertUnauthorized();
+        $this->actingAs(User::factory()->create(['role' => 'customer']))->getJson($asked)->assertForbidden();
+
+        $this->actingAs($this->staff());
+        $answer = $this->getJson($asked)->assertOk()->assertExactJson(['stock' => [
+            (string) $variant->id => ['stock' => 2, 'held' => 0, 'free' => 2],
+            (string) $soldOut->id => ['stock' => 0, 'held' => 0, 'free' => 0],
+        ]]);
+        $this->assertStringContainsString('no-store', (string) $answer->headers->get('Cache-Control'));
+        $this->get(route('admin.orders.create'))->assertOk()->assertSee('data-stock-url="'.route('admin.orders.product-stock').'"', false);
+
+        $this->post(route('admin.orders.store'), ['items' => [['variant_id' => $variant->id, 'quantity' => 3], ['variant_id' => $soldOut->id, 'quantity' => 1]]])
+            ->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame([3, 1], OnlineOrder::sole()->items->pluck('quantity')->all());
+    }
+
+    public function test_the_staff_number_counts_other_orders_and_never_the_order_being_changed(): void
+    {
+        $variant = $this->variant('Rak Bersama Sintetis', 5);
+        $this->actingAs($this->staff());
+        $orders = array_map(fn (int $quantity) => $this->activeOrder($variant, $quantity), [3, 1]);
+        $numbers = fn (?OnlineOrder $order = null) => $this->getJson(route('admin.orders.product-stock', array_filter(['variants' => [$variant->id], 'order' => $order?->id])))
+            ->assertOk()->json('stock.'.$variant->id);
+
+        // A new order: 4 of the 5 are promised to the two orders.
+        $this->assertSame(['stock' => 5, 'held' => 4, 'free' => 1], $numbers());
+        // Changing the first one: only the other order counts.
+        $this->assertSame(['stock' => 5, 'held' => 1, 'free' => 4], $numbers($orders[0]));
+        $this->get(route('admin.orders.v2.edit', $orders[0]))->assertOk()
+            ->assertSee('data-stock-url="'.route('admin.orders.product-stock', ['order' => $orders[0]->id]).'"', false);
+
+        // Packed: its 3 bottles left the App shelf (5 became 2) and stay its own.
+        $orders[0]->forceFill(['preparation_status' => 'packed'])->save();
+        $this->shelf[$this->uuid($variant)] = 2;
+        $this->assertSame(['stock' => 2, 'held' => 1, 'free' => 4], $numbers($orders[0]->fresh()));
+    }
+
+    public function test_staff_get_no_number_when_the_app_cannot_answer_or_the_switch_is_off(): void
+    {
+        $variant = $this->variant('Rak Diam Sintetis', 1);
+        $this->actingAs($this->staff());
+        $url = route('admin.orders.product-stock', ['variants' => [$variant->id]]);
+
+        $this->appDown = true;
+        $this->assertSame('{"stock":{}}', $this->getJson($url)->assertOk()->getContent());
+        $this->appDown = false;
+        config(['orders.stock_check' => false]);
+        $this->assertSame('{"stock":{}}', $this->getJson($url)->assertOk()->getContent());
+    }
+
+    private function staff(): User
+    {
+        return User::factory()->create(['role' => User::ROLE_STAFF_ORDER])->fresh();
+    }
+
+    private function activeOrder(ProductVariant $variant, int $quantity): OnlineOrder
+    {
+        $this->post(route('admin.orders.store'), ['items' => [['variant_id' => $variant->id, 'quantity' => $quantity]], 'fill_customer' => 1,
+            'customer_name' => 'Pembeli Sintetis', 'customer_phone' => '080000000101', 'fulfillment' => 'pickup', 'packaging' => 'no_paperbag'])->assertSessionHasNoErrors();
+        $order = OnlineOrder::query()->latest('id')->firstOrFail();
+        $this->assertSame('active', $order->lifecycle);
+
+        return $order;
+    }
+
     private function payNow(): void
     {
         config([

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Actions\Orders\CheckoutStock;
 use App\Actions\Orders\CreateOnlineOrder;
 use App\Actions\Orders\OnlineOrderWorkflow;
 use App\Exceptions\DuplicateOnlineOrderSubmission;
@@ -19,6 +20,7 @@ use App\Support\OnlineOrderMessages;
 use App\Support\OnlineOrderTimeline;
 use App\Support\Rupiah;
 use App\Support\SearchMatcher;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -214,6 +216,26 @@ class AdminOnlineOrderController extends Controller
                 'edit_url' => $canEdit ? route('admin.products.edit', $product->id) : null,
             ])->values(),
         ]);
+    }
+
+    /**
+     * What Qammaris App counts for the products staff chose, for the note "Stok di sistem N" beside a quantity above it
+     * (Owner 2026-12-24: the shelf can hold more than the system says, so an order is never held back). Asked apart from
+     * the search, so a slow App never slows it down. `order` is the order being changed: it does not compete with itself.
+     */
+    public function productStock(Request $request, CheckoutStock $stock): JsonResponse
+    {
+        $data = $request->validate([
+            'variants' => ['required', 'array', 'max:50'],
+            'variants.*' => ['integer', 'min:1'],
+            'order' => ['nullable', 'integer', 'min:1'],
+        ]);
+        $productOf = ProductVariant::query()->whereKey($data['variants'])->pluck('product_id', 'id');
+        $order = isset($data['order']) ? OnlineOrder::query()->with('items')->find($data['order']) : null;
+        $numbers = $stock->forStaff($productOf->unique()->values()->all(), $order);
+
+        return response()->json(['stock' => (object) $productOf->map(fn ($productId) => $numbers[$productId] ?? null)->filter()->all()])
+            ->header('Cache-Control', 'no-store, private');
     }
 
     private function option(ProductVariant $variant): array

@@ -61,7 +61,8 @@
 
         <section class="{{ $card }}" aria-labelledby="products-title">
             <h2 id="products-title" class="text-base font-semibold text-gray-900">1. Produk</h2>
-            <ul class="mt-2 divide-y divide-gray-100" data-lines aria-label="Produk di pesanan">
+            {{-- "Stok di sistem N" under a quantity above it comes from ui/order-stock-note.js; it never stops the change. --}}
+            <ul class="mt-2 divide-y divide-gray-100" data-lines data-stock-url="{{ route('admin.orders.product-stock', ['order' => $order->id]) }}" aria-label="Produk di pesanan">
                 @foreach ($rows as $i => $row)
                     <li class="py-3" data-line>
                         @if (! empty($row['line_id']))<input type="hidden" name="items[{{ $i }}][line_id]" value="{{ $row['line_id'] }}">@endif
@@ -210,7 +211,7 @@
 
     const add = (item) => {
         const existing = [...lines.querySelectorAll('[data-variant]')].find((input) => input.value === String(item.variant_id));
-        if (existing) { const qty = existing.closest('li').querySelector('[data-qty]'); qty.value = Math.min(99, digits(qty.value) + 1); qty.focus(); linesChanged(); refresh(); return; }
+        if (existing) { const qty = existing.closest('li').querySelector('[data-qty]'); qty.value = Math.min(99, digits(qty.value) + 1); qty.focus(); qty.dispatchEvent(new Event('input', { bubbles: true })); return; }
         const i = counter++;
         const row = el('li', 'py-3'); row.dataset.line = '';
         const hidden = (name, value, flag) => { const input = el('input'); input.type = 'hidden'; input.name = `items[${i}][${name}]`; input.value = value ?? ''; if (flag) input.dataset[flag] = ''; return input; };
