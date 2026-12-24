@@ -118,8 +118,10 @@ final class InquiryWhatsApp
                 // MEMBER-01: "Ongkir GoSend: Gratis (Benefit Gold)".
                 'Ongkir '.$quote['label'].': '.(($benefit = $order->shippingBenefitLabel()) ? 'Gratis ('.$benefit.')'
                     : Rupiah::format($order->shipping_fee).($quote['discount'] > 0 ? ' (potongan ongkir '.$quote['percent'].'% dari Qammaris)' : '')),
-                'Total: '.Rupiah::format($order->customerTotal()),
             ] : []),
+            // MEMBER-03: points, vouchers and Potongan can be on it before it is confirmed; the lines add up to the total.
+            ...array_map(fn (array $line) => $line['label'].': '.Rupiah::format($line['amount']), $order->adjustmentLines()),
+            ...($quote ? ['Total: '.Rupiah::format($order->customerTotal())] : []),
             '',
             $quote ? 'Mohon konfirmasi stok dan pembayarannya. Terima kasih.' : 'Mohon konfirmasi stok, ongkir, dan pembayarannya. Terima kasih.',
             '',

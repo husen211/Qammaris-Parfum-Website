@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Actions\Orders\AnonymizeCustomer;
+use App\Actions\Orders\CreateOnlineOrder;
 use App\Actions\Orders\MemberBenefits;
 use App\Actions\Orders\MemberRedemptions;
 use App\Actions\Orders\OnlineOrderChangeRequests;
@@ -10,6 +11,8 @@ use App\Actions\Orders\OnlineOrderDetails;
 use App\Actions\Orders\OnlineOrderFulfillment;
 use App\Actions\Orders\RememberCustomer;
 use App\Exceptions\InvalidOrderTransition;
+use App\Exceptions\OrderActionNotAllowed;
+use App\Exceptions\OrderValidationFailed;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Customer;
@@ -20,8 +23,10 @@ use App\Models\User;
 use App\Support\InquiryWhatsApp;
 use App\Support\OnlineOrderMessages;
 use App\Support\OrderActor;
+use App\Support\PhoneNumber;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -45,6 +50,9 @@ class OrderBuyerTest extends TestCase
     private const RECIPIENT = '080000000202';
 
     private const RECIPIENT_DIGITS = '6280000000202';
+
+    /** The App does not answer about this one. */
+    private const UNANSWERED = '080000000505';
 
     private User $staff;
 
@@ -73,12 +81,14 @@ class OrderBuyerTest extends TestCase
     public function test_the_checkout_asks_only_the_customers_own_number_when_it_goes_to_someone_else(): void
     {
         $this->review(425000);
-        $this->get(route('cart.checkout.show'))->assertOk()->assertSee('Kirim ke orang lain')
-            ->assertSeeInOrder(['id="buyer-number"', 'hidden', 'Nomor WhatsApp Anda'], false);
+        $this->get(route('cart.checkout.show'))->assertOk()
+            ->assertSeeInOrder(['Nomor HP penerima', 'data-recipient-orders', 'data-recipient-apart', 'hidden', 'Kirim ke orang lain', 'id="buyer-number"', 'hidden', 'Nomor WhatsApp Anda'], false);
 
         // Ticked without a number: refused, and the field stays open with what was typed elsewhere.
         $this->post(route('cart.checkout'), $this->form(['other_buyer' => '1']))
             ->assertSessionHasErrors(['buyer_phone' => 'Isi nomor WhatsApp Anda sebelum melanjutkan.']);
+        // 15 digits with a leading 0 is no number either: it would silently leave the recipient as the buyer.
+        $this->post(route('cart.checkout'), $this->form(['other_buyer' => '1', 'buyer_phone' => '080000000101222']))->assertSessionHasErrors('buyer_phone');
         $this->post(route('cart.checkout'), $this->form(['other_buyer' => '1', 'buyer_phone' => '12ab']))->assertSessionHasErrors('buyer_phone');
         $this->assertSame(0, OnlineOrder::count());
         $this->get(route('cart.checkout.show'))->assertSee('name="other_buyer" value="1" checked', false)->assertSee('value="12ab"', false);
@@ -95,7 +105,22 @@ class OrderBuyerTest extends TestCase
         $this->assertStringContainsString("Penerima: UJI Penerima Sintetis\n", $message);
         $this->assertStringNotContainsString('0800', $message);
         $this->get(route('orders.customer.show', $order->customer_token_encrypted))->assertOk()
-            ->assertSeeInOrder(['Data penerima', 'UJI Penerima Sintetis', self::RECIPIENT, 'Pemesan', '080000000101']);
+            ->assertSeeInOrder(['Data penerima', 'UJI Penerima Sintetis', self::RECIPIENT, 'Pembayaran', 'Pemesan', '080000000101']);
+    }
+
+    public function test_the_customers_page_of_a_gift_speaks_of_the_recipient(): void
+    {
+        $order = $this->giftOrder();
+        $order->forceFill([
+            'fulfillment' => 'local_delivery', 'address' => 'Jl. Sintetis No. 9', 'payment_status' => 'paid', 'preparation_status' => 'packed', 'handover_status' => 'handed_over',
+            'courier_booking' => ['state' => 'active', 'status' => 'in_transit', 'courier' => 'gojek', 'driver_name' => 'UJI Driver'],
+        ])->save();
+        $url = route('orders.customer.show', $order->customer_token_encrypted);
+        $this->get($url)->assertOk()->assertSee('Pesanan dalam perjalanan ke penerima')->assertSee('Driver akan menghubungi penerima')
+            ->assertSeeInOrder(['Sudah sampai ke penerima?', 'Pesanan sudah diterima'])->assertDontSee('Pesanan sudah saya terima');
+
+        $order->forceFill(['buyer_name' => null, 'buyer_phone' => null])->save();
+        $this->get($url)->assertSee('Pesanan dalam perjalanan ke alamat Anda')->assertSeeInOrder(['Sudah sampai di tangan Anda?', 'Pesanan sudah saya terima']);
     }
 
     public function test_without_the_tick_or_with_the_same_number_the_recipient_is_the_buyer(): void
@@ -133,7 +158,7 @@ class OrderBuyerTest extends TestCase
         $order = $this->giftOrder();
         $page = $this->actingAs($this->staff)->get(route('admin.orders.show', $order))->assertOk()
             ->assertSee('Pemesan UJI Pemesan Sintetis · Penerima UJI Penerima Sintetis')
-            ->assertSeeInOrder(['id="pemesan"', 'Member Gold', 'UJI Pemesan Sintetis · 080000000101', 'Chat pemesan di WhatsApp', 'Sama dengan penerima', 'id="detail"', 'UJI Penerima Sintetis · '.self::RECIPIENT], false);
+            ->assertSeeInOrder(['id="pemesan"', 'Member Gold', 'UJI Pemesan Sintetis · 080000000101', 'Chat pemesan di WhatsApp', 'data-confirm="Hapus pemesan UJI Pemesan Sintetis?"', 'Sama dengan penerima', 'id="detail"', 'UJI Penerima Sintetis · '.self::RECIPIENT], false);
         $this->assertStringContainsString('wa.me/'.self::BUYER_DIGITS, $page->getContent());
         $this->assertStringNotContainsString('wa.me/'.self::RECIPIENT_DIGITS, $page->getContent(), 'a recipient who never wrote gets no chat');
 
@@ -149,13 +174,18 @@ class OrderBuyerTest extends TestCase
         $this->assertStringContainsString('Penerima: UJI Penerima Sintetis', $driver);
         $this->assertStringContainsString('No. HP/WA penerima: 080000000202', $driver);
         $this->assertStringNotContainsString('0101', $driver);
-        $this->assertStringContainsString('Nama: UJI Penerima Sintetis', $messages->staffGroupV2($order, 'https://example.test'));
+        $this->assertStringContainsString("\nPenerima: UJI Penerima Sintetis\n", $messages->staffGroupV2($order, 'https://example.test'));
 
-        // The list names both, and finds the order by the buyer's name or number, typed as 08… or +62….
-        foreach (['UJI Pemesan', '0800-0000-0101', '+62 800 0000 0101', self::RECIPIENT] as $search) {
+        // The list names both, and finds the order by the buyer's name or by either number, typed as 08… or +62….
+        foreach (['UJI Pemesan', '0800-0000-0101', '+62 800 0000 0101', self::RECIPIENT, '+62 800-0000-0202'] as $search) {
             $this->get(route('admin.orders.index', ['search' => $search]))->assertOk()->assertSee($order->code)->assertSee('Pemesan UJI Pemesan Sintetis');
         }
         $this->get(route('admin.orders.index', ['search' => '080000000999']))->assertDontSee($order->code);
+
+        // Two numbers under one name: the name is said once.
+        $order->forceFill(['courier_booking' => null, 'buyer_name' => 'uji penerima sintetis'])->save();
+        $this->get(route('admin.orders.index'))->assertSee('UJI Penerima Sintetis')->assertDontSee('data-order-buyer', false);
+        $this->get(route('admin.orders.show', $order))->assertDontSee('· Penerima UJI Penerima Sintetis')->assertSee('uji penerima sintetis · 080000000101');
     }
 
     public function test_staff_record_correct_and_remove_the_buyer(): void
@@ -169,6 +199,8 @@ class OrderBuyerTest extends TestCase
         // A name and a usable number are needed; an old page changes nothing.
         $this->post($this->url($order), ['revision' => $order->revision, '_section' => 'pemesan', 'buyer_name' => '', 'buyer_phone' => '12'])
             ->assertSessionHasErrors(['buyer_name' => 'Isi nama pemesan.', 'buyer_phone' => 'Isi nomor WhatsApp yang valid, misalnya 08…']);
+        $this->post($this->url($order), $this->buyer($order, ['buyer_phone' => '080000000101222']))->assertSessionHasErrors('buyer_phone');
+        $this->assertThrows(fn () => app(OnlineOrderDetails::class)->setBuyer($order, $order->revision, $this->staff, 'UJI', '080000000101222'), OrderValidationFailed::class);
         $this->post($this->url($order), $this->buyer($order, ['revision' => $order->revision - 1]))->assertSessionHas('order_notice.type', 'conflict');
         $this->assertNull($order->refresh()->buyer_phone);
 
@@ -200,12 +232,12 @@ class OrderBuyerTest extends TestCase
     {
         $order = $this->giftOrder();
         $order->forceFill(['handover_status' => 'handed_over', 'lifecycle' => 'completed', 'stage' => OnlineOrder::STAGE_COMPLETED, 'closed_at' => now()])->save();
-        $this->actingAs($this->staff)->get(route('admin.orders.show', $order))->assertSee('id="pemesan"', false)->assertDontSee('data-buyer-form', false);
+        $this->actingAs($this->staff)->get(route('admin.orders.show', $order))->assertSee('id="pemesan"', false)->assertDontSee('name="buyer_name"', false);
         $this->post($this->url($order), $this->buyer($order, ['buyer_phone' => '080000000303']))
             ->assertSessionHas('order_notice.message', 'Pemesan tidak dapat diubah setelah pesanan diserahkan atau ditutup. Hubungi Super Admin.');
         $this->assertSame(self::BUYER_DIGITS, $order->refresh()->buyer_phone);
 
-        $this->actingAs($this->orderOwner)->get(route('admin.orders.show', $order))->assertSee('data-buyer-form', false);
+        $this->actingAs($this->orderOwner)->get(route('admin.orders.show', $order))->assertSee('name="buyer_name"', false);
         $this->post($this->url($order), $this->buyer($order, ['buyer_phone' => '080000000303']))->assertSessionHas('order_notice.type', 'success');
         $this->assertSame('6280000000303', $order->refresh()->buyer_phone);
         // Someone without the orders permission.
@@ -217,7 +249,7 @@ class OrderBuyerTest extends TestCase
         $order = $this->checkoutOrder(self::BUYER);
         // Anyone can type a member's number: only the number itself is shown, nothing of the member's balance.
         $this->actingAs($this->staff)->get(route('admin.orders.show', $order))->assertOk()
-            ->assertSeeInOrder(['Poin &amp; voucher member', 'Customer chat dari', '080000000101', '?', 'Ya', 'Bukan'], false)
+            ->assertSeeInOrder(['Poin &amp; voucher member', 'Customer chat dari', '0800-0000-0101', '?', 'Ya', 'Bukan'], false)
             ->assertDontSee('data-member-balance', false)->assertDontSee('name="points"', false);
         $this->post(route('admin.orders.v2.member-redemption', $order), ['revision' => $order->revision, 'points' => 10])
             ->assertSessionHas('order_notice.message', MemberRedemptions::NUMBER_UNPROVEN);
@@ -227,15 +259,54 @@ class OrderBuyerTest extends TestCase
         $order->refresh();
         $this->assertFalse($order->hasOtherBuyer());
         $this->assertSame('Nomor pemesan cocok dengan chat', $order->events()->where('kind', 'buyer_updated')->sole()->note);
-        $this->get(route('admin.orders.show', $order))->assertSee('data-member-balance', false)->assertDontSee('data-member-ask', false);
+        $this->get(route('admin.orders.show', $order))->assertSee('data-member-balance', false)->assertDontSee('Customer chat dari');
 
         // The checkout is still waiting for its confirmation: points already go on it.
         $this->assertSame('draft', $order->lifecycle);
         $this->post(route('admin.orders.v2.member-redemption', $order), ['revision' => $order->revision, 'points' => 40])->assertSessionHas('order_notice.type', 'success');
         $this->assertSame('-10000.00', $order->refresh()->memberRedemption()->amount);
 
-        // Somebody who is no member is not asked about.
+        // Somebody who is no member is not asked about; without an answer from the App nobody knows, so staff are asked.
         $this->get(route('admin.orders.show', $this->checkoutOrder(self::RECIPIENT)))->assertDontSee('data-member-redemption', false);
+        $this->get(route('admin.orders.show', $this->checkoutOrder(self::UNANSWERED)))->assertSeeInOrder(['Customer chat dari', '0800-0000-0505']);
+    }
+
+    public function test_a_gift_buyer_known_only_by_number_gets_the_members_name_once_the_chat_matches(): void
+    {
+        $this->review(425000);
+        $this->post(route('cart.checkout'), $this->form(['other_buyer' => '1', 'buyer_phone' => self::BUYER]))->assertSessionHasNoErrors();
+        $order = OnlineOrder::sole();
+        $this->actingAs($this->staff)->get(route('admin.orders.show', $order))->assertSee('Pemesan 080000000101 · Penerima UJI Penerima Sintetis')
+            ->assertSee('Isi nama pemesan dulu.')->assertDontSee('UJI Pemesan Sintetis');
+        $this->post($this->url($order), ['revision' => $order->revision, '_section' => 'poin-member', 'buyer_name' => '', 'buyer_phone' => $order->buyerPhone()])->assertSessionHas('order_notice.type', 'success');
+        // Ready to save, not saved by itself.
+        $this->get(route('admin.orders.show', $order))->assertSee('name="buyer_name" value="UJI Pemesan Sintetis"', false);
+        $this->assertNull($order->refresh()->buyer_name);
+    }
+
+    public function test_a_member_as_the_buyer_makes_the_paperbag_free(): void
+    {
+        $order = $this->v2Order('pickup', ['customer_name' => 'UJI Penerima Sintetis', 'customer_phone' => self::RECIPIENT, 'packaging' => 'paperbag']);
+        $total = (int) $order->customerTotal();
+        $this->actingAs($this->staff)->post($this->url($order), $this->buyer($order))->assertSessionHas('order_notice.message', 'Pemesan disimpan. Paperbag gratis.');
+        $this->assertSame($total - config('orders.paperbag_fee'), (int) $order->refresh()->customerTotal());
+        $this->post($this->url($order), $this->buyer($order, ['buyer_name' => 'UJI Nama Baru']))->assertSessionHas('order_notice.message', 'Pemesan disimpan.');
+    }
+
+    public function test_points_on_an_unconfirmed_checkout_stay_in_its_total(): void
+    {
+        $order = $this->checkoutOrder(self::BUYER);
+        $order = app(OnlineOrderDetails::class)->setBuyer($order, $order->revision, $this->staff, null, $order->buyerPhone());
+        $this->actingAs($this->staff)->post(route('admin.orders.v2.member-redemption', $order), ['revision' => $order->revision, 'points' => 40])->assertSessionHas('order_notice.type', 'success');
+        // The customer's own chat adds up as well.
+        $this->assertStringContainsString("Subtotal produk: Rp 425.000\nPoin & voucher member: -Rp 10.000\n", app(InquiryWhatsApp::class)->websiteOrderMessage($order->refresh()));
+
+        $order = app(OnlineOrderFulfillment::class)->confirmWebsiteOrder($order, $order->revision, OrderActor::user($this->staff));
+        $this->assertSame(['active', '415000.00', '-10000.00'], [$order->lifecycle, $order->customerTotal(), $order->memberRedemption()->amount]);
+        $this->post(route('admin.orders.v2.cancel', $order), ['revision' => $order->revision, 'reason' => 'Batal uji sintetis', 'refund_decision' => 'not_required'])->assertSessionHas('order_notice.type', 'success');
+        $this->assertSame('cancelled', $order->refresh()->lifecycle);
+        // The App gives them back when it reads the cancelled order; whose they were is still on it.
+        $this->assertTrue(MemberBenefits::sameNumber($order->memberRedemption()->details, $order->buyerPhone()));
     }
 
     public function test_points_on_the_order_keep_their_member(): void
@@ -251,7 +322,7 @@ class OrderBuyerTest extends TestCase
         // Another recipient does not touch the points either.
         $order = app(OnlineOrderDetails::class)->updateByAdmin($order, $order->revision, $this->staff, ['customer_name' => 'UJI Penerima Lain', 'customer_phone' => '080000000404']);
         $this->assertSame([self::BUYER_DIGITS, '080000000404'], [$order->buyer_phone, $order->customer_phone]);
-        $this->get(route('admin.orders.show', $order))->assertDontSee('data-member-number-changed', false);
+        $this->get(route('admin.orders.show', $order))->assertDontSee('data-member-number-changed', false)->assertSee('Diubah: nama penerima, nomor penerima');
 
         // Packed: the points can no longer go back, so the reason is another one.
         $order->forceFill(['preparation_status' => 'packed'])->save();
@@ -270,6 +341,7 @@ class OrderBuyerTest extends TestCase
         $order = app(OnlineOrderDetails::class)->setBuyer($order, $order->revision, $this->staff, null, $order->buyerPhone());
         $order = app(OnlineOrderDetails::class)->updateByAdmin($order, $order->revision, $this->staff, ['customer_name' => 'UJI Orang Lain', 'customer_phone' => self::RECIPIENT]);
         $this->assertSame([self::BUYER_DIGITS, 'UJI Penerima Sintetis', self::RECIPIENT], [$order->buyer_phone, $order->buyer_name, $order->customer_phone]);
+        $this->assertSame('Diubah: nama penerima, nomor penerima, nama pemesan, nomor pemesan', $order->events()->where('kind', 'details_updated')->sole()->note);
         $this->assertTrue(MemberBenefits::numberProven($order));
         // The buyer becomes the recipient again: one person, one number.
         $order = app(OnlineOrderDetails::class)->updateByAdmin($order, $order->revision, $this->staff, ['customer_phone' => '+6280000000101']);
@@ -281,11 +353,89 @@ class OrderBuyerTest extends TestCase
         $order = $requests->submit($order, ['customer_name' => 'UJI Penerima Baru', 'customer_phone' => self::RECIPIENT]);
         $order = $requests->approve($order, $order->revision, $this->staff, $order->changeRequests()->sole()->id);
         $this->assertSame([self::BUYER_DIGITS, 'UJI Orang Lain', self::RECIPIENT], [$order->buyer_phone, $order->buyer_name, $order->customer_phone]);
+        $this->assertSame(['Perubahan: nama penerima, nomor penerima', 'Disetujui: nama penerima, nomor penerima'], $order->events()->whereIn('kind', ['change_requested', 'change_approved'])->reorder('id')->pluck('note')->all());
 
         // Not matched with the chat yet: correcting the number corrects whose order it is.
         $typed = $this->checkoutOrder(self::BUYER);
         $typed = app(OnlineOrderDetails::class)->updateByAdmin($typed, $typed->revision, $this->staff, ['customer_phone' => self::RECIPIENT]);
         $this->assertSame([null, self::RECIPIENT], [$typed->buyer_phone, $typed->buyerPhone()]);
+    }
+
+    public function test_a_corrected_number_on_the_order_link_is_not_another_recipient(): void
+    {
+        $staffTyped = ['customer_name' => 'UJI Budi', 'customer_phone' => '081200550403'];
+        $submit = function (array $recipient) use ($staffTyped): OnlineOrder {
+            $order = $this->v2Order('pickup', $staffTyped);
+            $this->post(route('orders.customer.submit', $order->customer_token_encrypted), $recipient + ['fulfillment' => 'pickup', 'packaging' => 'no_paperbag', 'payment_preference' => 'transfer'])->assertSessionHasNoErrors();
+
+            return $order->refresh();
+        };
+        // The same name (also written longer), or a number one or two digits away: staff mistyped it. The wrong number gets no
+        // chats, points or stamps any more, and the one typed on the link proves nothing.
+        foreach ([['uji  Budi', '081277990812'], ['UJI Budi Santoso', '081277990812'], ['UJI Santoso', '081200550430']] as [$name, $phone]) {
+            $order = $submit(['customer_name' => $name, 'customer_phone' => $phone]);
+            $this->assertSame([null, '62'.substr($phone, 1)], [$order->buyer_phone, $this->served($order)->member->phone], $name);
+            $this->assertFalse(MemberBenefits::numberProven($order), $name);
+        }
+        // Someone else receives it: the number from the chat stays the buyer's. "Ibu Budi" is not "Budi".
+        $gift = $submit(['customer_name' => 'UJI Ibu Budi', 'customer_phone' => '081277990812']);
+        $this->assertSame(['UJI Budi', '6281200550403'], [$gift->buyer_name, $gift->buyer_phone]);
+        $this->assertTrue(MemberBenefits::numberProven($gift));
+        // 812… is 0812…: one person, never two.
+        $same = $submit(['customer_name' => 'UJI Orang Lain', 'customer_phone' => '812 0055 0403']);
+        $this->assertSame([null, true], [$same->buyer_phone, MemberBenefits::numberProven($same)]);
+
+        // After the payment it is a request, with the same rule.
+        $requests = app(OnlineOrderChangeRequests::class);
+        $approve = function (array $changes) use ($requests, $staffTyped): OnlineOrder {
+            $order = $requests->submit($this->paidV2Order('pickup', $staffTyped), $changes);
+
+            return $requests->approve($order, $order->revision, $this->staff, $order->changeRequests()->sole()->id);
+        };
+        $corrected = $approve(['customer_phone' => '081200550404']);
+        $this->assertSame([null, '081200550404', false], [$corrected->buyer_phone, $corrected->customer_phone, MemberBenefits::numberProven($corrected)]);
+        $gift = $approve(['customer_name' => 'UJI Siti', 'customer_phone' => '081277990812']);
+        $this->assertSame(['UJI Budi', '6281200550403', true], [$gift->buyer_name, $gift->buyer_phone, MemberBenefits::numberProven($gift)]);
+    }
+
+    public function test_an_approved_change_asks_the_app_before_the_order_is_locked(): void
+    {
+        // The order link has used up its few numbers; that limit is the customer's, not of the staff who approve.
+        config(['orders.member_benefits.checkout_numbers' => 0]);
+        $order = $this->v2Order('pickup', ['customer_name' => 'UJI Pemesan Sintetis', 'customer_phone' => '0800 0000 0109']);
+        $order->forceFill(['preparation_status' => 'preparing'])->save();
+        $requests = app(OnlineOrderChangeRequests::class);
+        $order = $requests->submit($order, ['customer_phone' => self::BUYER, 'packaging' => 'paperbag']);
+        $this->assertSame([], $this->asked);
+        // `app()` checks for every question that no order is locked.
+        $order = $requests->approve($order, $order->revision, $this->staff, $order->changeRequests()->sole()->id);
+        $this->assertSame([[self::BUYER_DIGITS], 'gold'], [$this->asked, $order->packaging_benefit]);
+    }
+
+    public function test_the_customer_staff_choose_for_a_new_order_is_its_buyer(): void
+    {
+        $this->v2Order(null);
+        $buyer = Customer::create(['name' => 'UJI Pemesan Sintetis', 'phone' => self::BUYER_DIGITS]);
+        $create = fn (?array $recipient): OnlineOrder => app(CreateOnlineOrder::class)->handle($this->staff, $this->orderLines, $recipient, null, ['customer_id' => $buyer->id])[0];
+        $recipient = ['customer_name' => 'UJI Penerima Sintetis', 'customer_phone' => self::RECIPIENT, 'fulfillment' => 'pickup', 'packaging' => 'paperbag'];
+
+        // Someone else receives it: the points, chats and the tier's free paperbag are the chosen customer's.
+        $gift = $create($recipient);
+        $this->assertSame(['UJI Pemesan Sintetis', self::BUYER_DIGITS, $buyer->id, 'gold'], [$gift->buyer_name, $gift->buyer_phone, $gift->customer_id, $gift->packaging_benefit]);
+        $this->assertSame(self::BUYER_DIGITS, $this->served($gift)->member->phone);
+        // For themselves: one person.
+        $this->assertFalse($create(['customer_name' => 'UJI Pemesan Sintetis', 'customer_phone' => self::BUYER] + $recipient)->hasOtherBuyer());
+
+        // The recipient comes later through the link; the chat with the link already goes to the customer.
+        $link = fn (OnlineOrder $order, array $data) => $this->post(route('orders.customer.submit', $order->customer_token_encrypted), $data + ['payment_preference' => 'transfer'] + $recipient)->assertSessionHasNoErrors();
+        $later = $create(null);
+        $page = $this->actingAs($this->staff)->get(route('admin.orders.show', $later))->assertOk()->assertSee('Pemesan UJI Pemesan Sintetis · Penerima belum diisi');
+        $this->assertStringContainsString('wa.me/'.self::BUYER_DIGITS, $page->getContent());
+        $link($later, []);
+        $this->assertSame([self::RECIPIENT, self::BUYER_DIGITS, true], [$later->refresh()->customer_phone, $later->buyer_phone, MemberBenefits::numberProven($later)]);
+        $own = $create(null);
+        $link($own, ['customer_name' => 'UJI Pemesan Sintetis', 'customer_phone' => self::BUYER]);
+        $this->assertSame([false, true], [$own->refresh()->hasOtherBuyer(), MemberBenefits::numberProven($own)]);
     }
 
     public function test_the_order_belongs_to_the_buyers_customer_record(): void
@@ -299,6 +449,9 @@ class OrderBuyerTest extends TestCase
         $order->forceFill(['fulfillment' => 'intercity', 'address' => 'Jl. Sintetis No. 9'])->save();
         app(RememberCustomer::class)->rememberAddress($order);
         $this->assertSame(0, $buyer->addresses()->count());
+        // Nor offered: the buyer's own addresses are not where this parcel goes.
+        $buyer->addresses()->create(['type' => 'intercity', 'label' => 'Rumah Sintetis', 'address' => 'Jl. Pemesan No. 1', 'postcode' => '94111']);
+        $this->actingAs($this->staff)->get(route('admin.orders.show', $order))->assertSee('id="pelanggan"', false)->assertDontSee('Rumah Sintetis')->assertDontSee('Simpan alamat ini sebagai');
 
         // Known only by number: linked to a customer who has it, never a new one without a name.
         $this->review(425000);
@@ -306,7 +459,7 @@ class OrderBuyerTest extends TestCase
         $unknown = OnlineOrder::latest('id')->first();
         $this->actingAs($this->staff)->post(route('admin.orders.v2.confirm-website', $unknown), ['revision' => $unknown->revision])->assertSessionHas('order_notice.type', 'success');
         $this->assertNull($unknown->refresh()->customer_id);
-        $this->get(route('admin.orders.show', $unknown))->assertSee('Nama belum diisi · 080000000303')->assertDontSee('Simpan sebagai pelanggan baru');
+        $this->get(route('admin.orders.show', $unknown))->assertSee('Nama belum diisi · 080000000303')->assertSee('Isi nama pemesan dulu.')->assertDontSee('Simpan sebagai pelanggan baru');
     }
 
     public function test_removing_a_customers_data_covers_what_they_ordered_and_what_was_sent_to_them(): void
@@ -322,6 +475,32 @@ class OrderBuyerTest extends TestCase
         // Then the buyer asks.
         app(AnonymizeCustomer::class)->handle($order->customer, $this->orderOwner);
         $this->assertSame([null, null, null], [$order->refresh()->buyer_phone, $order->buyer_name, $order->member_phone_proof]);
+
+        // Someone known only by number when they ordered a gift, and a customer since.
+        $this->review(425000);
+        $this->post(route('cart.checkout'), $this->form(['other_buyer' => '1', 'buyer_phone' => '080000000303']))->assertSessionHasNoErrors();
+        $unlinked = OnlineOrder::latest('id')->first();
+        $later = Customer::create(['name' => 'UJI Pemesan Nomor', 'phone' => '6280000000303']);
+        $this->assertThrows(fn () => app(AnonymizeCustomer::class)->handle($later, $this->orderOwner), OrderActionNotAllowed::class, 'masih punya pesanan yang berjalan');
+        $unlinked->forceFill(['lifecycle' => 'completed', 'stage' => OnlineOrder::STAGE_COMPLETED, 'closed_at' => now()])->save();
+        app(AnonymizeCustomer::class)->handle($later, $this->orderOwner);
+        $this->assertSame([null, null], [$unlinked->refresh()->buyer_phone, $unlinked->customer_phone]);
+        $this->assertNull($this->served($unlinked)->member->phone);
+    }
+
+    public function test_a_recipient_who_was_first_taken_for_the_customer_leaves_no_name_behind(): void
+    {
+        // The recipient was linked before the buyer was known: the history names nobody, and an older note goes with them.
+        $order = $this->v2Order('pickup', ['customer_name' => 'UJI Penerima Sintetis', 'customer_phone' => self::RECIPIENT]);
+        $recipient = $order->customer;
+        $this->assertSame('Pelanggan baru tersimpan', $order->events()->where('kind', 'customer_linked')->sole()->note);
+        $order->events()->where('kind', 'customer_linked')->update(['note' => 'Pelanggan baru tersimpan: UJI Penerima Sintetis']);
+        $order = app(OnlineOrderDetails::class)->setBuyer($order, $order->revision, $this->staff, 'UJI Pemesan Sintetis', self::BUYER);
+        $order->forceFill(['lifecycle' => 'completed', 'stage' => OnlineOrder::STAGE_COMPLETED, 'closed_at' => now()])->save();
+
+        app(AnonymizeCustomer::class)->handle($recipient, $this->orderOwner);
+        $this->assertSame([AnonymizeCustomer::NAME, 'Pelanggan baru tersimpan'], $order->events()->where('kind', 'customer_linked')->pluck('note')->all());
+        $this->assertSame([self::BUYER_DIGITS, 'UJI Pemesan Sintetis'], [$order->refresh()->buyer_phone, $order->customer->name]);
     }
 
     /** An order staff made for the buyer from the chat, sent to somebody else. */
@@ -378,10 +557,15 @@ class OrderBuyerTest extends TestCase
 
     private function app(HttpRequest $request)
     {
+        // Only the test's own transaction: the App is never asked while an order is locked.
+        $this->assertSame(1, DB::transactionLevel(), $request->url());
         $body = json_decode($request->body() ?: '[]', true) ?? [];
         $member = ($body['phone'] ?? null) === self::BUYER_DIGITS;
         if (str_ends_with($request->url(), '/members/benefits')) {
             $this->asked[] = $body['phone'];
+            if ($body['phone'] === PhoneNumber::normalize(self::UNANSWERED)) {
+                return Http::response('', 503);
+            }
 
             return Http::response(['data' => ['member' => $member, 'tier' => $member ? 'gold' : null,
                 'free_local_shipping' => ['eligible' => $member, 'min_spend' => $member ? 300000 : null], 'free_paperbag' => ['eligible' => $member, 'min_spend' => $member ? 300000 : null]]]);

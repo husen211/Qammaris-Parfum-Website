@@ -211,21 +211,24 @@ class StaffOrderMemberOngkirTest extends TestCase
         $this->assertNull($order->fresh()->shipping_fee);
         config(['orders.member_benefits.enabled' => true]);
 
+        // The same name with another number is a corrected number, not another recipient: it is not known to be the member's.
+        $this->post(route('orders.customer.submit', $token), $form + ['customer_phone' => '080055550202'])
+            ->assertSessionHasErrors(['shipping_option' => 'Gratis ongkir hanya untuk nomor HP member di pesanan ini.']);
         // MEMBER-03: staff took the number from the chat, so the member keeps the benefit and sends it to someone else.
-        $this->post(route('orders.customer.submit', $token), $form + ['customer_phone' => '080000000202'])->assertSessionHasNoErrors();
+        $this->post(route('orders.customer.submit', $token), ['customer_name' => 'UJI Penerima Lain', 'customer_phone' => '080055550202'] + $form)->assertSessionHasNoErrors();
         $order->refresh();
         $this->assertSame(['0.00', 'added_to_transfer', 'customer_link', 'Benefit Gold'], [$order->shipping_fee, $order->shipping_payer, $order->shipping_quote['chosen_by'], $order->shippingBenefitLabel()]);
-        $this->assertSame(['080000000202', '6280000000101'], [$order->customer_phone, $order->buyer_phone]);
+        $this->assertSame(['080055550202', '6280000000101'], [$order->customer_phone, $order->buyer_phone]);
 
         // QC review: an order staff made for a non-member stays theirs when its link names a member as the recipient, so it
         // is never free automatically: not on the link again, not on the staff page, not with a typed ongkir.
         Cache::flush();
-        $this->strangers = ['6280000000202'];
-        $other = $this->v2Order('local_delivery', ['customer_name' => 'UJI Bukan Member', 'customer_phone' => '0800 0000 0202', 'location_url' => self::PIN]);
+        $this->strangers = ['6280055550202'];
+        $other = $this->v2Order('local_delivery', ['customer_name' => 'UJI Bukan Member', 'customer_phone' => '0800 5555 0202', 'location_url' => self::PIN]);
         $paidOption = $quote($other->customer_token_encrypted)['gosend'];
         $this->assertSame([17000, null], [$paidOption['charged'], $paidOption['benefit']]);
         $this->post(route('orders.customer.submit', $other->customer_token_encrypted), ['shipping_option' => $paidOption['id'], 'customer_phone' => self::PHONE] + $form)->assertSessionHasNoErrors();
-        $this->assertSame(['6280000000101', '6280000000202', '17000.00'], [PhoneNumber::normalize($other->refresh()->customer_phone), $other->buyer_phone, $other->shipping_fee]);
+        $this->assertSame(['6280000000101', '6280055550202', '17000.00'], [PhoneNumber::normalize($other->refresh()->customer_phone), $other->buyer_phone, $other->shipping_fee]);
         $this->assertFalse($other->events()->where('kind', 'customer_number_set')->exists(), 'whose order it is did not change');
         Cache::flush();
         $this->member = $this->answer('diamond');

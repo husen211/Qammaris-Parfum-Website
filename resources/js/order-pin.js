@@ -106,7 +106,7 @@ function setup(root, choose) {
         if (!map || !guard.allows()) return;
         const [latitude, longitude] = map.center();
         if (latitude < area.south || latitude > area.north || longitude < area.west || longitude > area.east) {
-            message.textContent = 'Titik antar harus di Palu dan sekitarnya. Geser peta ke lokasi Anda.';
+            message.textContent = 'Titik antar harus di Palu dan sekitarnya. Geser peta ke alamat tujuan.';
 
             return;
         }

@@ -22,6 +22,7 @@ test('Ambil di toko replaces the address and has no courier line; staff-priced o
     assert.deepEqual(recap({ name: 'Siti', phone: '0812', address: 'Jl. Lama', kind: 'pickup', charged: 0 }), { buyer: null, recipient: 'Siti · 0812', address: 'Ambil di toko', shipping: null });
     // MEMBER-03: "Kirim ke orang lain" also shows the customer's own number.
     assert.equal(recap({ name: 'Siti', phone: '0812', buyer: '800 0000 0101' }).buyer, '+62 800 0000 0101');
+    for (const same of ['0800 0000 0101', '800-0000-0101', '+6280000000101']) assert.equal(recap({ name: 'Siti', phone: '800 0000 0101', buyer: same }).buyer, null, 'one number is said once');
     assert.equal(recap({ kind: 'manual', courier: '' }).shipping, 'Ongkir dikonfirmasi admin');
     assert.equal(recap({ kind: 'jnt', courier: 'J&T', charged: null }).shipping, 'J&T');
     // MEMBER-01: an ongkir of 0 reads "Gratis", like the courier card.

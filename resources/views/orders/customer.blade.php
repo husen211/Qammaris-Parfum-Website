@@ -60,7 +60,7 @@
                 @php($tripStatus = $order->handover_status === 'handed_over' && in_array($courierTrip['status'] ?? null, ['confirmed', 'scheduled', 'allocated', 'picking_up'], true) ? 'picked' : ($courierTrip['status'] ?? null))
                 <h2 id="courier-title" class="mt-1 text-base font-semibold text-brand-black">{{ match ($tripStatus) {
                     'allocated', 'picking_up' => 'Driver menuju toko untuk mengambil pesanan',
-                    'picked', 'in_transit' => 'Pesanan dalam perjalanan ke alamat Anda',
+                    'picked', 'in_transit' => $order->hasOtherBuyer() ? 'Pesanan dalam perjalanan ke penerima' : 'Pesanan dalam perjalanan ke alamat Anda',
                     'dropping_off' => 'Driver hampir sampai',
                     'on_hold' => 'Pengiriman ditahan sementara. Admin akan menghubungi Anda.',
                     'return_in_transit', 'returned' => 'Pesanan dikembalikan ke toko. Admin akan menghubungi Anda.',
@@ -100,8 +100,8 @@
                         <span>Dalam pengiriman kurir dalam kota</span>
                     @endif
                 </p>
-                <p class="mt-1 text-sm leading-6 text-gray-700">Sudah sampai di tangan Anda?</p>
-                <button type="submit" class="mt-3 flex min-h-14 w-full items-center justify-center bg-brand-black px-4 text-sm font-semibold uppercase tracking-widest text-white [touch-action:manipulation] active:bg-gray-700 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black disabled:bg-gray-500">Pesanan sudah saya terima</button>
+                <p class="mt-1 text-sm leading-6 text-gray-700">{{ $order->hasOtherBuyer() ? 'Sudah sampai ke penerima?' : 'Sudah sampai di tangan Anda?' }}</p>
+                <button type="submit" class="mt-3 flex min-h-14 w-full items-center justify-center bg-brand-black px-4 text-sm font-semibold uppercase tracking-widest text-white [touch-action:manipulation] active:bg-gray-700 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black disabled:bg-gray-500">{{ $order->hasOtherBuyer() ? 'Pesanan sudah diterima' : 'Pesanan sudah saya terima' }}</button>
             </form>
         @endif
 
@@ -350,7 +350,7 @@
                 </div>
 
                 <div>
-                    <label for="customer_phone" class="block text-base font-medium text-brand-black">Nomor HP / WhatsApp</label>
+                    <label for="customer_phone" class="block text-base font-medium text-brand-black">Nomor HP penerima</label>
                     <input id="customer_phone" name="customer_phone" type="tel" inputmode="tel" value="{{ old('customer_phone', $order->customer_phone) }}" required maxlength="25" autocomplete="tel" aria-invalid="{{ $errors->has('customer_phone') ? 'true' : 'false' }}" aria-describedby="{{ $describedBy('customer_phone', 'phone-help') }}" class="{{ $fieldClass }}">
                     <p id="phone-help" class="mt-2 text-sm text-gray-600">Contoh: 0812 3456 7890</p>
                     @error('customer_phone') <p id="customer_phone-error" class="mt-2 text-sm text-red-700">{{ $message }}</p> @enderror
@@ -508,7 +508,7 @@
                             <button type="button" data-open-map class="inline-flex min-h-11 items-center text-sm font-semibold text-brand-black underline underline-offset-4">Ubah titik</button>
                         </div>
                     @else
-                        <p class="mt-1 text-sm leading-6 text-gray-700">Pasang titik di peta supaya kurir langsung ke lokasi Anda.</p>
+                        <p class="mt-1 text-sm leading-6 text-gray-700">Pasang titik di peta supaya kurir langsung ke alamat tujuan.</p>
                         <button type="button" data-open-map class="mt-3 flex min-h-14 w-full items-center justify-center gap-2 bg-[#0D3F33] px-4 text-sm font-semibold uppercase tracking-widest text-white [touch-action:manipulation] active:bg-[#0a2f26] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black">
                             <svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
                             Tentukan titik di peta
@@ -528,7 +528,7 @@
             @elseif ($locationUrl && $order->stepIndex() < $order->stepIndex('shipped') && $order->stage !== 'cancelled')
                 <section class="mt-6 border-l-4 border-brand-gold bg-[#FAF8F3] p-4" aria-labelledby="location-title">
                     <h2 id="location-title" class="text-base font-semibold text-brand-black">Kirim Sharelok</h2>
-                    <p class="mt-1 text-sm leading-6 text-gray-700">Supaya kurir tepat sampai ke lokasi Anda.</p>
+                    <p class="mt-1 text-sm leading-6 text-gray-700">Supaya kurir tepat sampai ke alamat tujuan.</p>
                     <a href="{{ $locationUrl }}" target="_blank" rel="noopener noreferrer" class="mt-3 flex min-h-14 w-full items-center justify-center bg-[#0D3F33] px-4 text-sm font-semibold uppercase tracking-widest text-white [touch-action:manipulation] active:bg-[#0a2f26] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black">Kirim Sharelok</a>
                 </section>
             @endif
@@ -543,12 +543,12 @@
                     <h2 id="recipient-title" class="text-base font-semibold text-brand-black">Data penerima</h2>
                     <dl class="mt-3 space-y-2 text-base">
                         <div><dt class="text-sm text-gray-600">Nama</dt><dd class="break-words">{{ $order->customer_name }}</dd></div>
-                        <div><dt class="text-sm text-gray-600">Nomor HP</dt><dd>{{ $order->customer_phone }}</dd></div>
+                        <div><dt class="text-sm text-gray-600">Nomor HP</dt><dd>{{ \App\Support\PhoneNumber::local($order->customer_phone) }}</dd></div>
                         <div><dt class="text-sm text-gray-600">Cara menerima</dt><dd>{{ ($order->source === 'website' && $order->created_by === null ? (config('orders.checkout_deliveries')[$order->fulfillment]['label'] ?? null) : null) ?? \App\Models\OnlineOrder::FULFILLMENTS[$order->fulfillment] ?? '-' }}</dd></div>
                         @if ($order->address)<div><dt class="text-sm text-gray-600">Alamat</dt><dd class="break-words">{{ implode(', ', array_filter([$order->address, $order->subdistrict, $order->district])) }}{{ $order->postcode ? ' '.$order->postcode : '' }}</dd></div>@endif
-                        @if ($order->hasOtherBuyer())<div data-order-buyer><dt class="text-sm text-gray-600">Pemesan</dt><dd class="break-words">{{ implode(' · ', array_filter([$order->buyer_name, \App\Support\PhoneNumber::local($order->buyer_phone)])) }}</dd></div>@endif
                         <div><dt class="text-sm text-gray-600">Paperbag</dt><dd>{{ \App\Models\OnlineOrder::PACKAGING[$order->packaging] ?? '-' }}</dd></div>
                         @if ($order->payment_preference)<div><dt class="text-sm text-gray-600">Pembayaran</dt><dd>{{ config('orders.payment_preferences')[$order->payment_preference] ?? $order->payment_preference }}</dd></div>@endif
+                        @if ($order->hasOtherBuyer())<div data-order-buyer><dt class="text-sm text-gray-600">Pemesan</dt><dd class="break-words">{{ implode(' · ', array_filter([$order->buyer_name, \App\Support\PhoneNumber::local($order->buyer_phone)])) }}</dd></div>@endif
                         @if ($order->customer_note)<div><dt class="text-sm text-gray-600">Catatan</dt><dd class="break-words">{{ $order->customer_note }}</dd></div>@endif
                     </dl>
                     @if ($pendingChange)

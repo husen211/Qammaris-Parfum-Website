@@ -7,16 +7,18 @@ export function phoneText(value) {
 }
 
 const rupiah = (value) => 'Rp ' + new Intl.NumberFormat('id-ID').format(value);
+/** 812…, 0812…, 62812… and +62812… are one number. */
+const numberKey = (value) => String(value ?? '').replace(/\D/g, '').replace(/^(?:62|0)/, '');
 
 /**
  * The recap on step 2: who receives it, where (or "Ambil di toko") and which courier at which ongkir; with "Kirim ke
- * orang lain" also the customer's own number.
+ * orang lain" also the customer's own number, unless it is the recipient's number.
  * @param {{name?: string, phone?: string, buyer?: string, address?: string, area?: string, kind?: string, courier?: string, charged?: number|null}} form
  */
 export function recap({ name = '', phone = '', buyer = '', address = '', area = '', kind = '', courier = '', charged = null }) {
     const pickup = kind === 'pickup';
     return {
-        buyer: phoneText(buyer) || null,
+        buyer: numberKey(buyer) === numberKey(phone) ? null : phoneText(buyer) || null,
         recipient: [name.trim(), phoneText(phone)].filter(Boolean).join(' · '),
         address: pickup ? 'Ambil di toko' : [address.trim(), area.trim()].filter(Boolean).join(', '),
         shipping: pickup ? null

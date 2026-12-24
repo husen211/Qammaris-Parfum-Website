@@ -72,11 +72,12 @@ class AdminOnlineOrderController extends Controller
         };
         if ($search !== '') {
             $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search).'%';
-            // MEMBER-03: the buyer's number is kept as 62…, so 08… looks for the digits after it.
-            $digits = preg_match('/^[\d\s+().-]+$/', $search) ? preg_replace('/^(?:0|62)/', '', preg_replace('/\D+/', '', $search)) : '';
+            // MEMBER-03: numbers are kept as 0812…, 62812… or +62812…, so a whole number is looked up without that start.
+            $digits = preg_match('/^[\d\s+().-]+$/', $search) ? preg_replace('/\D+/', '', $search) : '';
+            $digits = strlen($digits) >= 8 ? preg_replace('/^(?:0|62)/', '', $digits) : $digits;
             $query->where(fn ($inner) => $inner->where('code', 'like', $like)->orWhere('customer_name', 'like', $like)
                 ->orWhere('customer_phone', 'like', $like)->orWhere('buyer_name', 'like', $like)
-                ->when(strlen($digits) >= 4, fn ($number) => $number->orWhere('buyer_phone', 'like', '%'.$digits.'%')));
+                ->when(strlen($digits) >= 4, fn ($number) => $number->orWhere('buyer_phone', 'like', '%'.$digits.'%')->orWhere('customer_phone', 'like', '%'.$digits.'%')));
         }
 
         // ADM-02: the order pages' back link returns to this exact list (tab, search, page).

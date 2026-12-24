@@ -80,7 +80,7 @@ final class OnlineOrderMessages
             $local && $order->courier_booking_responsibility === 'customer' => '*Pesanan online '.$order->code.' — KURIR DIPESAN CUSTOMER*',
             default => '*Pesanan online '.$order->code.'*',
         }];
-        $lines[] = 'Nama: '.$this->text($order->customer_name ?? '(belum diisi customer)');
+        $lines[] = ($order->hasOtherBuyer() ? 'Penerima: ' : 'Nama: ').$this->text($order->customer_name ?? '(belum diisi customer)');
         $lines[] = 'Pesanan: '.$order->items->map(fn (OnlineOrderItem $item) => $this->text($item->label()).' '.$item->quantity.'x')->implode(', ');
         $lines[] = 'Kemasan: '.(OnlineOrder::PACKAGING[$order->packaging] ?? '-');
         if ($storeBooks || $order->fulfillment === 'intercity') {

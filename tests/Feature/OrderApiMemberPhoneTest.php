@@ -86,9 +86,9 @@ class OrderApiMemberPhoneTest extends TestCase
     {
         // MEMBER-03: staff took the number from the chat, so it stays the buyer's when the link names another recipient.
         $order = $this->v2Order('local_delivery', ['customer_phone' => self::PHONE, 'location_url' => self::PIN]);
-        $this->submitOnLink($order, self::OTHER);
+        $this->submitOnLink($order, '0800 5555 0202');
         $data = $this->served($order->refresh());
-        $this->assertSame(['080000000202', self::MEMBER], [$data->fulfillment->recipient->phone, $data->member->phone]);
+        $this->assertSame(['080055550202', self::MEMBER], [$data->fulfillment->recipient->phone, $data->member->phone]);
 
         $order = app(OnlineOrderDetails::class)->updateByAdmin($order, $order->revision, $this->orderOwner, ['customer_phone' => self::PHONE]);
         $this->assertSame(self::MEMBER, $this->served($order)->member->phone);

@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests\Orders;
 
+use App\Http\Requests\Cart\CheckoutRequest;
 use App\Models\OnlineOrder;
+use App\Support\PhoneNumber;
 use Illuminate\Validation\Rule;
 
 /** Customer detail rules shared by the customer link and the admin forms. */
@@ -12,7 +14,7 @@ trait OnlineOrderDetailRules
     {
         return [
             'customer_name' => [$required, 'string', 'min:2', 'max:100'],
-            'customer_phone' => [$required, 'string', 'regex:/^\+?[0-9]{8,15}$/'],
+            'customer_phone' => [$required, 'string', 'regex:'.PhoneNumber::TYPED_PATTERN],
             'fulfillment' => [$required, Rule::in(array_keys(OnlineOrder::FULFILLMENTS))],
             // Local deliveries use the WhatsApp location; only intercity shipping needs the full address.
             'address' => ['nullable', 'string', 'max:500', 'required_if:fulfillment,intercity', 'min:'.($this->input('fulfillment') === 'intercity' ? 15 : 3)],
@@ -29,7 +31,8 @@ trait OnlineOrderDetailRules
             $value = $this->input($field);
             if (is_string($value)) {
                 $value = trim(preg_replace('/\s+/u', ' ', $value) ?? '');
-                $value = $field === 'customer_phone' ? preg_replace('/[\s().-]/', '', $value) : $value;
+                // MEMBER-03: 812… is 0812…, as at the checkout, so one person never counts as two.
+                $value = $field === 'customer_phone' ? CheckoutRequest::phone($value) : $value;
                 $values[$field] = $value === '' ? null : $value;
             }
         }

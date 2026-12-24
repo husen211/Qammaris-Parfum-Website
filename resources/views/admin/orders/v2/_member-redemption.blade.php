@@ -29,9 +29,9 @@
             @csrf {!! $hidden('poin-member') !!}
             <input type="hidden" name="buyer_name" value="{{ $order->buyer_name }}">
             <input type="hidden" name="buyer_phone" value="{{ $order->buyerPhone() }}">
-            <p class="w-full text-gray-700">Customer chat dari <span class="font-medium tabular-nums text-gray-900">{{ \App\Support\PhoneNumber::local($order->buyerPhone()) }}</span>?</p>
+            <p class="w-full text-gray-700">Customer chat dari <span class="font-medium tabular-nums text-gray-900">{{ \App\Support\PhoneNumber::grouped($order->buyerPhone()) }}</span>?</p>
             <button class="{{ $secondary }} min-w-24" data-busy-label="Menyimpan…">Ya</button>
-            <a href="#pemesan" class="{{ $secondary }} min-w-24" data-open-section="pemesan">Bukan</a>
+            <a href="#pemesan" class="{{ $secondary }} min-w-24" data-open-section="pemesan" data-member-ask-no>Bukan</a>
         </form>
     @endif
 

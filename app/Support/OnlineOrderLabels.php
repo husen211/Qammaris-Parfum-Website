@@ -131,6 +131,22 @@ final class OnlineOrderLabels
         'member_redeem_released' => 'melepas poin & voucher member',
     ];
 
+    /** Order columns in the words of the order page; null: follows another change, so it is not named. */
+    private const FIELDS = [
+        'customer_name' => 'nama penerima', 'customer_phone' => 'nomor penerima', 'buyer_name' => 'nama pemesan', 'buyer_phone' => 'nomor pemesan',
+        'fulfillment' => 'cara menerima', 'address' => 'alamat', 'postcode' => 'kode pos', 'wilayah_kode' => 'daerah', 'location_url' => 'titik antar',
+        'packaging' => 'paperbag', 'customer_note' => 'catatan customer', 'staff_note' => 'catatan staf', 'recorded_in_majoo' => 'catatan kasir',
+        'shipping_fee' => 'ongkir', 'shipping_payer' => 'pembayar ongkir', 'shipping_quote' => 'pilihan kurir', 'driver_funding' => 'dana driver',
+        'customer_id' => 'pelanggan', 'customer_address_id' => null, 'member_phone_proof' => null, 'district' => null, 'subdistrict' => null,
+        'shipping_estimate' => null, 'shipping_estimate_source' => null,
+    ];
+
+    /** @param  list<string>  $columns */
+    public static function fields(array $columns): string
+    {
+        return implode(', ', array_filter(array_map(fn (string $column) => array_key_exists($column, self::FIELDS) ? self::FIELDS[$column] : $column, $columns)));
+    }
+
     public static function event(OnlineOrderEvent $event): string
     {
         return self::EVENTS[$event->kind] ?? $event->kind;

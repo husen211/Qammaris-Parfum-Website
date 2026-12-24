@@ -33,10 +33,12 @@ final class AnonymizeCustomer
                 return;
             }
             $bought = OnlineOrder::where('customer_id', $customer->id)->lockForUpdate()->get();
-            // MEMBER-03: an order someone else sent to this customer holds their data as the recipient only.
-            $received = OnlineOrder::whereNotNull('buyer_phone')->where(fn ($query) => $query->whereNull('customer_id')->orWhere('customer_id', '!=', $customer->id))
-                ->lockForUpdate()->get()->filter(fn (OnlineOrder $order) => PhoneNumber::normalize($order->customer_phone) === $customer->phone);
-            $orders = $bought->concat($received);
+            // MEMBER-03: orders with two people can hold this customer without being linked to them: as the recipient, or as a
+            // buyer known only by number. Found first and then locked, so the other orders stay free.
+            $others = OnlineOrder::whereNotNull('buyer_phone')->where(fn ($query) => $query->whereNull('customer_id')->orWhere('customer_id', '!=', $customer->id))
+                ->get(['id', 'customer_phone', 'buyer_phone'])
+                ->filter(fn (OnlineOrder $order) => in_array($customer->phone, [$order->buyer_phone, PhoneNumber::normalize($order->customer_phone)], true));
+            $orders = $bought->concat(OnlineOrder::whereKey($others->modelKeys())->lockForUpdate()->get());
             if ($orders->contains(fn (OnlineOrder $order) => ! in_array($order->lifecycle, ['completed', 'cancelled'], true))) {
                 throw new OrderActionNotAllowed('Pelanggan ini masih punya pesanan yang berjalan. Selesaikan atau batalkan dulu, lalu hapus datanya.');
             }
@@ -50,10 +52,14 @@ final class AnonymizeCustomer
                     'customer_name' => self::NAME, 'customer_phone' => null, 'address' => null, 'postcode' => null, 'district' => null,
                     'subdistrict' => null, 'wilayah_kode' => null, 'location_url' => null, 'customer_note' => null, 'customer_address_id' => null,
                 ]);
-                if ($order->customer_id === $customer->id) {
+                $linked = $order->events()->where('kind', 'customer_linked');
+                if ($order->customer_id === $customer->id || $order->buyer_phone === $customer->phone) {
                     $order->forceFill(['buyer_name' => null, 'buyer_phone' => null, 'member_phone_proof' => null]);
-                    $order->events()->where('kind', 'customer_linked')->update(['note' => self::NAME]);
+                } else {
+                    // The buyer's own note stays; an older one can name the recipient, from before the buyer was recorded.
+                    $linked->where('note', 'like', '%'.addcslashes($customer->name, '%_\\'));
                 }
+                $linked->update(['note' => self::NAME]);
                 $order->revision++;
                 $order->save();
                 $order->events()->create(['kind' => 'customer_anonymized', 'stage' => $order->stage, 'actor_type' => 'admin', 'actor_user_id' => $actor->id, 'note' => 'Data pelanggan dihapus atas permintaan']);

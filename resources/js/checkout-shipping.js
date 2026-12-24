@@ -334,6 +334,8 @@ function setup(root) {
     };
 
     const startLocation = async () => {
+        // MEMBER-03: sent to someone else, so the customer's own location is not offered first ("Lokasi saya" stays on the map).
+        if (form.querySelector('[data-other-buyer]')?.checked) return openMap(null);
         const step = locationStep(await permission());
         if (step === 'ask') {
             openDialog(locationDialog);

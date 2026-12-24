@@ -9,7 +9,9 @@ use App\Exceptions\OrderValidationFailed;
 use App\Models\OnlineOrder;
 use App\Models\User;
 use App\Support\CustomerOrderHistory;
+use App\Support\OnlineOrderLabels;
 use App\Support\OnlineOrderMoney;
+use App\Support\PhoneNumber;
 use App\Support\Rupiah;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
@@ -56,9 +58,9 @@ class OnlineOrderDetails
         $this->mutateV2($order, null, null, function (OnlineOrder $order) use ($details, $pin): bool {
             // ORD-10: decided on the stored order, before the form changes the delivery choice.
             $setsShippingPayment = $order->customerSetsShippingPayment();
-            // MEMBER-03: the form asks for the recipient; a number staff took from the chat stays the buyer's.
+            // MEMBER-03: the form asks for the recipient; a number staff took from the chat stays the buyer's when it is someone else.
             $memberPhone = MemberBenefits::memberPhone($order);
-            $buyerKnown = MemberBenefits::numberProven($order);
+            $buyerKnown = MemberBenefits::namesAnotherRecipient($order, $details);
             $order->fill(array_intersect_key($details, array_flip(self::CUSTOMER_FIELDS)));
             $order->keepBuyerApart($buyerKnown);
             if ($shipping = $details['shipping'] ?? null) {
@@ -167,8 +169,10 @@ class OnlineOrderDetails
         }
 
         return $this->mutateV2($order, $revision, $actor, function (OnlineOrder $order) use ($actor, $data): bool {
+            // MEMBER-03: points on the order stay with the member who gave them, also when the parcel now goes to someone else.
+            $buyerKnown = MemberBenefits::holdsBuyersPoints($order);
             $order->fill(array_intersect_key($data, array_flip(self::ADMIN_FIELDS)));
-            $order->keepBuyerApart();
+            $order->keepBuyerApart($buyerKnown);
             // MEMBER-01 step 4: an ongkir typed for a member's order staff made is not charged.
             $benefit = $order->isDirty(['shipping_fee', 'shipping_payer']) ? $this->members->waiveTypedFee($order, ShippingQuotes::orderItems($order)) : null;
             if (! Gate::forUser($actor)->allows('orders.finance')) {
@@ -216,7 +220,7 @@ class OnlineOrderDetails
             $shipping = $order->isDirty('shipping_fee')
                 ? ' · ongkir '.($order->getOriginal('shipping_fee') === null ? '-' : Rupiah::format((string) $order->getOriginal('shipping_fee'))).' → '.($order->shipping_fee === null ? '-' : Rupiah::format((string) $order->shipping_fee))
                 : '';
-            $this->orderEvent($order, $actor, 'details_updated', 'Diubah: '.implode(', ', array_keys($order->getDirty())).$shipping.($benefit ? ' · gratis ('.$benefit.')' : ''));
+            $this->orderEvent($order, $actor, 'details_updated', 'Diubah: '.OnlineOrderLabels::fields(array_keys($order->getDirty())).$shipping.($benefit ? ' · gratis ('.$benefit.')' : ''));
             if ($droppedPrice) {
                 $this->orderEvent($order, $actor, 'details_updated', 'Titik antar dipindah: ongkir kurir instan perlu dihitung lagi');
             }
@@ -242,6 +246,9 @@ class OnlineOrderDetails
     public function setBuyer(OnlineOrder $order, int $revision, User $actor, ?string $name, ?string $phone): OnlineOrder
     {
         abort_unless($actor->exists && Gate::forUser($actor)->allows('orders.manage'), 403);
+        if ($phone !== null && PhoneNumber::normalize($phone) === null) {
+            throw new OrderValidationFailed('Isi nomor WhatsApp yang valid, misalnya 08…', ['buyer_phone' => 'Tidak valid']);
+        }
         $buyer = ['buyer_name' => $phone === null ? null : $name, 'buyer_phone' => $phone];
         // The App is asked before the order is locked; inside, the answer comes from the cache.
         $this->members->primePaperbag($order, $buyer);
@@ -257,7 +264,8 @@ class OnlineOrderDetails
             if ($after === null) {
                 throw new OrderValidationFailed('Isi nomor WhatsApp pemesan.', ['buyer_phone' => 'Wajib']);
             }
-            if ($after !== $before && $order->holdsMemberRedemption()) {
+            // Points stay with their member: any other number has to wait for Lepas.
+            if ($after !== $before && $order->holdsMemberRedemption() && ! MemberBenefits::sameNumber($order->memberRedemption()?->details ?? [], $after)) {
                 throw new InvalidOrderTransition(MemberRedemptions::releaseRefusal($order) === null ? MemberRedemptions::LOCKS_BUYER : MemberRedemptions::LOCKS_BUYER_FOR_GOOD);
             }
             $order->member_phone_proof = MemberBenefits::phoneHash($after);

@@ -18,14 +18,14 @@
     @error('customer_name') <p id="customer_name-error" class="mt-2 text-sm text-red-700">{{ $message }}</p> @enderror
 </div>
 <div>
-    <label for="customer_phone" class="block text-sm font-medium text-brand-black">Nomor HP <span aria-hidden="true">*</span></label>
+    <label for="customer_phone" class="block text-sm font-medium text-brand-black">Nomor HP penerima <span aria-hidden="true">*</span></label>
     <div class="mt-2 flex">
         <span aria-hidden="true" class="flex min-h-12 shrink-0 items-center gap-2 border border-r-0 border-gray-300 bg-[#FAF8F3] px-3 text-base text-gray-700"><x-icon name="phone" class="h-5 w-5 text-gray-500" />+62</span>
         <input id="customer_phone" name="customer_phone" type="tel" inputmode="tel" value="{{ old('customer_phone') }}" required maxlength="25" autocomplete="tel" placeholder="812 xxxx xxxx"
             aria-describedby="phone-help{{ $errors->has('customer_phone') ? ' customer_phone-error' : '' }}" aria-invalid="{{ $errors->has('customer_phone') ? 'true' : 'false' }}"
             class="{{ str_replace('mt-2 ', '', $recipientField) }} min-w-0 flex-1 focus:relative">
     </div>
-    <p id="phone-help" class="mt-2 text-xs text-gray-500">Nomor WhatsApp, boleh diawali 08.</p>
+    <p id="phone-help" class="mt-2 text-xs text-gray-500"><span data-recipient-orders @if (old('other_buyer')) hidden @endif>Nomor WhatsApp, boleh diawali 08.</span><span data-recipient-apart @unless (old('other_buyer')) hidden @endunless>Boleh diawali 08.</span></p>
     @error('customer_phone') <p id="customer_phone-error" class="mt-2 text-sm text-red-700">{{ $message }}</p> @enderror
     @if ($savesOrder ?? false)
         <label class="mt-2 inline-flex min-h-11 cursor-pointer items-center gap-3 text-base text-brand-black [touch-action:manipulation] [-webkit-tap-highlight-color:transparent]">

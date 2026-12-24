@@ -68,6 +68,54 @@ class MemberBenefits
     }
 
     /**
+     * MEMBER-03: whether the recipient a customer sends (order link, change request) is someone else than the known buyer,
+     * who then stays the buyer. A corrected number is not another recipient: it replaces the wrong one everywhere, or a
+     * stranger would keep getting this order's chats and points.
+     *
+     * @param  array<string, mixed>  $recipient  the changed fields; what is missing stays as it is
+     */
+    public static function namesAnotherRecipient(OnlineOrder $order, array $recipient): bool
+    {
+        return self::holdsBuyersPoints($order) || (self::numberProven($order) && self::someoneElse($order->customer_name, self::memberPhone($order),
+            $recipient['customer_name'] ?? $order->customer_name, $recipient['customer_phone'] ?? $order->customer_phone));
+    }
+
+    /**
+     * MEMBER-03: points or vouchers of the order's own member number are on it (or asked for), so that member stays the
+     * buyer whoever receives the parcel. Asked before the recipient changes.
+     */
+    public static function holdsBuyersPoints(OnlineOrder $order): bool
+    {
+        $row = $order->memberRedemption();
+
+        return $row === null ? $order->member_redemption_pending !== null : self::sameNumber($row->details ?? [], $order->buyerPhone());
+    }
+
+    /**
+     * Two people, or one whose data was corrected: the same name (also written longer, "Budi" and "Budi Santoso") or a
+     * number at most two digits away is one person. A name that is not known says nothing; then only the number counts.
+     */
+    public static function someoneElse(?string $name, ?string $phone, ?string $otherName, ?string $otherPhone): bool
+    {
+        [$name, $otherName] = array_map(fn (?string $value): string => mb_strtolower(trim(preg_replace('/\s+/u', ' ', (string) $value) ?? '')).' ', [$name, $otherName]);
+        if ($name !== ' ' && $otherName !== ' ' && (str_starts_with($name, $otherName) || str_starts_with($otherName, $name))) {
+            return false;
+        }
+
+        return levenshtein((string) PhoneNumber::normalize($phone), (string) PhoneNumber::normalize($otherPhone)) > 2;
+    }
+
+    /** The member number an order will have once these changes are saved (`$byCustomer`: the recipient a customer sent). */
+    public static function memberPhoneAfter(OnlineOrder $order, array $changes, bool $byCustomer = false): ?string
+    {
+        $after = (new OnlineOrder)->setRawAttributes($order->getAttributes(), true)
+            ->fill(array_intersect_key($changes, array_flip(['customer_name', 'customer_phone', 'buyer_name', 'buyer_phone'])));
+        $after->keepBuyerApart($byCustomer ? self::namesAnotherRecipient($order, $changes) : self::holdsBuyersPoints($order));
+
+        return self::memberPhone($after);
+    }
+
+    /**
      * The App's answer for a number, reused for a few minutes. The cache key is a keyed hash, so the number itself is
      * not a key in the cache store.
      *
@@ -328,14 +376,12 @@ class MemberBenefits
      * order asks a few different numbers, like a checkout.
      *
      * @param  array<string, mixed>  $changes  the packaging and numbers about to be saved, when they are part of the change
+     * @param  bool  $byCustomer  sent on the order link
+     * @param  bool  $approved  a customer's change request that staff approve: the same recipient form, without the link's few numbers
      */
-    public function primePaperbag(OnlineOrder $order, array $changes = [], bool $byCustomer = false): void
+    public function primePaperbag(OnlineOrder $order, array $changes = [], bool $byCustomer = false, bool $approved = false): void
     {
-        // The member number as it will be saved: what a customer sends is only the recipient's when the buyer is known.
-        $after = (new OnlineOrder)->setRawAttributes($order->getAttributes(), true)
-            ->fill(array_intersect_key($changes, array_flip(['customer_name', 'customer_phone', 'buyer_name', 'buyer_phone'])));
-        $after->keepBuyerApart($byCustomer && self::numberProven($order));
-        $phone = self::memberPhone($after);
+        $phone = self::memberPhoneAfter($order, $changes, $byCustomer || $approved);
         if (self::enabled() && ($changes['packaging'] ?? $order->packaging) === 'paperbag'
             && (! $byCustomer || $this->checkoutMayAsk($phone, self::linkKey($order)))) {
             $this->lookup($phone);

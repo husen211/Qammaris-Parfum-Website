@@ -39,7 +39,8 @@ final class RememberCustomer
         $order->customer_address_id = null;
         $order->events()->create([
             'kind' => 'customer_linked', 'stage' => $order->stage, 'actor_type' => $actorType ?? ($actor ? 'admin' : 'customer'), 'actor_user_id' => $actor?->id,
-            'note' => Str::limit(($created ? 'Pelanggan baru tersimpan: ' : 'Pelanggan: ').$customer->name, 197),
+            // MEMBER-03: without the name. When the buyer is recorded later, the first one linked here was only the recipient.
+            'note' => $created ? 'Pelanggan baru tersimpan' : 'Pelanggan lama, nomornya sama',
         ]);
 
         return $customer;

@@ -49,7 +49,7 @@
                 'bg-red-100 text-red-800' => $order->lifecycle === 'cancelled'])>{{ OnlineOrderLabels::LIFECYCLE[$order->lifecycle] }}</span>
             @if ($queue && $order->lifecycle === 'active')<span class="{{ $chip }} bg-gray-100 text-gray-800">{{ OnlineOrderLabels::QUEUE[$queue] }}</span>@endif
         </div>
-        <p class="mt-1 text-sm text-gray-600">@if ($order->hasOtherBuyer())Pemesan {{ $order->buyer_name ?? PhoneNumber::local($order->buyer_phone) }} · Penerima {{ $order->customer_name ?? 'belum diisi' }}@else{{ $order->customer_name ?? 'Menunggu data customer' }}@endif · {{ $rp($totalCents) }} · {{ CreateOnlineOrder::SOURCES[$order->source] ?? $order->source }}</p>
+        <p class="mt-1 text-sm text-gray-600">@if ($buyerLabel = $order->otherBuyerLabel())Pemesan {{ $buyerLabel }} · Penerima {{ $order->customer_name ?? 'belum diisi' }}@else{{ $order->customer_name ?? 'Menunggu data customer' }}@endif · {{ $rp($totalCents) }} · {{ CreateOnlineOrder::SOURCES[$order->source] ?? $order->source }}</p>
         <ul class="mt-2 flex flex-wrap gap-1.5" aria-label="Tanda pesanan">
             <li class="{{ $chip }} {{ $order->payment_status === 'paid' ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-900' }}">{{ OnlineOrderLabels::PAYMENT[$order->payment_status] }}</li>
             @if ($order->refund_status === 'needs_reconciliation')<li class="{{ $chip }} bg-red-100 text-red-800">Perlu rekonsiliasi</li>@endif
@@ -350,7 +350,7 @@
             {{-- MEMBER-03 (Owner 2026-12-24): who ordered. Chats, points and order notices are theirs; the parcel goes to the recipient below. --}}
             <details id="pemesan" class="{{ $card }}" @if ($isOpen('pemesan')) open @endif data-buyer>
                 <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2">
-                    <span class="min-w-0"><span class="block text-base font-semibold text-gray-900">Pemesan @if ($memberTier ?? null)<span class="ml-1 text-sm font-medium text-amber-800" data-member-tier>{{ $memberTier }}</span>@endif</span><span class="block truncate text-sm text-gray-600" data-buyer-summary>{{ match (true) {
+                    <span class="min-w-0"><span class="block text-base font-semibold text-gray-900">Pemesan @if ($memberTier ?? null)<span class="ml-1 text-sm font-medium text-amber-800" data-member-tier>{{ $memberTier }}</span>@endif</span><span class="block break-words text-sm text-gray-600" data-buyer-summary>{{ match (true) {
                         $order->hasOtherBuyer() => ($order->buyer_name ?? 'Nama belum diisi').' · '.PhoneNumber::local($order->buyer_phone),
                         $order->customer_phone !== null => 'Sama dengan penerima',
                         default => 'Belum diisi',
@@ -362,11 +362,11 @@
                 @if ($buyerEditable)
                     <form method="POST" action="{{ route('admin.orders.v2.buyer', $order) }}" class="mt-3 space-y-3" data-buyer-form>
                         @csrf {!! $hidden('pemesan') !!}
-                        <label class="block text-sm font-medium text-gray-700">Nama pemesan<input name="buyer_name" value="{{ old('buyer_name', $order->buyer_name) }}" required minlength="2" maxlength="100" autocomplete="off" class="{{ $input }}"></label>
+                        <label class="block text-sm font-medium text-gray-700">Nama pemesan<input name="buyer_name" value="{{ old('buyer_name', $order->buyer_name ?? ($order->hasOtherBuyer() ? ($memberBox['wallet']['name'] ?? null) : null)) }}" required minlength="2" maxlength="100" autocomplete="off" class="{{ $input }}"></label>
                         <label class="block text-sm font-medium text-gray-700">Nomor WhatsApp<input name="buyer_phone" type="tel" inputmode="tel" value="{{ old('buyer_phone', $order->hasOtherBuyer() ? PhoneNumber::local($order->buyer_phone) : null) }}" required maxlength="25" autocomplete="off" placeholder="08xx xxxx xxxx" class="{{ $input }}"></label>
                         <button class="{{ $primary }} sm:w-full" data-busy-label="Menyimpan…">Simpan pemesan</button>
                         @if ($order->hasOtherBuyer() && $order->customer_phone !== null)
-                            <button name="same" value="1" formnovalidate class="{{ $secondary }} w-full" data-busy-label="Menyimpan…" data-buyer-same>Sama dengan penerima</button>
+                            <button name="same" value="1" formnovalidate class="{{ $secondary }} w-full" data-busy-label="Menyimpan…" data-confirm="Hapus pemesan {{ $order->buyer_name ?? PhoneNumber::local($order->buyer_phone) }}?" data-buyer-same>Sama dengan penerima</button>
                         @endif
                     </form>
                 @endif
@@ -375,7 +375,7 @@
             {{-- Editable recipient details. --}}
             <details id="detail" class="{{ $card }}" @if ($isOpen('detail')) open @endif>
                 <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2">
-                    <span class="min-w-0"><span class="block text-base font-semibold text-gray-900">Data penerima</span><span class="block truncate text-sm text-gray-600">{{ $order->customer_name ? $order->customer_name.' · '.$order->customer_phone : 'Belum diisi' }}</span></span>
+                    <span class="min-w-0"><span class="block text-base font-semibold text-gray-900">Data penerima</span><span class="block truncate text-sm text-gray-600">{{ $order->customer_name ? $order->customer_name.' · '.PhoneNumber::local($order->customer_phone) : 'Belum diisi' }}</span></span>
                     @include('admin.orders.v2._chevron')
                 </summary>
                 <form method="POST" action="{{ route('admin.orders.v2.details', $order) }}" class="mt-3 space-y-4">
@@ -401,7 +401,8 @@
                 </summary>
                 @include('admin.orders.v2._notice', ['section' => 'pelanggan'])
                 @if ($order->customer)
-                    @if ($order->customer->addresses->isNotEmpty() && $open && $pending)
+                    {{-- MEMBER-03: a parcel for someone else has no place among the customer's own addresses. --}}
+                    @if ($order->customer->addresses->isNotEmpty() && $open && $pending && ! $order->hasOtherBuyer())
                         <form method="POST" action="{{ route('admin.orders.v2.customer.address.use', $order) }}" class="mt-3 space-y-2">
                             @csrf {!! $hidden('pelanggan') !!}
                             <p class="text-sm font-medium text-gray-700">Alamat tersimpan</p>
@@ -412,7 +413,7 @@
                             @endforeach
                         </form>
                     @endif
-                    @if ($order->address && in_array($order->fulfillment, ['local_delivery', 'intercity'], true) && ! $order->customer_address_id)
+                    @if ($order->address && in_array($order->fulfillment, ['local_delivery', 'intercity'], true) && ! $order->customer_address_id && ! $order->hasOtherBuyer())
                         <form method="POST" action="{{ route('admin.orders.v2.customer.address', $order) }}" class="mt-3 flex flex-wrap items-end gap-2">
                             @csrf {!! $hidden('pelanggan') !!}
                             <label class="min-w-0 flex-1 text-sm font-medium text-gray-700">Simpan alamat ini sebagai<input name="label" required maxlength="40" placeholder="Rumah / Kantor" class="{{ $input }}"></label>
@@ -431,6 +432,8 @@
                             @csrf {!! $hidden('pelanggan') !!}
                             <button class="{{ $quiet }}" data-busy-label="…">Simpan sebagai pelanggan baru</button>
                         </form>
+                    @elseif ($order->buyerPhone())
+                        <p class="mt-2 text-sm text-gray-600" data-customer-needs-name>Isi nama pemesan dulu.</p>
                     @endif
                 @endif
             </details>
@@ -496,6 +499,16 @@
     const openTarget = (id) => document.getElementById(id)?.closest('details')?.setAttribute('open', '');
     document.querySelectorAll('[data-open-section]').forEach((link) => link.addEventListener('click', () => openTarget(link.dataset.openSection)));
     if (location.hash.length > 1) openTarget(decodeURIComponent(location.hash.slice(1)));
+    // A refused form comes back without a #section: show what is wrong instead of the top of the page.
+    document.querySelector('details [data-order-notice="error"]')?.scrollIntoView({ block: 'center' });
+    // MEMBER-03: "Bukan" means the number is wrong, so the right one is typed next.
+    document.querySelector('[data-member-ask-no]')?.addEventListener('click', (event) => {
+        const phone = document.querySelector('[data-buyer-form] [name="buyer_phone"]');
+        if (!phone) return;
+        event.preventDefault();
+        phone.value = '';
+        phone.focus();
+    });
     // Native share sheet (WhatsApp, Telegram, SMS, …) only where the browser supports it; never required.
     document.querySelectorAll('[data-share]').forEach((button) => {
         if (typeof navigator.share !== 'function') return;

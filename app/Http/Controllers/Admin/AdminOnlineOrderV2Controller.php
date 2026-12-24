@@ -206,7 +206,7 @@ class AdminOnlineOrderV2Controller extends Controller
         }
         $data = $request->validate([
             'revision' => ['required', 'integer'],
-            'buyer_phone' => ['exclude_with:same', 'required', 'string', 'regex:/^\+?[0-9]{8,15}$/'],
+            'buyer_phone' => ['exclude_with:same', 'required', 'string', 'regex:'.PhoneNumber::TYPED_PATTERN],
             'buyer_name' => ['exclude_with:same', $matched ? 'nullable' : 'required', 'string', 'min:2', 'max:100'],
         ], [
             'buyer_name.required' => 'Isi nama pemesan.', 'buyer_name.min' => 'Nama pemesan minimal :min karakter.',
@@ -215,7 +215,9 @@ class AdminOnlineOrderV2Controller extends Controller
 
         return $this->attempt($order, $matched ? 'poin-member' : 'pemesan',
             fn () => $this->details->setBuyer($order, (int) $data['revision'], $request->user(), $data['buyer_name'] ?? null, $data['buyer_phone'] ?? null),
-            $matched ? 'Nomor pemesan cocok.' : 'Pemesan disimpan.');
+            // PAPERBAG-01: a member as the buyer can make the paperbag free, so the total moves with them.
+            fn (OnlineOrder $saved) => ($matched ? 'Nomor pemesan cocok.' : 'Pemesan disimpan.')
+                .($order->packaging_benefit === null && $saved->packaging_benefit !== null ? ' Paperbag gratis.' : ''));
     }
 
     public function regenerateCustomerLink(Request $request, OnlineOrder $order): RedirectResponse
@@ -649,8 +651,9 @@ class AdminOnlineOrderV2Controller extends Controller
         }
         // With the switch off only what an order already holds is shown, so it can still be given back.
         $applyRefusal = MemberRedemptions::applyRefusal($order);
+        // No answer from the App: ask as well, else staff would read it as "no member".
         $askNumber = $row === null && $pending === null && $applyRefusal === MemberRedemptions::NUMBER_UNPROVEN
-            && (app(MemberBenefits::class)->lookup($order->buyerPhone())['member'] ?? false);
+            && (app(MemberBenefits::class)->lookup($order->buyerPhone())['member'] ?? MemberBenefits::enabled());
         if ($row === null && $pending === null && ! $askNumber && $applyRefusal !== null) {
             return null;
         }
@@ -735,13 +738,14 @@ class AdminOnlineOrderV2Controller extends Controller
             $this->rupiah($data['refund_due'], true), $this->rupiah($data['already_refunded'], true), $data['note']), 'Rekonsiliasi disimpan.');
     }
 
-    private function attempt(OnlineOrder $order, string $section, Closure $change, string $success): RedirectResponse
+    /** @param  string|Closure  $success  the message, or a closure that writes it from what the change returned */
+    private function attempt(OnlineOrder $order, string $section, Closure $change, string|Closure $success): RedirectResponse
     {
         // Shown inside the section the page jumps back to, so the result is visible on a phone without scrolling.
         $target = route('admin.orders.show', $order).'#'.$section;
         $notice = fn (string $type, string $message) => ['section' => $section, 'type' => $type, 'message' => $message];
         try {
-            $change();
+            $result = $change();
         } catch (OrderRevisionConflict) {
             return redirect()->to($target)->with('order_notice', $notice('conflict', 'Pesanan ini baru saja diubah oleh orang lain atau di tab lain. Data terbaru sudah ditampilkan — periksa dulu, lalu ulangi bila masih perlu.'));
         } catch (OrderValidationFailed $invalid) {
@@ -750,7 +754,7 @@ class AdminOnlineOrderV2Controller extends Controller
             return redirect()->to($target)->withInput()->with('order_notice', $notice('error', $rejected->getMessage()));
         }
 
-        return redirect()->to($target)->with('order_notice', $notice('success', $success));
+        return redirect()->to($target)->with('order_notice', $notice('success', is_string($success) ? $success : $success($result)));
     }
 
     private const COST_RULES = ['cost_amount' => ['nullable', 'string', 'max:15'], 'cost_payer' => ['nullable', 'string', 'max:70']];

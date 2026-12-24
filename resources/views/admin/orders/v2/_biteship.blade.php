@@ -40,7 +40,7 @@
                     @if ($driverPhone)<a href="tel:{{ preg_replace('/[^0-9+]/', '', $driverPhone) }}" class="{{ $secondary }} w-full" data-biteship-call-driver>Telepon driver</a>@endif
                     @if ($customerUpdateUrl)<a href="{{ $customerUpdateUrl }}" target="_blank" rel="noopener noreferrer" class="{{ $secondary }} col-span-2 w-full gap-2" data-biteship-tell-customer data-whatsapp-button><x-icon name="whatsapp" class="text-[1.2rem] text-[#128C7E]" /> Kabari customer + link lacak</a>@endif
                 </div>
-                <p class="mt-1 text-xs text-gray-500">Nomor driver dari Gojek/Grab bisa nomor samaran: bila WhatsApp tidak tersambung, telepon. Driver juga menerima nomor customer dan nomor admin toko.</p>
+                <p class="mt-1 text-xs text-gray-500">Nomor driver dari Gojek/Grab bisa nomor samaran: bila WhatsApp tidak tersambung, telepon. Driver juga menerima nomor penerima dan nomor admin toko.</p>
             @endif
         @else
             <p class="mt-2 text-sm text-gray-600">Driver belum ditemukan. Status berubah sendiri saat Biteship mengabari.</p>

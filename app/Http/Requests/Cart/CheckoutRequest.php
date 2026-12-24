@@ -6,6 +6,7 @@ use App\Actions\Orders\ShippingQuotes;
 use App\Models\OnlineOrder;
 use App\Support\DeliveryPin;
 use App\Support\PaymentMethods;
+use App\Support\PhoneNumber;
 use App\Support\Wilayah;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -32,7 +33,7 @@ class CheckoutRequest extends FormRequest
     {
         $rules = [
             'customer_name' => ['required', 'string', 'min:2', 'max:100'],
-            'customer_phone' => ['required', 'string', 'regex:/^\+?[0-9]{8,15}$/'],
+            'customer_phone' => ['required', 'string', 'regex:'.PhoneNumber::TYPED_PATTERN],
             'customer_address' => ['required', 'string', 'min:15', 'max:500'],
             'customer_postcode' => ['nullable', 'string', 'regex:/^[0-9]{5}$/'],
             'customer_note' => ['nullable', 'string', 'max:300'],
@@ -48,7 +49,7 @@ class CheckoutRequest extends FormRequest
         return array_replace($rules, [
             // MEMBER-03: "Kirim ke orang lain" asks for the customer's own number next to the recipient's.
             'other_buyer' => ['nullable', 'boolean'],
-            'buyer_phone' => ['exclude_unless:other_buyer,1', 'required', 'string', 'regex:/^\+?[0-9]{8,15}$/'],
+            'buyer_phone' => ['exclude_unless:other_buyer,1', 'required', 'string', 'regex:'.PhoneNumber::TYPED_PATTERN],
             'delivery' => ['required', 'string', 'in:'.implode(',', array_keys(config('orders.checkout_deliveries')))],
             // Pickup needs no address; delivery addresses are checked like before.
             'customer_address' => ['exclude_if:delivery,pickup', 'required', 'string', 'min:10', 'max:500'],

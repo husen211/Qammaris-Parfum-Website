@@ -314,6 +314,17 @@ class OnlineOrder extends Model
         return $this->buyer_phone ?? $this->customer_phone;
     }
 
+    /** What to call the buyer next to the recipient's name: a name or a number, null when it would repeat the recipient. */
+    public function otherBuyerLabel(): ?string
+    {
+        $name = trim((string) $this->buyer_name);
+
+        return match (true) {
+            ! $this->hasOtherBuyer(), $name !== '' && mb_strtolower($name) === mb_strtolower(trim((string) $this->customer_name)) => null,
+            default => $name !== '' ? $name : PhoneNumber::local($this->buyer_phone),
+        };
+    }
+
     /** Null while only the buyer's number is known. */
     public function buyerName(): ?string
     {

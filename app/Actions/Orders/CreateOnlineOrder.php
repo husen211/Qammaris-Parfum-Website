@@ -44,7 +44,7 @@ class CreateOnlineOrder
         }
         $this->rejectRepeatedSubmission($actor, $submissionToken);
         // PAPERBAG-01: the App is asked before the order is written; inside, the answer comes from the cache.
-        app(MemberBenefits::class)->primePaperbag(new OnlineOrder, $customer ?? []);
+        app(MemberBenefits::class)->primePaperbag(new OnlineOrder, ($customer ?? []) + ['buyer_phone' => Customer::whereKey($options['customer_id'] ?? null)->value('phone')]);
 
         try {
             return $this->create($actor, $lines, $customer, $submissionToken, $options);
@@ -115,6 +115,8 @@ class CreateOnlineOrder
 
             if ($repeatCustomer !== null) {
                 $order->customer_id = $repeatCustomer->id;
+                // MEMBER-03: the chosen customer ordered. The recipient, typed now or on the link, can be someone else.
+                $order->fill(['buyer_name' => $repeatCustomer->name, 'buyer_phone' => $repeatCustomer->phone]);
                 $order->customer_address_id = $address?->id;
                 $address?->forceFill(['last_used_at' => now()])->save();
                 $order->save();
