@@ -17,7 +17,7 @@
                 <span data-member-wait class="text-balance">Kirim pesannya, lalu kembali ke sini.</span>
                 <span data-member-late hidden>Belum masuk. Pastikan pesannya terkirim.</span>
             </p>
-            <p data-member-when="hidden" hidden data-member-say class="mt-1 text-balance text-sm leading-5 text-gray-700">Nomor Anda tidak terbaca, jadi poin belum bisa dipakai.</p>
+            <p data-member-when="hidden" hidden data-member-say class="mt-1 text-sm leading-5 text-gray-700">Nomor Anda tidak terbaca.</p>
             <p data-member-when="expired" hidden data-member-say class="mt-1 text-sm leading-5 text-gray-700">Waktunya habis.</p>
             <p data-member-when="unavailable" hidden data-member-say class="mt-1 text-sm leading-5 text-gray-700">Belum bisa dicek.</p>
         </div>
