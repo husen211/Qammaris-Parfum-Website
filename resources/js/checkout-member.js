@@ -6,8 +6,8 @@ import { blockedBy, cardState, draftOf, keptPicks, linkOf, ordersForAnother, pic
 import { phoneText, STEP_SETTLE_MS } from './checkout-steps/logic.js';
 
 const TAPPED = 'qammaris-member-code';
-/** Remembered in place of a code: "Ganti nomor" was pressed, and the server has not said yet that it forgot the proven number. */
-const GIVEN_UP = 'given-up';
+/** Remembered in place of a code, with the number after it: "Ganti nomor" was pressed and the server has not answered yet. */
+const GIVEN_UP = 'given-up:';
 const LATE_MS = 30000;
 const ANSWER_LIMIT_MS = 12000;
 
@@ -48,10 +48,10 @@ function setup(form, card) {
     const late = () => Date.now() - seenSince > LATE_MS;
     const usable = () => link !== null && link.staleAt > Date.now();
 
-    // The code WhatsApp was opened with, or GIVEN_UP; it outlives a reload (private browsing may refuse the storage).
+    // The code WhatsApp was opened with, or the number given up; it outlives a reload (private browsing may refuse the storage).
     let code = null;
     try { code = sessionStorage.getItem(TAPPED); } catch { /* only for this page then */ }
-    const givenUp = () => code === GIVEN_UP;
+    const givenUp = () => (code?.startsWith(GIVEN_UP) ? code.slice(GIVEN_UP.length) : null);
     const tapped = () => (givenUp() ? null : code);
     const remember = (value) => {
         code = value;
@@ -92,7 +92,7 @@ function setup(form, card) {
     const start = () => {
         startedAt = Date.now();
 
-        return ask(card.dataset.start, { fresh: givenUp() });
+        return ask(card.dataset.start, { given_up: givenUp() });
     };
     // The request of "Ganti nomor" can get lost; then every next question is that one again, never one about the old number.
     const status = () => (givenUp() ? start() : ask(card.dataset.status));
@@ -212,7 +212,7 @@ function setup(form, card) {
         status();
     });
     part('change').addEventListener('click', () => {
-        remember(GIVEN_UP);
+        remember(GIVEN_UP + answer.phone);
         releaseBuyer();
         usesPoints = true;
         answer = { state: 'ready' };

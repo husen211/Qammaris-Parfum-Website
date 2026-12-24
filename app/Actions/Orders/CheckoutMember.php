@@ -116,22 +116,26 @@ class CheckoutMember
         if ($key === null || ! is_array($typed)) {
             return false;
         }
-        $at = is_int($at) ? $at : 0;
-        $behind = (self::stored($key, 'draft')['at'] ?? 0) - $at;
-        if ($behind <= 0 || $behind > self::LATE_MS) {
-            self::store($key, 'draft', ['at' => $at, 'typed' => self::typed($typed)]);
-        }
+        $draft = ['at' => is_int($at) ? $at : 0, 'typed' => self::typed($typed)];
+        // One at a time: two that come in together would both compare with the one before. The page sends a refused one again.
+        self::locked($key, 'draft', function () use ($key, $draft): void {
+            $behind = (self::stored($key, 'draft')['at'] ?? 0) - $draft['at'];
+            if ($behind <= 0 || $behind > self::LATE_MS) {
+                self::store($key, 'draft', $draft);
+            }
+        });
 
         return true;
     }
 
     /**
-     * The code to send: the running one, or a new one when it ends within five minutes. `$fresh` ("Ganti nomor") always means a
-     * new one, and the number proven so far is forgotten.
+     * The code to send: the running one, or a new one when it ends within five minutes.
      *
+     * @param  mixed  $givenUp  the proven number the customer no longer wants ("Ganti nomor"). The page may send it twice or late, so
+     *                          only that number is forgotten, never one proven since
      * @return array<string, mixed> the `state` for the card on the page, with what it shows
      */
-    public function start(mixed $token, bool $fresh = false): array
+    public function start(mixed $token, mixed $givenUp = null): array
     {
         $key = self::openCheckout($token);
         if ($key === null) {
@@ -139,7 +143,7 @@ class CheckoutMember
         }
         try {
             // One at a time: two starts of one checkout end with the same code.
-            $record = self::locked($key, fn (): ?array => $this->withCode($key, $fresh));
+            $record = self::locked($key, 'proof', fn (): ?array => $this->withCode($key, $givenUp));
 
             return $record === null ? ['state' => 'off'] : $this->answer($key, $record);
         } catch (RuntimeException|LockTimeoutException $failure) {
@@ -228,22 +232,17 @@ class CheckoutMember
     }
 
     /** Under the checkout's lock: its record with a code that can be sent, or null when the App makes none now. */
-    private function withCode(string $key, bool $fresh): ?array
+    private function withCode(string $key, mixed $givenUp): ?array
     {
         $record = self::stored($key, 'proof');
         $now = now()->getTimestamp();
-        $newest = Arr::last($record['proofs'] ?? []);
-        $usable = $record !== null && ($fresh
-            // Pressed twice: what the first press made is new enough, and both answers name the same code.
-            ? $record['state'] === 'waiting' && $newest['pressed'] > $now - 10
-            : $record['phone'] !== null || ($record['state'] !== 'expired' && $newest['until'] - $now > self::CODE_LEFT));
-        if ($usable) {
-            return $record;
-        }
-        if ($fresh) {
+        if ($givenUp !== null && ($record['phone'] ?? null) === $givenUp) {
             // Also when the App does not answer below: the customer no longer wants that number.
             Cache::forget(self::name($key, 'proof'));
             $record = null;
+        }
+        if ($record !== null && ($record['phone'] !== null || ($record['state'] !== 'expired' && Arr::last($record['proofs'])['until'] - $now > self::CODE_LEFT))) {
+            return $record;
         }
         $proof = $this->app->createPhoneProof();
         if ($proof === null) {
@@ -253,7 +252,7 @@ class CheckoutMember
         $running = array_values(array_filter($record['proofs'] ?? [], fn (array $old): bool => $old['until'] > $now));
 
         return self::store($key, 'proof', [
-            'proofs' => [...array_slice($running, -1), $proof + ['pressed' => $fresh ? $now : 0]],
+            'proofs' => [...array_slice($running, -1), $proof],
             'state' => 'waiting', 'phone' => null, 'seen' => now()->getTimestampMs(),
         ]);
     }
@@ -307,7 +306,7 @@ class CheckoutMember
             $asking->release();
         }
 
-        return self::locked($key, function () use ($key, $record, $sent): ?array {
+        return self::locked($key, 'proof', function () use ($key, $record, $sent): ?array {
             $now = self::stored($key, 'proof');
 
             return $now !== null && $now['proofs'] === $record['proofs'] && $now['phone'] === null
@@ -316,7 +315,7 @@ class CheckoutMember
     }
 
     /**
-     * @param  list<array{id: string, code: string, until: int, pressed: int}>  $proofs
+     * @param  list<array{id: string, code: string, until: int}>  $proofs
      * @return array{state: string, phone: ?string}
      */
     private function sent(array $proofs): array
@@ -451,9 +450,9 @@ class CheckoutMember
         return new Encrypter(hex2bin(self::hash('seal', $key)), 'AES-256-CBC');
     }
 
-    private static function locked(string $key, Closure $change): ?array
+    private static function locked(string $key, string $part, Closure $change): ?array
     {
-        return Cache::lock(self::name($key, 'lock'), 10)->block(8, $change);
+        return Cache::lock(self::name($key, $part.'-lock'), 10)->block(8, $change);
     }
 
     /** Only the form's own fields, as the browser would have posted them (a box without its tick posts nothing), and the step it was on. */

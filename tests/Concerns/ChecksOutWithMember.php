@@ -108,9 +108,10 @@ trait ChecksOutWithMember
         return $this->withSession(['cart' => $entries])->get(route('cart.checkout.show'))->assertOk()->viewData('memberPoints');
     }
 
-    protected function startMember(string $token, bool $fresh = false): TestResponse
+    /** `$givenUp`: "Ganti nomor" while the card shows this number. */
+    protected function startMember(string $token, ?string $givenUp = null): TestResponse
     {
-        return $this->postJson(route('cart.checkout.member'), ['token' => $token, 'fresh' => $fresh]);
+        return $this->postJson(route('cart.checkout.member'), ['token' => $token, 'given_up' => $givenUp]);
     }
 
     protected function memberStatus(string $token): TestResponse

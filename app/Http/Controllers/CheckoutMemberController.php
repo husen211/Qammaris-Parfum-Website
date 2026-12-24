@@ -13,7 +13,7 @@ class CheckoutMemberController extends Controller
 
     public function start(Request $request): JsonResponse
     {
-        return $this->answer($this->member->start($request->input('token'), $request->boolean('fresh')));
+        return $this->answer($this->member->start($request->input('token'), $request->input('given_up')));
     }
 
     public function status(Request $request): JsonResponse

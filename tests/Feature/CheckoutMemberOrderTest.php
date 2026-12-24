@@ -359,7 +359,7 @@ class CheckoutMemberOrderTest extends TestCase
         $this->assertSame(0, OnlineOrder::count());
 
         // Ganti nomor: the Gold member buys for somebody else.
-        $this->chat($this->startMember($this->token, fresh: true)->json('code'), self::MEMBER);
+        $this->chat($this->startMember($this->token, givenUp: self::OTHER_MEMBER)->json('code'), self::MEMBER);
         $this->travel(2)->seconds();
         $this->memberStatus($this->token)->assertJson(['state' => 'member']);
         $this->pesan(['shipping_option' => $gold['id']] + $delivery)->assertSessionHasNoErrors()->assertSessionMissing('error');
@@ -381,7 +381,7 @@ class CheckoutMemberOrderTest extends TestCase
         $this->assertSame('Benefit Gold', $this->postJson(route('cart.checkout.paperbag'), ['phone' => '0800 0000 0501'])->json('benefit'));
 
         // Dropped again, it is a typed number like any other.
-        $this->startMember($this->token, fresh: true);
+        $this->startMember($this->token, givenUp: self::MEMBER);
         $this->assertFalse($benefits->checkoutMayAsk('0800 0000 0501', $key));
     }
 
