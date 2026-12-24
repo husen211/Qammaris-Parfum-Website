@@ -8,6 +8,9 @@ import { areaKecamatan, buyerNumber, chargedText, deliveryFor, discountText, dis
 import { mapSearch } from './checkout-shipping/map-search.js';
 import { createPinMap, createPreviewMap } from './checkout-shipping/pin-map.js';
 
+/** The server itself waits at most 8 seconds for the couriers. */
+const QUOTE_LIMIT_MS = 15000;
+
 const root = document.querySelector('[data-shipping-quotes]');
 if (root) setup(root);
 
@@ -130,25 +133,30 @@ function setup(root) {
     };
 
     // Each group asks the server on its own; only its latest answer may fill it (an older one is for a previous pin or area).
-    // `keepCards` leaves the couriers on screen until the answer is there.
+    // `keepCards` leaves the couriers on screen until the answer is there; the checkout's step 2 waits for the picked one.
     const quote = async (kind, { keepCards = false } = {}) => {
         const group = groups[kind];
         const run = ++runs[kind];
         const box = group.querySelector('[data-shipping-options]');
         const body = requests[kind]();
-        if (!keepCards) {
+        if (!keepCards || box.childElementCount === 0) {
             group.hidden = false;
             hint.hidden = true;
             box.replaceChildren();
             status(group, 'Menghitung ongkir…');
         }
         group.setAttribute('aria-busy', 'true');
+        announce();
+        // A connection that hangs must not keep the customer waiting for a price.
+        const limit = new AbortController();
+        const stop = setTimeout(() => limit.abort(), QUOTE_LIMIT_MS);
         let reason = 'unavailable';
         try {
             const response = await fetch(config.quoteUrl, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
                 body: JSON.stringify(body),
+                signal: limit.signal,
             });
             const data = await response.json().catch(() => ({}));
             if (run !== runs[kind]) return;
@@ -171,7 +179,11 @@ function setup(root) {
             if (run !== runs[kind]) return;
             reason = 'unavailable';
         } finally {
-            if (run === runs[kind]) group.removeAttribute('aria-busy');
+            clearTimeout(stop);
+            if (run === runs[kind]) {
+                group.removeAttribute('aria-busy');
+                announce();
+            }
         }
         const again = ['unavailable', 'busy'].includes(reason);
         // The couriers still on screen can be sent: the server checks whether they fit the recipient.
@@ -204,7 +216,7 @@ function setup(root) {
     };
     const refreshMember = () => {
         if (!config.memberBenefits || !pin || outside() || !instantOffered(area)) return;
-        if (memberKey !== memberState(buyerNumber(form), area?.kode)) quote('instant');
+        if (memberKey !== memberState(buyerNumber(form), area?.kode)) quote('instant', { keepCards: true });
     };
     onBuyerNumber(form, refreshMember);
     // Another recipient can end or bring back the free ongkir of a member's order. Only prices that depend on it are asked

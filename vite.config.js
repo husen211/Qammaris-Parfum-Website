@@ -25,6 +25,7 @@ export default defineConfig({
                 'resources/js/checkout-shipping.js',
                 'resources/js/checkout-steps.js',
                 'resources/js/checkout-paperbag.js',
+                'resources/js/checkout-member.js',
                 'resources/js/order-pin.js',
                 'resources/js/order-pin-card.js',
                 'resources/js/blog-editor.js',

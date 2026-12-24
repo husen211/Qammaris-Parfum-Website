@@ -41,7 +41,7 @@
             <span aria-hidden="true" class="flex min-h-12 shrink-0 items-center gap-2 border border-r-0 border-gray-300 bg-[#FAF8F3] px-3 text-base text-gray-700"><x-icon name="whatsapp" class="h-5 w-5 text-gray-500" />+62</span>
             <input id="buyer_phone" name="buyer_phone" type="tel" inputmode="tel" value="{{ old('buyer_phone') }}" @required(old('other_buyer')) maxlength="25" autocomplete="section-buyer tel" placeholder="812 xxxx xxxx"
                 @error('buyer_phone') aria-describedby="buyer_phone-error" @enderror aria-invalid="{{ $errors->has('buyer_phone') ? 'true' : 'false' }}"
-                class="{{ str_replace('mt-2 ', '', $recipientField) }} min-w-0 flex-1 focus:relative">
+                class="{{ str_replace('mt-2 ', '', $recipientField) }} min-w-0 flex-1 read-only:bg-gray-100 read-only:text-gray-600 focus:relative">
         </div>
         @error('buyer_phone') <p id="buyer_phone-error" class="mt-2 text-sm text-red-700">{{ $message }}</p> @enderror
     </div>
