@@ -8,7 +8,7 @@ export function phoneText(value) {
 
 const rupiah = (value) => 'Rp ' + new Intl.NumberFormat('id-ID').format(value);
 /** 812…, 0812…, 62812… and +62812… are one number. */
-const numberKey = (value) => String(value ?? '').replace(/\D/g, '').replace(/^(?:62|0)/, '');
+export const numberKey = (value) => String(value ?? '').replace(/\D/g, '').replace(/^(?:62|0)/, '');
 
 /**
  * The recap on step 2: who receives it, where (or "Ambil di toko") and which courier at which ongkir; with "Kirim ke

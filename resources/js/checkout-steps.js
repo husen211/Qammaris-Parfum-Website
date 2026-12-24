@@ -82,7 +82,11 @@ if (form) {
             form.reportValidity();
         });
     }, true);
-    // A double tap on "Pilih pembayaran" must not also press "Bayar" (it appears under the same finger).
+    // What step 2 says can change while it is open: a proven number becomes the buyer, a courier is priced again.
+    ['change', 'shipping-options'].forEach((name) => form.addEventListener(name, () => { if (form.dataset.checkoutStep === '2') fillRecap(); }));
+    // A double tap on "Pilih pembayaran" must not also press "Bayar" (it appears under the same finger), and a tap just
+    // after the total or the button's words changed was meant for what stood there.
+    form.addEventListener('checkout-total', () => { if (form.dataset.checkoutStep === '2') changedAt = performance.now(); });
     form.addEventListener('submit', (event) => {
         if (performance.now() - changedAt >= STEP_SETTLE_MS) return;
         event.preventDefault();
@@ -113,14 +117,13 @@ if (form) {
         show(step);
     });
 
-    // A refused "Bayar" (only the way to pay was wrong) reopens on step 2; Back still leads to step 1.
-    if (form.dataset.checkoutStep === '2') {
-        history.replaceState({ checkoutStep: 1 }, '');
-        history.pushState({ checkoutStep: 2 }, '');
-        show(2, { focus: false });
-        changedAt = 0;
-    } else {
-        history.replaceState({ checkoutStep: 1 }, '');
-    }
+    // A refused "Bayar", or a page the phone dropped while WhatsApp was open, opens on step 2 again when step 1 is still
+    // complete. Back leads to step 1; an entry that already is step 2 has it behind it.
+    const again = form.dataset.checkoutStep === '2';
+    const step = again && stepOneReady() ? 2 : 1;
+    if (step === 1 || history.state?.checkoutStep !== 2) history.replaceState({ checkoutStep: 1 }, '');
+    if (step !== history.state.checkoutStep) history.pushState({ checkoutStep: step }, '');
+    if (again) show(step, { focus: false });
+    changedAt = 0;
     form.dataset.stepsReady = 'true';
 }

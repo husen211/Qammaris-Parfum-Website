@@ -21,8 +21,21 @@
     // ORD-13: more than one piece of a product needs a stock check before paying (Owner 2026-11-11), unless the cart
     // already checked it against App stock (STOCK-02, Owner 2026-12-18).
     $needsStockCheck = collect($items)->contains(fn ($item) => $item['quantity'] > 1 && ! ($item['stock_checked'] ?? false));
-    // ORD-32: two steps on one page; a refused "Bayar" reopens on step 2 when only the way to pay was wrong.
-    $startStep = $twoSteps && $errors->any() && collect($errors->keys())->diff(['payment_preference'])->isEmpty() ? 2 : 1;
+    // ORD-32: two steps on one page. Step 2 opens again after a refused "Bayar" that was right about step 1, and for the form
+    // kept while the customer was in WhatsApp (MEMBER-03, `checkout_step`), as long as the courier is still offered.
+    $memberError = $errors->first('member') ?: $errors->first('points') ?: $errors->first('vouchers') ?: $errors->first('vouchers.*');
+    $stepOneErrors = collect($errors->keys())->reject(fn ($key) => \Illuminate\Support\Str::is(['payment_preference', 'member', 'points', 'vouchers*'], $key));
+    $courierKept = $delivery === 'pickup' || $shippingSelected || old('shipping_option') === 'manual';
+    $startStep = $twoSteps && $stepOneErrors->isEmpty() && $courierKept && ($errors->any() || (int) old('checkout_step') === 2) ? 2 : 1;
+    $memberPoints = $twoSteps ? ($memberPoints ?? null) : null;
+    $alert = session('error') ?? match (true) {
+        ! $errors->any() => null,
+        $startStep === 1 => 'Periksa data yang ditandai di bawah.',
+        $errors->has('payment_preference') => 'Pilih metode pembayaran di bawah.',
+        // The card says it, where the points are.
+        $memberPoints !== null => null,
+        default => $memberError,
+    };
     $submitLabel = match (true) {
         $twoSteps => $startStep === 1 ? 'Pilih pembayaran' : ($needsStockCheck ? 'Pesan & minta cek stok' : 'Bayar'),
         $autoShipping => $needsStockCheck ? 'Pesan & minta cek stok' : 'Lanjut ke pembayaran',
@@ -60,10 +73,8 @@
                 @endforeach
             </ol>
         @endif
-        @if (session('error') || $errors->any())
-            <div role="alert" class="mt-6 border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-                {{ session('error') ?? ($startStep === 2 ? 'Pilih metode pembayaran di bawah.' : 'Periksa data yang ditandai di bawah.') }}
-            </div>
+        @if ($alert)
+            <div role="alert" class="mt-6 border border-red-200 bg-red-50 p-4 text-sm text-red-800">{{ $alert }}</div>
         @endif
         <form action="{{ route('cart.checkout') }}" method="POST" data-order-checkout @if ($autoShipping) data-auto-shipping @endif @if ($twoSteps) data-checkout-step="{{ $startStep }}" @endif class="mt-6 grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-12">
             @csrf
@@ -195,7 +206,8 @@
                 </div>
             </section>
             @if ($twoSteps)
-                {{-- ORD-32 step 2: the recap with "Ubah", then the ways to pay (none chosen); "Bayar" makes the order. --}}
+                {{-- ORD-32 step 2: the recap with "Ubah", a member's points and vouchers, then the ways to pay (none chosen); "Bayar"
+                     makes the order. --}}
                 <section data-step-panel="2" @if ($startStep !== 2) hidden @endif aria-labelledby="payment-step-title" class="min-w-0">
                     <h2 id="payment-step-title" tabindex="-1" data-step-heading class="font-mayluxa text-2xl text-brand-black focus:outline-none">Pembayaran</h2>
                     <div class="mt-4 flex items-start gap-3 border border-gray-200 p-4" data-step-recap>
@@ -207,7 +219,8 @@
                         </dl>
                         <button type="button" data-step-back class="flex min-h-11 shrink-0 items-center px-2 text-sm font-semibold text-brand-black underline underline-offset-4 [touch-action:manipulation] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black">Ubah</button>
                     </div>
-                    <fieldset class="mt-6" aria-describedby="payment-error">
+                    @if ($memberPoints) @include('cart._member_points') @endif
+                    <fieldset class="mt-6" aria-describedby="payment-error" data-payment-methods>
                         <legend class="text-sm font-medium text-brand-black">Metode pembayaran <span aria-hidden="true">*</span></legend>
                         <div class="mt-3 space-y-3">
                             @foreach ($payMethods as $method)
@@ -221,8 +234,8 @@
                             @endforeach
                         </div>
                         <p id="payment-error" data-payment-error role="alert" class="mt-2 text-sm text-red-700" @unless ($errors->has('payment_preference')) hidden @endunless>{{ $errors->first('payment_preference') ?: 'Pilih metode pembayaran.' }}</p>
+                        <p class="mt-3 text-xs leading-5 text-gray-500">{{ $needsStockCheck ? 'Stok dicek admin dulu. Setelah itu QRIS atau rekening muncul di halaman pesanan.' : 'QRIS atau nomor rekening muncul setelah Anda menekan Bayar.' }}</p>
                     </fieldset>
-                    <p class="mt-3 text-xs leading-5 text-gray-500">{{ $needsStockCheck ? 'Stok dicek admin dulu. Setelah itu QRIS atau rekening muncul di halaman pesanan.' : 'QRIS atau nomor rekening muncul setelah Anda menekan Bayar.' }}</p>
                 </section>
                 @vite('resources/js/checkout-steps.js')
             @endif
@@ -254,6 +267,11 @@
                     <div class="mt-2 flex items-start justify-between gap-3 text-sm text-gray-700">
                         <span class="min-w-0">Ongkir<span class="block text-xs font-semibold text-[#8A6A2E]" data-ongkir-discount hidden></span></span><span class="shrink-0 text-right tabular-nums"><s class="mr-1 text-xs text-gray-400" data-ongkir-price hidden></s><span data-ongkir-summary>{{ $delivery === 'local_delivery' && old('shipping_payment') === 'cash_to_driver' ? 'Dibayar langsung ke driver' : 'Menunggu konfirmasi staf' }}</span></span>
                     </div>
+                    @if ($memberPoints)
+                        <div hidden class="mt-2 flex items-center justify-between gap-3 text-sm text-gray-700">
+                            <span class="min-w-0">Poin &amp; voucher member</span><span class="shrink-0 tabular-nums" data-member-discount></span>
+                        </div>
+                    @endif
                     <div class="mt-2 flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-3">
                         <span class="text-sm text-gray-600" data-total-label>Total</span><strong class="text-lg tabular-nums" data-running-total>{{ format_rupiah(\App\Support\Rupiah::decimal(\App\Support\Rupiah::minorUnits($subtotal) + (old('packaging') === 'paperbag' ? $paperbagFee * 100 : 0))) }}</strong>
                     </div>
@@ -268,6 +286,9 @@
                             <div class="flex justify-between gap-3"><dt>Subtotal produk</dt><dd class="tabular-nums">{{ format_rupiah($subtotal) }}</dd></div>
                             <div class="flex justify-between gap-3"><dt>Paperbag</dt><dd class="tabular-nums" data-bar-paperbag>{{ old('packaging') === 'paperbag' ? format_rupiah($paperbagFee) : 'Belum dipilih' }}</dd></div>
                             <div class="flex justify-between gap-3"><dt>Ongkir</dt><dd class="text-right tabular-nums" data-bar-ongkir></dd></div>
+                            @if ($memberPoints)
+                                <div hidden class="flex justify-between gap-3"><dt>Poin &amp; voucher member</dt><dd class="shrink-0 tabular-nums" data-bar-member></dd></div>
+                            @endif
                         </dl>
                     @endif
                     <div class="mx-auto flex max-w-5xl items-center gap-3 lg:block">
@@ -307,10 +328,7 @@ const initialOrderLabel = orderLabel?.textContent;
 // UI-FIT-01: the phone bar's short label follows every change of the full one.
 const shortOrderLabels = @json($shortLabels);
 const orderLabelShort = orderSubmit?.querySelector('[data-submit-label-short]');
-const setOrderLabel = (text) => {
-    orderLabel.textContent = text;
-    if (orderLabelShort) orderLabelShort.textContent = shortOrderLabels[text] ?? text;
-};
+let orderSending = false;
 let orderRetryTimer;
 // MEMBER-03: "Kirim ke orang lain" asks for the customer's own number; only that one has to be on WhatsApp then.
 const otherBuyer = orderForm?.querySelector('[data-other-buyer]');
@@ -349,11 +367,26 @@ const syncDelivery = () => {
         localOnly.hidden = !asks;
         orderForm.querySelectorAll('[data-shipping-payment]').forEach((input) => { input.required = asks; });
     }
-    syncOngkir();
+    syncOrder();
 };
+// Everything that changes the price or the button ends here: the ongkir, then the total, the ways to pay and the button.
+const syncOrder = () => {
+    const shown = orderShown();
+    const total = syncTotal(syncOngkir());
+    // Ongkir confirmed by staff, or a stock check, comes before paying (ORD-13); then a way to pay stays needed at any total.
+    const staffFirst = orderSubmit?.dataset.needsCheck === '1' || (deliveryChoice() !== 'pickup' && shippingChoice()?.value === 'manual');
+    const nothingToPay = total === 0 && !staffFirst;
+    const ways = orderForm?.querySelector('[data-payment-methods]');
+    if (ways) ways.hidden = ways.disabled = nothingToPay;
+    syncButton({ staffFirst, nothingToPay });
+    // A tap just before this change was meant for what stood there (checkout-steps.js).
+    if (shown !== orderShown()) orderForm?.dispatchEvent(new CustomEvent('checkout-total'));
+};
+const orderShown = () => `${orderLabel?.textContent} ${document.querySelector('[data-running-total]')?.textContent}`;
+// The ongkir line; returns the amount for the total, null while it is not known.
 const syncOngkir = () => {
     const summary = document.querySelector('[data-ongkir-summary]');
-    if (!summary) return;
+    if (!summary) return null;
     const choice = deliveryChoice();
     const toDriver = choice === 'local_delivery' && orderForm.querySelector('[data-shipping-payment]:checked')?.value === 'cash_to_driver'
         && !orderForm.querySelector('[data-local-only]').hidden;
@@ -369,27 +402,54 @@ const syncOngkir = () => {
     struck.textContent = struck.hidden ? '' : rupiah(price);
     note.hidden = !(charged !== null && discount && !discount.hidden);
     note.textContent = note.hidden ? '' : discount.textContent;
-    syncTotal(choice === 'pickup' ? 0 : charged);
-    // ORD-13: ongkir confirmed by staff means the order waits for them before paying; the button says so.
-    // ORD-32: step 1's button only moves on ("Pilih pembayaran"); step 2's makes the order.
-    if (autoShipping && orderSubmit?.dataset.labelPay) {
-        const waits = orderSubmit.dataset.needsCheck === '1' || (choice !== 'pickup' && option?.value === 'manual');
-        setOrderLabel(orderForm.dataset.checkoutStep === '1' ? orderSubmit.dataset.labelStep
-            : waits ? orderSubmit.dataset.labelCheck : orderSubmit.dataset.labelPay);
-    }
+
+    return choice === 'pickup' ? 0 : charged;
+};
+// MEMBER-03: a member's points and vouchers (checkout-member.js): what they take off the goods, and how far the card is.
+const memberCard = orderForm?.querySelector('[data-member-card]');
+// The one place that decides the button's words and whether it can be pressed. ORD-32: step 1's only moves on.
+const syncButton = ({ staffFirst, nothingToPay }) => {
+    if (!orderSubmit) return;
+    const { labelPay, labelCheck, labelStep } = orderSubmit.dataset;
+    const stepOne = orderForm.dataset.checkoutStep === '1';
+    // Not certain yet: the picked courier is priced again, or a page that came back has not heard about the points.
+    const counting = !stepOne && Boolean(orderForm.querySelector('[data-shipping-group][aria-busy="true"] [data-shipping-choice]:checked, [data-started][data-state="loading"]:not([hidden])'));
+    // WhatsApp is open and no number is proven yet, so this order goes without points.
+    const withoutPoints = memberCard?.dataset.state === 'waiting';
+    const words = orderSending ? @json($savesOrder ? ($twoSteps ? 'Memproses…' : 'Menyimpan pesanan…') : 'Membuka WhatsApp…')
+        : !labelPay ? initialOrderLabel
+        : stepOne ? labelStep
+        : counting ? 'Menghitung…'
+        : staffFirst ? (withoutPoints ? 'Pesan tanpa poin' : labelCheck)
+        : nothingToPay ? 'Pesan sekarang'
+        : withoutPoints ? 'Bayar tanpa poin' : labelPay;
+    orderLabel.textContent = words;
+    if (orderLabelShort) orderLabelShort.textContent = shortOrderLabels[words] ?? words;
+    // On a phone too narrow for these words the total keeps its room.
+    const toggle = bar?.querySelector('[data-bar-toggle]');
+    if (words.endsWith('tanpa poin') && toggle?.scrollWidth > toggle?.clientWidth) orderLabelShort.textContent = 'Tanpa poin';
+    orderSubmit.disabled = {{ $canSubmit ? 'false' : 'true' }} || orderSending || counting;
 };
 // ORD-04: show the paperbag charge and running total for the chosen option (display only; the server computes).
 const paperbagSummary = document.querySelector('[data-paperbag-summary]');
-const syncTotal = (ongkir = undefined) => {
-    if (!paperbagSummary) return;
+const syncTotal = (ongkir) => {
+    if (!paperbagSummary) return null;
     const choice = orderForm.querySelector('[data-packaging]:checked')?.value;
     // PAPERBAG-01: a member's benefit makes it free (checkout-paperbag.js).
     const free = choice === 'paperbag' && Boolean(paperbagSummary.dataset.benefit);
     const fee = choice === 'paperbag' && !free ? Number(paperbagSummary.dataset.fee) : 0;
     paperbagSummary.querySelector('[data-paperbag-amount]').textContent = choice ? (free ? 'Gratis' : rupiah(fee)) : 'Belum dipilih';
-    const known = ongkir !== null && ongkir !== undefined;
-    document.querySelector('[data-running-total]').textContent = rupiah(Number(paperbagSummary.dataset.subtotal) + fee + (known ? ongkir : 0));
+    // MEMBER-03: off the goods only, never off the ongkir or the paperbag.
+    const discount = Number(memberCard?.dataset.discount ?? 0);
+    document.querySelectorAll('[data-member-discount], [data-bar-member]').forEach((amount) => {
+        amount.textContent = discount ? `-${rupiah(discount)}` : '';
+        amount.parentElement.hidden = !discount;
+    });
+    const total = Number(paperbagSummary.dataset.subtotal) - discount + fee + (ongkir ?? 0);
+    document.querySelector('[data-running-total]').textContent = rupiah(total);
     syncBar();
+
+    return ongkir === null ? null : total;
 };
 // ORD-30: the phone's bottom bar repeats the summary's total and, when opened, its paperbag and ongkir lines.
 const bar = document.querySelector('[data-checkout-bar]');
@@ -408,14 +468,13 @@ bar?.querySelector('[data-bar-toggle]')?.addEventListener('click', (event) => {
     bar.querySelector('[data-bar-breakdown]').hidden = !open;
     bar.querySelector('[data-bar-chevron]').classList.toggle('rotate-180', !open);
 });
-orderForm?.querySelectorAll('[data-shipping-payment]').forEach((input) => input.addEventListener('change', syncOngkir));
+orderForm?.querySelectorAll('[data-shipping-payment]').forEach((input) => input.addEventListener('change', syncOrder));
 orderForm?.querySelectorAll('[data-delivery]').forEach((input) => input.addEventListener('change', syncDelivery));
-orderForm?.querySelectorAll('[data-packaging]').forEach((input) => input.addEventListener('change', syncOngkir));
+orderForm?.querySelectorAll('[data-packaging]').forEach((input) => input.addEventListener('change', syncOrder));
 // Courier options are added by the shipping script; it announces each change on the form.
 orderForm?.addEventListener('change', (event) => { if (event.target.matches?.('[data-shipping-choice]')) syncDelivery(); });
 orderForm?.addEventListener('shipping-options', syncDelivery);
-orderForm?.addEventListener('paperbag-price', syncOngkir);
-orderForm?.addEventListener('checkout-step', syncOngkir);
+['paperbag-price', 'member-points', 'checkout-step'].forEach((name) => orderForm?.addEventListener(name, syncOrder));
 // ORD-32 review: Forward to step 2 asks whether step 1 is still complete (a courier for a delivery).
 orderForm?.addEventListener('checkout-step-check', (event) => { if (autoShipping && wantsDelivery() && !shippingChoice()) event.preventDefault(); });
 syncDelivery();
@@ -436,7 +495,7 @@ orderForm?.addEventListener('submit', (event) => {
         orderForm.dispatchEvent(new CustomEvent('checkout-step-next'));
         return;
     }
-    if (steps && orderForm.dataset.checkoutStep === '2' && !orderForm.querySelector('[data-payment-choice]:checked')) {
+    if (steps && orderForm.dataset.checkoutStep === '2' && !orderForm.querySelector('[data-payment-choice]:checked, [data-payment-methods]:disabled')) {
         event.preventDefault();
         orderForm.dispatchEvent(new CustomEvent('payment-missing'));
         return;
@@ -448,22 +507,20 @@ orderForm?.addEventListener('submit', (event) => {
         return;
     }
     // A repeated tap resends the same checkout key; the server answers with the same order.
-    orderSubmit.disabled = true;
-    setOrderLabel(@json($savesOrder ? ($twoSteps ? 'Memproses…' : 'Menyimpan pesanan…') : 'Membuka WhatsApp…'));
+    orderSending = true;
+    syncOrder();
     orderFeedback.textContent = 'Menyiapkan rincian pesanan…';
     orderRetryTimer = window.setTimeout(() => {
-        orderSubmit.disabled = false;
-        setOrderLabel(initialOrderLabel);
-        syncOngkir();
+        orderSending = false;
+        syncOrder();
         orderFeedback.textContent = @json($savesOrder ? 'Belum ada balasan. Periksa koneksi, lalu coba lagi; pesanan tidak akan tercatat dua kali.' : 'WhatsApp belum terbuka? Periksa koneksi, lalu coba lagi.');
     }, 15000);
 });
 window.addEventListener('pageshow', () => {
     window.clearTimeout(orderRetryTimer);
+    orderSending = false;
     syncBuyer();
     if (orderSubmit) {
-        orderSubmit.disabled = {{ $canSubmit ? 'false' : 'true' }};
-        setOrderLabel(initialOrderLabel);
         orderFeedback.textContent = '';
         syncDelivery();
     }
