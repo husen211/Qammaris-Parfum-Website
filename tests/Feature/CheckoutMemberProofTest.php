@@ -472,10 +472,11 @@ class CheckoutMemberProofTest extends TestCase
     {
         $token = $this->token();
         preg_match_all('/<(?:input|textarea|select)\b[^>]*\bname="([a-z_]+)(?:\[\])?"/', $this->get(route('cart.checkout.show'))->getContent(), $found);
-        $fields = array_values(array_unique(array_diff($found[1], ['_token', 'checkout_quote', 'checkout_key'])));
-        $this->assertContains('customer_note', $fields);
-        $this->startMember($token, ['draft' => array_fill_keys($fields, '1') + ['vouchers' => [self::STAMP]]]);
-        $this->assertEqualsCanonicalizing([...$fields, 'vouchers'], array_keys(CheckoutMember::draft(session('checkout_key'))));
+        $this->assertContains('customer_note', $found[1]);
+        // The last two are the member card's own; its boxes come from the script.
+        $fields = array_values(array_unique([...array_diff($found[1], ['_token', 'checkout_quote', 'checkout_key']), 'points', 'vouchers']));
+        $this->startMember($token, ['draft' => ['vouchers' => [self::STAMP]] + array_fill_keys($fields, '1')]);
+        $this->assertEqualsCanonicalizing($fields, array_keys(CheckoutMember::draft(session('checkout_key'))));
     }
 
     public function test_everything_is_gone_after_the_order(): void
