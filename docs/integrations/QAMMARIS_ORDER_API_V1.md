@@ -31,8 +31,9 @@ Riwayat versi:
 - **r4.4** (paperbag, [R4_4](R4_4_PACKAGING_FEE.md)) dan **r4.5** (biaya dari Website, [R4_5](R4_5_WEBSITE_COSTS.md)).
 - **r4.6 (2026-12-02, keputusan Owner untuk pindah kasir ke Qammaris POS):** `items[].app_product_id` = UUID produk Qammaris App yang dipegang produk Website baris itu **saat order dibaca** (bukan snapshot; ikut merge App), `null` bila produk tidak punya identitas App. Aditif; OpenAPI `1.0.0-rc.4.6`. Rincian: [R4_6_APP_PRODUCT_ID.md](R4_6_APP_PRODUCT_ID.md).
 - **r4.7 (2026-12-09, keputusan Owner untuk tier member):** `member.phone` = nomor yang dihitung sebagai member untuk order ini (angka, 62…; `null` bila tidak ada nomor atau data pelanggan sudah dihapus; pada order `completed` tetap ada sesudah `recipient` disembunyikan), dan `totals.shipping_benefit` = ongkir yang digratiskan tier member (`null` bila tidak ada). Aditif; OpenAPI `1.0.0-rc.4.7`. Rincian: [R4_7_MEMBER_PHONE.md](R4_7_MEMBER_PHONE.md).
-- **r4.8 (2026-12-13, keputusan Owner MEMBER-02):** `totals.member_redemption` = poin dan voucher App yang dipakai staf di order buatan staf, sesuai jawaban Qammaris App (`null` bila tidak ada). Potongannya sudah termasuk `totals.adjustments`. Aditif; OpenAPI `1.0.0-rc.4.8`. Rincian: [R4_8_MEMBER_REDEMPTION.md](R4_8_MEMBER_REDEMPTION.md).
+- **r4.8 (2026-12-13, keputusan Owner MEMBER-02):** `totals.member_redemption` = poin dan voucher App yang dipakai di order, sesuai jawaban Qammaris App (`null` bila tidak ada). Potongannya sudah termasuk `totals.adjustments`. Aditif; OpenAPI `1.0.0-rc.4.8`. Rincian: [R4_8_MEMBER_REDEMPTION.md](R4_8_MEMBER_REDEMPTION.md).
 - **r4.9 (2026-12-24, keputusan Owner MEMBER-03):** `buyer` = pemesan bila bukan penerimanya sendiri (`null` bila sama); `member.phone` lalu berisi nomor pemesan. Aditif; OpenAPI `1.0.0-rc.4.9`. Rincian: [R4_9_BUYER.md](R4_9_BUYER.md).
+- **Klarifikasi r4.9 (2026-12-24, MEMBER-03):** customer juga memakai poin dan voucher di checkout, dan order yang total akhirnya tertutup semua berstatus `paid` tanpa pembayaran, juga selama masih `draft` ([R4_8](R4_8_MEMBER_REDEMPTION.md#order-api)). Tidak mengubah skema; OpenAPI tetap `1.0.0-rc.4.9`.
 
 Skema mesin: [`qammaris-order-api-v1.openapi.yaml`](qammaris-order-api-v1.openapi.yaml). Markdown dan OpenAPI harus sama. Test `tests/Unit/OrderApiContractTest.php` memvalidasi:
 - setiap `$ref` OpenAPI;
@@ -244,7 +245,7 @@ Order di atas sudah `completed` walaupun reimburse staf masih `awaiting_proof` (
 | Dimensi | Nilai | Pengubah / aturan |
 |---|---|---|
 | `lifecycle` | `draft` → `awaiting_customer` → `active` → `completed` / `cancelled` | Website. `completed` bila handover selesai, `payment=paid`, tanpa issue terbuka, dan **tanpa refund terbuka**. Reimburse staf yang belum dibayar **tidak** menahan (R8) |
-| `payment.status` | `unpaid`, `paid`, `refund_pending`, `refunded` | Website saja. `refund_pending` = kewajiban refund terbuka, ditampilkan sebagai kasus perlu penanganan |
+| `payment.status` | `unpaid`, `paid`, `refund_pending`, `refunded` | Website saja. `refund_pending` = kewajiban refund terbuka, ditampilkan sebagai kasus perlu penanganan. `paid` dengan `method`, `confirmation_source`, dan `confirmed_at` `null` = total akhir Rp0 karena poin dan voucher |
 | `preparation.status` | `not_started` → `preparing` → `packed` | Pemegang klaim `preparation`. `packed` wajib `packed_items` (R4) |
 | `courier.status` | `not_needed`, `unassigned` → `requested` → `arrived` | Pemegang klaim `courier_booking`. Bila `booking_responsibility=customer`, toko tidak memesan |
 | `jnt.status` | `not_requested` → `pickup_requested` → `qr_available` → `picked_up` | Tiga status terpisah. **Resi tidak wajib.** `picked_up` sekaligus menyetel handover (R5) |

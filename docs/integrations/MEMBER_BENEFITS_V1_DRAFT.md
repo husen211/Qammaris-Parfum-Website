@@ -54,7 +54,7 @@ Since 2026-12-24 (App ADR 0058, Website [ADR-074](../architecture/decisions/ADR-
 | `POST /members/phone-proofs` | `{"available":true,"id":"…","code":"PAKAI-POIN-XXXX-XXXX","expires_at":"…Z"}`, or only `{"available":false}` | A new code, good for 30 minutes and for one sender. |
 | `GET /members/phone-proofs/{id}` | `{"status":"waiting\|verified\|hidden\|expired","phone":"62…"}` | `phone` only with `verified`. `hidden`: WhatsApp did not show the sender's number; the same code still works from another one. `404 PHONE_PROOF_NOT_FOUND`: not a code of the App (any more). |
 
-- With the number, the checkout reads `POST /members/wallet` (name, tier, points, vouchers) and later uses them through [`/orders/{id}/member-redemption`](R4_8_MEMBER_REDEMPTION.md).
+- With the number, the checkout reads `POST /members/wallet` (name, tier, points, vouchers; one answer serves the page for 15 seconds, and it is read again when the order is made) and later uses them through [`/orders/{id}/member-redemption`](R4_8_MEMBER_REDEMPTION.md).
 - Timeouts on the Website: 2 s connect, 4 s total. The page asks every 2 to 5 seconds while it waits; one answer serves all tabs of a checkout for 1.5 seconds. The App allows 6,000 of these calls per 15 minutes per IP.
 - `404` on the first call (an older App), `MEMBER_BENEFITS_DISABLED` and `WEBSITE_SYNC_DISABLED` count as "not available". Any other failure says nothing about it: before the first yes the card stays away, after it the card offers "Coba lagi".
 

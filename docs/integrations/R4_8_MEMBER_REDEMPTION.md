@@ -7,7 +7,7 @@ Owner 2026-12-13 (relayed by the project coordinator). Additive; OpenAPI `1.0.0-
 ## Who uses them
 
 - **Staff**, on an order whose buyer's number is known to be theirs: the box **Poin & voucher member** shows the member (name, tier, balance, App vouchers usable today). Staff type points or press **Pakai semua**, tick vouchers and press **Pakai**; **Lepas** gives everything back.
-- **The customer**, since MEMBER-03 (2026-12-25), in the checkout after proving their number with a code ([contract](MEMBER_BENEFITS_V1_DRAFT.md#a-proven-number-member-03), [ADR-074](../architecture/decisions/ADR-074-customers-prove-their-number-with-a-code.md)).
+- **The customer**, since MEMBER-03 (2026-12-24), in the checkout after proving their number with a code ([contract](MEMBER_BENEFITS_V1_DRAFT.md#a-proven-number-member-03), [ADR-074](../architecture/decisions/ADR-074-customers-prove-their-number-with-a-code.md)).
 
 Switch `ORDERS_MEMBER_REDEEM` (default off); the checkout also needs the Owner's switch at the App.
 
@@ -27,6 +27,8 @@ Switch `ORDERS_MEMBER_REDEEM` (default off); the checkout also needs the Owner's
 ## Order API
 
 `totals.member_redemption`: `null` or `{points, points_discount, voucher_ids, voucher_discount, discount}`, read from the stored App answer. The discount is already inside `totals.adjustments` (one approved adjustment of kind `member_redemption`), so `total` and the App's online sales ledger count it as before. The App's redemption record stays the ledger; this field is information.
+
+An order whose whole final total is covered by points and vouchers (`total` 0, MEMBER-03) needs no payment: `payment.status` is `paid` from the moment the App took them, also while `lifecycle` is still `draft`, with `method`, `confirmation_source` and `confirmed_at` `null`. No field or enum changed. Cancelling gives the points and vouchers back, as for any order.
 
 ## Website data
 

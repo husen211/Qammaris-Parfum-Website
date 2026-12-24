@@ -213,19 +213,21 @@ By the customer at the checkout (MEMBER-03, [ADR-074](decisions/ADR-074-customer
 ```text
 POST /checkout/poin, /checkout/poin/status {token} -> CheckoutMemberController (no session) -> CheckoutMember
   -> QammarisAppClient::createPhoneProof / phoneProof: the code to send, and the number it came from
-  -> proven: memberWallet(phone) for the card (cart/_member_points, checkout-member.js)
-POST /checkout {points, vouchers[]} -> CheckoutMember::forOrder: the proven number is the buyer, the wallet is read again
-  -> something changed: CheckoutMemberRefused, back to step 2, no order
+  -> proven: memberWallet(phone) for the card (cart/_member_points, checkout-member.js), asked at most every 15 seconds
+POST /checkout/poin/isian {token, draft} -> CheckoutMember::keep: the form as it is now, for a page that is loaded again
+POST /checkout {points, vouchers[]} -> CheckoutMember::forOrder: is the buyer the proven number? then the wallet is read again
+  -> another buyer, or something changed: CheckoutMemberRefused, back to step 2, no order (nothing picked: an order without the proof)
   -> CreateOnlineOrder::fromWebsiteCheckout: order + member_redemption_pending (source customer) in one transaction
   -> MemberRedemptions::settleForCustomer: PUT at the App    refused = full price; no answer = stays pending
 POST /pesanan/{token}/poin {retry|release}, qammaris:orders:settle-member-points (every minute)
   -> settleForCustomer again (a refusal now becomes "release"), or withdrawForCustomer
 ```
 
-- **Proof.** One record per checkout in the cache (`checkout-member:<hash of checkout_key>`, 120 minutes, encrypted with a key made from `APP_KEY` and the checkout key): the last two codes, their state, the number, and what was typed when WhatsApp opened. The token is the signed checkout key. Limiters `checkout-member` and `checkout-member-status`. The App's switch is read once a minute for all.
+- **Proof.** Three records per checkout in the cache, each `checkout-member:<hash of the part and checkout_key>` and encrypted with a key made from `APP_KEY` and the checkout key: `proof` (the last two codes, their state, the number) and `draft` (the form) for 120 minutes, `wallet` (the App's last answer) for 15 seconds. The token is the signed checkout key. Limiters `checkout-member`, `checkout-member-status` and `checkout-member-keep`. The App's switch is read once a minute for all; the card is rendered hidden until the App has said yes.
+- **Kept form.** `checkout-member.js` sends the whole form from the first tap on WhatsApp: at most once a second while something changes, and when the page is left. `CartController::showCheckout` fills it in again only when the page has no old input.
 - **Certain total.** `OnlineOrder::totalIsCertain()` is the one answer to "can the App still move what the customer owes"; paying, the messages, the timeline, Pesanan Saya and held stock ask it. `coveredByPoints()` makes `OnlineOrderMoney` count a final total of Rp0 as paid.
 - **Two calculators, one table of cases.** `App\Support\MemberSavings` and `resources/js/checkout-member/logic.js` are both tested with `tests/fixtures/member-savings.json`; the App decides in the end.
-- **Page.** `checkout-member.js` puts the discount on the card and fires `member-points` on the form. `syncOrder` in `cart/checkout.blade.php` is the only place that works out ongkir, total, ways to pay and the button; it announces a change as `checkout-total`, and `checkout-steps.js` then ignores a tap meant for what stood there before.
+- **Page.** `checkout-member.js` puts the discount on the card and fires `member-points` on the form. `syncOrder` in `cart/checkout.blade.php` is the only place that works out ongkir, total, ways to pay and the button; it announces a change as `checkout-total`, and `checkout-steps.js` then ignores a tap meant for what stood there before. `checkout-member.js` does the same for the card and the ways to pay when an answer changed the card's height.
 
 ## Cart, recipient checkout, and UI navigation
 
