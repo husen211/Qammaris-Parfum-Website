@@ -28,6 +28,10 @@ class ActAsWebsiteOwner
         }
         Auth::guard('web')->setUser($owner);
         OwnerApi::enter($request);
+        // A form posts text, so its rules expect an amount as text; here it may be a JSON number.
+        if ($request->isJson()) {
+            $request->json()->replace(array_map(fn (mixed $value) => is_int($value) ? (string) $value : $value, $request->json()->all()));
+        }
 
         return OrderApiResponse::headers($next($request), $request);
     }

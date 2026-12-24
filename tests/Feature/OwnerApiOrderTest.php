@@ -130,11 +130,11 @@ class OwnerApiOrderTest extends TestCase
             return $response->json();
         };
         $act('/v2/shipping', ['shipping_fee' => '15.000', 'shipping_payer' => 'added_to_transfer']);
-        $paid = $act('/v2/payments', ['amount' => '365000', 'payment_method' => 'transfer']);
+        $paid = $act('/v2/payments', ['amount' => 365000, 'payment_method' => 'transfer']);
         $this->assertSame(['Pembayaran dicatat.', 'Lunas', 0], [$paid['message'], $paid['order']['status']['payment'], $paid['order']['money']['remaining']]);
         $act('/v2/preparation');
         $act('/v2/pack', ['packed' => $order->items()->pluck('quantity', 'line_id')->all()]);
-        $act('/v2/courier', ['provider' => 'maxim', 'status' => 'requested', 'cost_amount' => '12000', 'cost_payer' => 'owner']);
+        $act('/v2/courier', ['provider' => 'maxim', 'status' => 'requested', 'cost_amount' => 12000, 'cost_payer' => 'owner']);
         $act('/v2/handover', ['handed_to' => 'courier']);
         $done = $act('/v2/delivery');
         $this->assertSame('completed', $done['order']['lifecycle']);

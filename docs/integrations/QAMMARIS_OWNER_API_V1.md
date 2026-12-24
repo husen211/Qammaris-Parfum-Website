@@ -15,7 +15,7 @@ Base: `https://qammarisparfum.id/integrations/qammaris-app/owner/v1`. This is no
 
 ## Answers
 
-- Amounts are whole rupiah, times are store time (WITA) in ISO 8601.
+- Amounts are whole rupiah, in requests as well; times are store time (WITA) in ISO 8601.
 - A change answers `{message, order|product|customer|brand|category}` with the state after it.
 - An error answers `{error: {code, message, details?}, request_id}`. `message` is Indonesian and can be shown as it is.
 
@@ -42,7 +42,7 @@ Base: `https://qammarisparfum.id/integrations/qammaris-app/owner/v1`. This is no
 | `GET areas?q=` | Kelurahan for `wilayah_kode` |
 | `POST orders/{order}/shipping-quotes` | Courier prices for the order as it is, or with `items`, `fulfillment`, `location_url`, `wilayah_kode` for what it would become. Answers `for` (`order`, `change`), `options`, `message` |
 
-Changes, all under `orders/{order}/v2/`. Each carries the `revision` it was decided on, except `customer-link`, `biteship/refresh`, `biteship/cancel` and issues. Amounts are sent as strings.
+Changes, all under `orders/{order}/v2/`. Each carries the `revision` it was decided on, except `customer-link`, `biteship/refresh`, `biteship/cancel` and issues.
 
 | Path | Body |
 |---|---|
