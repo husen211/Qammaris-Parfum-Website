@@ -34,11 +34,13 @@ class ChangeOnlineOrder
         abort_unless($actor->exists && Gate::forUser($actor)->allows('orders.manage'), 403);
         // MEMBER-01: the App is asked before the order is locked; inside, the answer comes from the cache.
         if (isset($shipping['shipping_fee']) && empty($shipping['quote']) && $order->created_by !== null) {
-            $this->members->lookup($order->customer_phone);
+            $this->members->lookup(MemberBenefits::memberPhone($order));
         }
+        $this->members->primePaperbag($order);
 
         return $this->mutateV2($order, $revision, $actor, function (OnlineOrder $order) use ($actor, $lines, $shipping, $note): bool {
             self::assertChangeable($order);
+            $paperbag = MemberBenefits::paperbagBasis($order);
             $before = ['total' => Rupiah::minorUnits($order->customerTotal()), 'lines' => $order->items->map(fn ($item) => $item->quantity.'× '.$item->label())->all(), 'shipping' => self::shippingLabel($order)];
 
             $linesChanged = $this->replaceLines($order, $lines);
@@ -62,6 +64,8 @@ class ChangeOnlineOrder
                 $order->keep_stock_confirmed_by = null;
             }
             $order->unsetRelation('items');
+            // PAPERBAG-01: more goods can make the paperbag free; the new total below counts that.
+            $this->members->pricePaperbag($order, $paperbag);
             $after = Rupiah::minorUnits($order->customerTotal());
             $money = OnlineOrderMoney::totals($order);
             $paid = $money['received'] - $money['refunded'];

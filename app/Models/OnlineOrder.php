@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Actions\Orders\MemberBenefits;
 use App\Actions\Orders\ShippingQuotes;
 use App\Support\DeliveryPin;
 use App\Support\OnlineOrderLegacyState;
@@ -623,6 +624,12 @@ class OnlineOrder extends Model
     public function packagingFee(): string
     {
         return Rupiah::decimal(Rupiah::minorUnits($this->packaging_fee ?? '0'));
+    }
+
+    /** PAPERBAG-01: "Benefit Gold" when the member's tier made the paperbag free. */
+    public function packagingBenefitLabel(): ?string
+    {
+        return $this->packaging === 'paperbag' && $this->packaging_benefit !== null ? MemberBenefits::label($this->packaging_benefit) : null;
     }
 
     /** Shipping is only part of the customer's payment when it was added to the transfer. */

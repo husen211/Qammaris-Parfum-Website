@@ -142,7 +142,9 @@ final class OnlineOrderMessages
         $received = $money['received'] - $money['refunded'];
         $total = Rupiah::minorUnits($order->customerTotal());
         $lines = ['Pesanan *'.$order->code.'*', 'Subtotal produk: '.Rupiah::format($order->subtotal())];
-        if (Rupiah::minorUnits($order->packagingFee()) > 0) {
+        if (($benefit = $order->packagingBenefitLabel()) !== null) {
+            $lines[] = 'Paperbag: Gratis ('.$benefit.')';
+        } elseif (Rupiah::minorUnits($order->packagingFee()) > 0) {
             $lines[] = 'Paperbag: '.Rupiah::format($order->packagingFee());
         }
         $lines[] = match (true) {

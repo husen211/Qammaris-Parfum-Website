@@ -13,16 +13,26 @@ final class OnlineOrderV2State
     /**
      * ORD-04: the paperbag charge is a snapshot taken when the packaging is chosen or changed, never added twice.
      * Also called before money is worked out in a V2 change (#250), so a paperbag switch counts in that same change.
+     * PAPERBAG-01: a paperbag the member's tier made free stays Rp0; without a paperbag no tier is kept.
      */
     public static function snapshotPackagingFee(OnlineOrder $order): void
     {
+        if ($order->packaging !== 'paperbag' && $order->packaging_benefit !== null) {
+            $order->packaging_benefit = null;
+        }
         if ($order->isDirty('packaging')) {
             $order->packaging_fee = match ($order->packaging) {
-                'paperbag' => Rupiah::decimal((int) config('orders.paperbag_fee') * 100),
+                'paperbag' => self::paperbagFee($order->packaging_benefit),
                 'no_paperbag' => '0.00',
                 default => null,
             };
         }
+    }
+
+    /** What a paperbag costs the customer: nothing when a member's tier made it free. */
+    public static function paperbagFee(?string $benefit = null): string
+    {
+        return $benefit === null ? Rupiah::decimal((int) config('orders.paperbag_fee') * 100) : '0.00';
     }
 
     /** Saving hook for V2 rows: defaults per fulfillment, details arrival, derived stage. */

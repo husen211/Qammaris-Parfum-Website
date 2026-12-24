@@ -166,9 +166,18 @@ ShippingQuotes::forOrder($order) -> every option (instant, J&T): MemberBenefits:
      (staff page "Hitung ongkir otomatis", Ubah pesanan, order link; refused later for another number or switch off)
 An ongkir staff typed (OnlineOrderDetails::updateByAdmin, ChangeOnlineOrder): MemberBenefits::waiveTypedFee
   -> shipping_payer store_free, tier in the order history; not for cash_to_driver or an order with a payment
+
+The paperbag (PAPERBAG-01), from the same answer (`free_paperbag`), in `online_orders.packaging_benefit` + `packaging_fee` 0:
+POST /checkout/paperbag {phone} (resources/js/checkout-paperbag.js) and CreateOnlineOrder::fromWebsiteCheckout
+  -> MemberBenefits::checkoutPaperbagTier(phone, goods, checkout_key): shown as free = kept for that checkout, number and goods
+Every other V2 change: MutatesV2Order::mutateV2 -> MemberBenefits::pricePaperbag, right after the paperbag snapshot
+  -> only when the paperbag choice, the number or the goods after discounts changed and no money came in
+  -> primePaperbag asks the App before the lock (on the order link within 3 different numbers per order)
 ```
 
-`OnlineOrder::shippingBenefitLabel()` names the benefit on the customer page, the WhatsApp messages and the staff order page while the ongkir is still the free one. `resources/js/checkout-shipping.js` sends the typed number and kelurahan with an instant price request and prices again when either changes, only while `memberBenefits` is true in the page config. No table or column was added. Staff pages (Pelanggan, the order's "Data penerima") show `MemberBenefits::tierLabel()` ("Member Gold") from the same cached lookup.
+Whose tier counts is decided in one place, `MemberBenefits::memberPhone($order)`.
+
+`OnlineOrder::shippingBenefitLabel()` names the benefit on the customer page, the WhatsApp messages and the staff order page while the ongkir is still the free one. `resources/js/checkout-shipping.js` sends the typed number and kelurahan with an instant price request and prices again when either changes, only while `memberBenefits` is true in the page config. Staff pages (Pelanggan, the order's "Data penerima") show `MemberBenefits::tierLabel()` ("Member Gold") from the same cached lookup.
 
 Member points and App vouchers on staff orders (MEMBER-02 step 4, flag `ORDERS_MEMBER_REDEEM`, App plan 0040, [r4.8 note](../integrations/R4_8_MEMBER_REDEMPTION.md)):
 

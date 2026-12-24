@@ -21,7 +21,7 @@ Content-Type: application/json
 ## Answer
 
 ```json
-{"data":{"member":true,"tier":"gold","free_local_shipping":{"eligible":true,"min_spend":300000}}}
+{"data":{"member":true,"tier":"gold","free_local_shipping":{"eligible":true,"min_spend":300000},"free_paperbag":{"eligible":true,"min_spend":300000}}}
 ```
 
 | Field | Meaning |
@@ -30,8 +30,9 @@ Content-Type: application/json
 | `tier` | `silver`, `gold`, `platinum`, `diamond`, or `null`. The tier the member's spend has reached (the App's `customers.tier_reached`); there is no tier lock. `null` for an unknown number and for everyone before the Owner starts the tier program. |
 | `free_local_shipping.eligible` | The tier has free local ongkir. It does **not** say this cart qualifies. |
 | `free_local_shipping.min_spend` | Whole rupiah the goods must reach (after discounts, without ongkir); `0` = no minimum; `null` when not eligible. From the App's tier settings (Gold and Platinum 300000, Diamond 0 at the start), so the Website holds no threshold. |
+| `free_paperbag` | Added 2026-12-24 (PAPERBAG-01, App QRM-1054), same shape and same meaning for the paperbag: the tiers and the minimum the kasir uses. The Website treats a missing or invalid `free_paperbag` as not eligible and keeps the rest of the answer. |
 
-- An unknown or unparseable number: `200` with `member:false`, `tier:null`, `eligible:false`, `min_spend:null`.
+- An unknown or unparseable number: `200` with `member:false`, `tier:null`, and `eligible:false`, `min_spend:null` in both benefits.
 - `503` only while commerce is off or the key is not set on the App; `401` for a wrong key.
 - The answer never carries a name, points, spend or any other member data: the checkout is public and the number is only typed, not proven.
 
@@ -39,6 +40,7 @@ Content-Type: application/json
 
 - The Website compares its own cart with `min_spend`: the sum of the product lines, without paperbag and ongkir.
 - Free ongkir applies to an instant courier (GoSend, GrabExpress) to a kelurahan in Kota Palu (`orders.member_benefits.free_shipping_areas`). J&T is not free.
+- A free paperbag applies to every way of receiving, also for orders staff make. Goods are counted after the order's approved discounts.
 - An answer is reused for 10 minutes per number; a failed lookup is not repeated for 60 seconds. Cache keys are a keyed hash of the number.
 - Anything but a valid answer (timeout, 5xx, unknown tier, `eligible:true` without a member, a tier or a minimum) means "no benefit". The checkout never stops because of the lookup. Only the failure reason is logged, never the number or the body.
 

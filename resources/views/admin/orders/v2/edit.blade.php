@@ -21,6 +21,8 @@
     $payer = old('shipping_payer', $order->shipping_payer ?? 'added_to_transfer');
     $config = [
         'packaging' => (int) round(Rupiah::minorUnits($order->packagingFee()) / 100),
+        // PAPERBAG-01: from which goods a member's paperbag becomes free; null when these changes cannot.
+        'paperbag' => $paperbag,
         'adjustments' => (int) round($order->approvedAdjustmentCents() / 100),
         'paid' => (int) round($paidCents / 100),
         'before' => (int) round($totalCents / 100),
@@ -185,8 +187,12 @@
         input.name = input.name.replace(/^items\[\d+\]/, `items[${i}]`);
     }));
     const refresh = () => {
-        let total = config.packaging + config.adjustments;
-        lines.querySelectorAll('[data-line]').forEach((row) => { total += digits(row.querySelector('[data-price]').value) * Math.max(0, digits(row.querySelector('[data-qty]').value)); });
+        let goods = 0;
+        lines.querySelectorAll('[data-line]').forEach((row) => { goods += digits(row.querySelector('[data-price]').value) * Math.max(0, digits(row.querySelector('[data-qty]').value)); });
+        let total = goods + config.adjustments;
+        const counted = goods + Math.min(0, config.adjustments);
+        const freePaperbag = config.paperbag && counted !== config.paperbag.goods && counted >= config.paperbag.free_from;
+        if (!freePaperbag) total += config.packaging;
         if (fulfillment() !== 'pickup' && payer.value === 'added_to_transfer') total += digits(fee.value);
         form.querySelector('[data-new-total]').textContent = rupiah(total);
         const diff = total - config.paid;

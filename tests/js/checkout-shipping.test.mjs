@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { areaKecamatan, areaListFull, areaParts, chargedText, cheapest, deliveryFor, discountText, distanceKm, exactArea, instantArea, instantRequest, kecamatanCenter, memberState, distanceText, locationStep, locationText, nearestKecamatan, placeSearchState, placeTexts, pinMismatch, pinSummary, pinWarning, pointFromText, reasonText, suggestionRows } from '../../resources/js/checkout-shipping/logic.js';
+import { areaKecamatan, areaListFull, areaParts, chargedText, cheapest, completePhone, deliveryFor, discountText, distanceKm, exactArea, instantArea, instantRequest, kecamatanCenter, memberState, distanceText, locationStep, locationText, nearestKecamatan, placeSearchState, placeTexts, pinMismatch, pinSummary, pinWarning, pointFromText, reasonText, suggestionRows } from '../../resources/js/checkout-shipping/logic.js';
 
 test('ORD-17: an area label reads in two lines', () => {
     assert.deepEqual(areaParts('Palu Timur, Palu, Sulawesi Tengah. 94111'), { title: 'Palu Timur', detail: 'Palu, Sulawesi Tengah · 94111' });
@@ -178,4 +178,12 @@ test('ORD-30: Google suggestions become rows with a bold main text and a seconda
     assert.ok(rows[0].prediction.mainText, 'the prediction is kept to fetch its location');
     assert.equal(suggestionRows(Array.from({ length: 8 }, (_, n) => prediction(`Tempat ${n}`, 'Palu', ''))).length, 5);
     assert.deepEqual(suggestionRows(undefined), []);
+});
+
+test('PAPERBAG-01: a member benefit is asked only for a number that is complete', () => {
+    assert.equal(completePhone(' 0800 0000 0101 '), '0800 0000 0101');
+    assert.equal(completePhone('+62 800-0000-0101'), '+62 800-0000-0101');
+    assert.equal(completePhone('0800 000'), '');
+    assert.equal(completePhone('12345678'.repeat(4)), '');
+    assert.equal(completePhone(null), '');
 });

@@ -2,6 +2,7 @@
 
 namespace App\Actions\Orders\Concerns;
 
+use App\Actions\Orders\MemberBenefits;
 use App\Exceptions\InvalidOrderTransition;
 use App\Exceptions\OrderRevisionConflict;
 use App\Models\OnlineOrder;
@@ -33,10 +34,16 @@ trait MutatesV2Order
                 $before = Rupiah::minorUnits($locked->customerTotal());
                 $locked->setRelations([]);
             }
+            $paperbag = MemberBenefits::paperbagBasis($locked);
             if (! $change($locked) && ! $locked->isDirty()) {
                 return $locked;
             }
             OnlineOrderV2State::snapshotPackagingFee($locked);
+            // PAPERBAG-01: another number, other goods or a paperbag just chosen can make it free for a member.
+            app(MemberBenefits::class)->pricePaperbag($locked, $paperbag, $actor === null);
+            if ($locked->isDirty('packaging_benefit') && ($benefit = $locked->packagingBenefitLabel()) !== null) {
+                $this->orderEvent($locked, $actor, 'details_updated', 'Paperbag gratis ('.$benefit.')');
+            }
             if ($chargesLocked && Rupiah::minorUnits($locked->customerTotal()) > $before) {
                 throw new InvalidOrderTransition(OnlineOrder::CHARGES_LOCKED);
             }

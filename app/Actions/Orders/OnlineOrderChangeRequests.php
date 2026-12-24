@@ -55,6 +55,8 @@ class OnlineOrderChangeRequests
     public function approve(OnlineOrder $order, int $revision, User $actor, int $requestId, ?string $note = null): OnlineOrder
     {
         abort_unless($actor->exists && Gate::forUser($actor)->allows('orders.manage'), 403);
+        // PAPERBAG-01: the App is asked before the order is locked; inside, the answer comes from the cache.
+        app(MemberBenefits::class)->primePaperbag($order, $order->changeRequests()->find($requestId)->changes ?? []);
 
         return $this->mutateV2($order, $revision, $actor, function (OnlineOrder $order) use ($actor, $requestId, $note): bool {
             $request = $this->pending($order, $requestId);

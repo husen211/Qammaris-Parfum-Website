@@ -281,9 +281,12 @@
                 <span class="text-sm text-gray-600">Subtotal produk</span>
                 <strong class="text-lg tabular-nums">{{ format_rupiah($order->subtotal()) }}</strong>
             </div>
-            @if (\App\Support\Rupiah::minorUnits($order->packagingFee()) > 0)
-                <div class="mt-1 flex flex-wrap items-center justify-between gap-2 text-sm text-gray-700" data-paperbag-row>
-                    <span>Paperbag</span><span class="tabular-nums">{{ format_rupiah($order->packagingFee()) }}</span>
+            {{-- PAPERBAG-01: a member's free paperbag is named by its tier, like the free ongkir below. --}}
+            @php($paperbagBenefit = $order->packagingBenefitLabel())
+            @if ($paperbagBenefit || \App\Support\Rupiah::minorUnits($order->packagingFee()) > 0)
+                <div class="mt-1 flex flex-wrap items-start justify-between gap-2 text-sm text-gray-700" data-paperbag-row>
+                    <span>Paperbag @if ($paperbagBenefit)<span class="block text-xs text-[#8A6A2E]">{{ $paperbagBenefit }}</span>@endif</span>
+                    <span class="tabular-nums">{{ $paperbagBenefit ? 'Gratis' : format_rupiah($order->packagingFee()) }}</span>
                 </div>
             @endif
             @if ($order->shipping_quote && $order->shipping_payer === 'added_to_transfer' && $order->shipping_fee !== null)

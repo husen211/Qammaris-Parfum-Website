@@ -225,11 +225,11 @@ class QammarisAppClient
     }
 
     /**
-     * MEMBER-01: the member tier of a WhatsApp number and whether that tier has free local ongkir (contract:
-     * docs/integrations/MEMBER_BENEFITS_V1_DRAFT.md). The number goes in the body, never in a URL. The App answers
-     * `member: false` for a number it does not know; it never sends a name, points or spend.
+     * MEMBER-01: the member tier of a WhatsApp number and whether that tier has free local ongkir and (PAPERBAG-01) a
+     * free paperbag (contract: docs/integrations/MEMBER_BENEFITS_V1_DRAFT.md). The number goes in the body, never in a
+     * URL. The App answers `member: false` for a number it does not know; it never sends a name, points or spend.
      *
-     * @return array{member: bool, tier: ?string, free_local_shipping: array{eligible: bool, min_spend: ?int}}
+     * @return array{member: bool, tier: ?string, free_local_shipping: array{eligible: bool, min_spend: ?int}, free_paperbag: array{eligible: bool, min_spend: ?int}}
      *
      * @throws RuntimeException when the App is not configured, cannot answer, or answers something else
      */
@@ -265,7 +265,18 @@ class QammarisAppClient
             throw new RuntimeException('qammaris_app_invalid_member');
         }
 
-        return ['member' => $data['member'], 'tier' => $tier, 'free_local_shipping' => ['eligible' => $shipping['eligible'], 'min_spend' => $minimum]];
+        // PAPERBAG-01: added later. An App that does not send it yet, or sends something else, means the usual price for
+        // the paperbag and leaves the free ongkir as it is.
+        $paperbag = is_array($data['free_paperbag'] ?? null) ? $data['free_paperbag'] : [];
+        $paperbagMinimum = $paperbag['min_spend'] ?? null;
+        $freePaperbag = ($paperbag['eligible'] ?? null) === true && $data['member'] && $tier !== null
+            && is_int($paperbagMinimum) && $paperbagMinimum >= 0 && $paperbagMinimum <= 1_000_000_000;
+
+        return [
+            'member' => $data['member'], 'tier' => $tier,
+            'free_local_shipping' => ['eligible' => $shipping['eligible'], 'min_spend' => $minimum],
+            'free_paperbag' => ['eligible' => $freePaperbag, 'min_spend' => $freePaperbag ? $paperbagMinimum : null],
+        ];
     }
 
     /**

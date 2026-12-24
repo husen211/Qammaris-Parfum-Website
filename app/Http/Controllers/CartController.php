@@ -339,12 +339,25 @@ class CartController extends Controller
         $members = app(MemberBenefits::class);
         $benefit = $data['mode'] === 'instant' && MemberBenefits::enabled() && filled($data['phone'] ?? null)
             && $members->checkoutMayAsk(CheckoutRequest::phone($data['phone']), session('checkout_key'))
-            ? $members->freeLocalShipping(CheckoutRequest::phone($data['phone']),
-                intdiv(Rupiah::minorUnits(Rupiah::sum(array_column($items, 'line_total'))), 100), $data['area_kode'] ?? null,
+            ? $members->freeLocalShipping(CheckoutRequest::phone($data['phone']), self::goods($items), $data['area_kode'] ?? null,
                 (float) $data['latitude'], (float) $data['longitude'])
             : null;
 
         return response()->json($quotes->answer($data, $items, $this->quote($items), $benefit))->header('Cache-Control', 'no-store, private');
+    }
+
+    /** PAPERBAG-01: which benefit makes the paperbag free for the number typed so far ("Benefit Gold"), or none. */
+    public function paperbagBenefit(Request $request, MemberBenefits $members): JsonResponse
+    {
+        abort_unless(CheckoutRequest::savesOrder() && MemberBenefits::enabled(), 404);
+        $data = $request->validate(['phone' => ['required', 'string', 'max:25']]);
+        $items = $this->resolveCartItems(session('cart', []));
+        if (! $items || ! $this->canOrder($items)) {
+            return response()->json(['benefit' => null], 409);
+        }
+        $tier = $members->checkoutPaperbagTier(CheckoutRequest::phone($data['phone']), self::goods($items), session('checkout_key'));
+
+        return response()->json(['benefit' => $tier === null ? null : MemberBenefits::label($tier)])->header('Cache-Control', 'no-store, private');
     }
 
     /** ORD-17: the kecamatan OpenStreetMap gives for the customer's pin, to warn when it differs from the chosen one. */
@@ -495,6 +508,12 @@ class CartController extends Controller
         }
 
         return true;
+    }
+
+    /** The cart's goods in whole rupiah, without ongkir and paperbag: what a member benefit's minimum counts. */
+    private static function goods(array $items): int
+    {
+        return intdiv(Rupiah::minorUnits(Rupiah::sum(array_column($items, 'line_total'))), 100);
     }
 
     private function quote(array $items): string

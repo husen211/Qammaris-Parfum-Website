@@ -52,6 +52,7 @@ class OnlineOrderDetails
 
             return true;
         }
+        $this->members->primePaperbag($order, $details, true);
         $this->mutateV2($order, null, null, function (OnlineOrder $order) use ($details, $pin): bool {
             // ORD-10: decided on the stored order, before the form changes the delivery choice.
             $setsShippingPayment = $order->customerSetsShippingPayment();
@@ -155,7 +156,10 @@ class OnlineOrderDetails
         abort_unless($actor->exists && Gate::forUser($actor)->allows('orders.manage'), 403);
         // MEMBER-01: the App is asked before the order is locked; inside, the answer comes from the cache.
         if (array_key_exists('shipping_fee', $data) && $order->created_by !== null) {
-            $this->members->lookup($order->customer_phone);
+            $this->members->lookup(MemberBenefits::memberPhone($order));
+        }
+        if (isset($data['packaging']) || isset($data['customer_phone'])) {
+            $this->members->primePaperbag($order, $data);
         }
 
         return $this->mutateV2($order, $revision, $actor, function (OnlineOrder $order) use ($actor, $data): bool {

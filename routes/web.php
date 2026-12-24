@@ -71,6 +71,8 @@ Route::prefix('cart')->name('cart.')->group(function () {
     Route::post('/checkout', [CartController::class, 'checkout'])->middleware('throttle:website-checkout')->name('checkout');
     // ORD-13: courier prices for the checkout; JSON for the page's own script, bound to this session's cart.
     Route::post('/checkout/ongkir', [CartController::class, 'shippingQuote'])->middleware('throttle:shipping-quote')->name('checkout.shipping');
+    // PAPERBAG-01: whether the typed number's member tier makes the paperbag free.
+    Route::post('/checkout/paperbag', [CartController::class, 'paperbagBenefit'])->middleware('throttle:shipping-quote')->name('checkout.paperbag');
     Route::get('/checkout/wilayah', [CartController::class, 'shippingAreas'])->middleware('throttle:shipping-area')->name('checkout.areas');
     // ORD-17: the kecamatan of the delivery pin (OpenStreetMap), only to warn about a mismatch.
     Route::get('/checkout/titik', [CartController::class, 'pinKecamatan'])->middleware('throttle:shipping-quote')->name('checkout.pin');

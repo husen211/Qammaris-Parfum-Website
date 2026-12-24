@@ -43,6 +43,8 @@ class CreateOnlineOrder
             throw new OnlineOrderRejected('Pilih minimal satu produk.');
         }
         $this->rejectRepeatedSubmission($actor, $submissionToken);
+        // PAPERBAG-01: the App is asked before the order is written; inside, the answer comes from the cache.
+        app(MemberBenefits::class)->primePaperbag(new OnlineOrder, $customer ?? []);
 
         try {
             return $this->create($actor, $lines, $customer, $submissionToken, $options);
@@ -120,7 +122,9 @@ class CreateOnlineOrder
             }
 
             if ($customer !== null) {
-                $order->fill($customer)->save();
+                $order->fill($customer);
+                app(MemberBenefits::class)->pricePaperbag($order);
+                $order->save();
                 // Complete details from the admin mean the customer never has to open the form.
                 if (filled($customer['customer_name'] ?? null)) {
                     $order->stage = OnlineOrder::STAGE_DETAILS_RECEIVED;
@@ -160,9 +164,14 @@ class CreateOnlineOrder
         if ($existing = $this->checkoutReplay($checkoutKey)) {
             return $existing;
         }
+        // PAPERBAG-01: the App is asked before the order is written. The lines are the goods: checked against the catalog
+        // below, and a new checkout has no discounts yet.
+        $goods = array_sum(array_map(fn (array $line) => Rupiah::minorUnits($line['price']) * $line['quantity'], $lines));
+        $paperbagTier = ($details['packaging'] ?? null) === 'paperbag'
+            ? app(MemberBenefits::class)->checkoutPaperbagTier($details['customer_phone'] ?? null, intdiv($goods, 100), $checkoutKey) : null;
 
         try {
-            $result = DB::transaction(function () use ($lines, $details, $checkoutKey): array {
+            $result = DB::transaction(function () use ($lines, $details, $checkoutKey, $paperbagTier): array {
                 $variants = ProductVariant::with('product.brand')->active()
                     ->whereHas('product', fn ($query) => $query->published())
                     ->whereIn('id', array_keys($lines))->get()->keyBy('id');
@@ -190,6 +199,7 @@ class CreateOnlineOrder
                 $order->state_model = OnlineOrder::STATE_V2;
                 $order->lifecycle = 'draft';
                 $order->fill(array_intersect_key($details, array_flip(['customer_name', 'customer_phone', 'fulfillment', 'address', 'postcode', 'packaging', 'customer_note'])));
+                $order->packaging_benefit = $paperbagTier;
                 $order->district = $details['district'] ?? null;
                 $order->subdistrict = $details['subdistrict'] ?? null;
                 $order->payment_preference = $details['payment_preference'] ?? null;
