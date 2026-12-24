@@ -59,7 +59,7 @@ final class OrderData
     {
         $order->loadMissing(self::RELATIONS);
 
-        return Arr::except(OrderSerializer::order($order), ['member', 'buyer', 'fulfillment.recipient', 'links']) + [
+        return OwnerApi::storeTimes(Arr::except(OrderSerializer::order($order), ['member', 'buyer', 'fulfillment.recipient', 'links'])) + [
             'status' => self::status($order, $order->issues->where('status', 'open')->count()),
             'cancel_reason' => $order->cancel_reason,
             'buyer' => ['name' => $order->buyerName(), 'phone' => self::phone($order->buyerPhone()), 'is_recipient' => ! $order->hasOtherBuyer()],
@@ -175,7 +175,9 @@ final class OrderData
             'total_is_final' => OnlineOrderStepper::totalIsFinal($order),
             'received' => intdiv($totals['received'], 100),
             'refunded' => intdiv($totals['refunded'], 100),
-            'remaining' => intdiv(max(0, $total - ($totals['received'] - $totals['refunded'])), 100),
+            // What the buyer still owes. Money that is to be returned is not owed, so a refund does not look like a debt.
+            'remaining' => $order->lifecycle === 'cancelled' ? 0
+                : intdiv(max(0, $total - Rupiah::minorUnits($order->refund_due_amount ?? 0) - ($totals['received'] - $totals['refunded'])), 100),
             'overpaid' => intdiv(OnlineOrderAdjustments::overpaidCents($order), 100),
             'refund_decision' => $order->refund_status === null ? null : [
                 'status' => OnlineOrderLabels::REFUND[$order->refund_status] ?? $order->refund_status,

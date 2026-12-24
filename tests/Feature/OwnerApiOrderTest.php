@@ -138,6 +138,14 @@ class OwnerApiOrderTest extends TestCase
         $act('/v2/handover', ['handed_to' => 'courier']);
         $done = $act('/v2/delivery');
         $this->assertSame('completed', $done['order']['lifecycle']);
+        // The App contract speaks UTC; here every time is the one of the store.
+        $this->assertStringEndsWith('+08:00', $done['order']['created_at']);
+        $this->assertSame($done['order']['history'][0]['at'], $done['order']['created_at']);
+        $this->assertStringEndsWith('+08:00', $done['order']['fulfillment']['delivery']['delivered_at']);
+        // Money returned afterwards does not turn into something the buyer owes.
+        $act('/money/refund-decision', ['refund_due' => 20000, 'reason' => 'Tutup botol retak']);
+        $refunded = $act('/money/refunds', ['amount' => 20000, 'refund_method' => 'transfer']);
+        $this->assertSame([20000, 0], [$refunded['order']['money']['refunded'], $refunded['order']['money']['remaining']]);
 
         $history = $order->events()->get();
         $this->assertSame(['claude'], $history->pluck('source')->unique()->values()->all());
@@ -169,6 +177,9 @@ class OwnerApiOrderTest extends TestCase
         $this->assertNotSame('', $early->error->message);
         $this->assertApiError($this->ownerApi('POST', "/orders/{$order->code}/v2/payments", $body, ['Idempotency-Key' => 'pendek']), 400, 'bad_request');
         $this->assertSame([1, $order->revision], [$order->payments()->count(), $order->fresh()->revision]);
+
+        $cancelled = $this->ownerApi('POST', "/orders/{$order->code}/v2/cancel", ['revision' => $order->revision, 'reason' => 'Customer batal beli', 'refund_due' => 150000])->assertOk()->json('order');
+        $this->assertSame(['cancelled', 150000, 0], [$cancelled['lifecycle'], $cancelled['money']['refund_decision']['due'], $cancelled['money']['remaining']]);
     }
 
     public function test_details_and_changes_name_only_what_changes(): void

@@ -5,6 +5,7 @@ namespace App\Support\OwnerApi;
 use App\Support\Rupiah;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 
 /**
  * OWNER-API-01 (ADR-074): the Owner's own assistant works on the Website through Qammaris App, with requests signed like
@@ -50,5 +51,22 @@ final class OwnerApi
     public static function time(?CarbonInterface $at): ?string
     {
         return $at?->copy()->setTimezone('Asia/Makassar')->toIso8601String();
+    }
+
+    /**
+     * What the App contract writes in UTC, in store time.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    public static function storeTimes(array $data): array
+    {
+        array_walk_recursive($data, function (mixed &$value): void {
+            if (is_string($value) && preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/D', $value) === 1) {
+                $value = self::time(Carbon::parse($value));
+            }
+        });
+
+        return $data;
     }
 }
