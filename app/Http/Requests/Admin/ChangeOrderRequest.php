@@ -6,6 +6,7 @@ use App\Actions\Orders\ShippingQuotes;
 use App\Models\OnlineOrder;
 use App\Support\DeliveryPin;
 use App\Support\MapsLink;
+use App\Support\OwnerApi\OwnerApi;
 use App\Support\Rupiah;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -50,6 +51,13 @@ class ChangeOrderRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
+        if (($order = $this->route('order')) instanceof OnlineOrder) {
+            // Another way of delivering needs its own destination and ongkir; otherwise both stay as they are.
+            $sameDelivery = $this->input('fulfillment', $order->fulfillment) === $order->fulfillment;
+            $pin = $order->deliveryPin();
+            OwnerApi::fillUnnamed($this, ['items' => $order->items->map(fn ($item) => $item->only(['line_id', 'quantity']))->all(), 'fulfillment' => $order->fulfillment]
+                + ($sameDelivery ? ['location_url' => $order->location_url ?: ($pin ? MapsLink::url($pin) : null)] + $order->only(['address', 'wilayah_kode', 'shipping_fee', 'shipping_payer']) : []));
+        }
         $values = [];
         foreach (['address', 'location_url', 'shipping_fee', 'shipping_option', 'note'] as $field) {
             $value = $this->input($field);
@@ -73,7 +81,7 @@ class ChangeOrderRequest extends FormRequest
                 return;
             }
             // The chosen Biteship price must still be one this order was shown, for these products.
-            $quote = app(ShippingQuotes::class)->forOrder($this->route('order'))->resolve($option, self::cartOf($this->lines()), $this->input('fulfillment'));
+            $quote = app(ShippingQuotes::class)->forOrder($this->route('order'))->resolve($option, ShippingQuotes::changedCart($this->lines()), $this->input('fulfillment'));
             if ($quote === null) {
                 $validator->errors()->add('shipping_option', 'Harga ongkir otomatis sudah tidak berlaku (lewat 30 menit atau produk berubah). Hitung ongkir lagi, atau isi ongkir manual.');
             }
@@ -83,19 +91,17 @@ class ChangeOrderRequest extends FormRequest
     /** @return list<array{line_id: ?string, variant_id: ?int, quantity: int}> */
     public function lines(): array
     {
+        return self::linesOf((array) $this->input('items', []));
+    }
+
+    /** @return list<array{line_id: ?string, variant_id: ?int, quantity: int}> */
+    public static function linesOf(array $items): array
+    {
         return array_values(array_map(fn ($item) => [
             'line_id' => ($item['line_id'] ?? null) ?: null,
             'variant_id' => isset($item['variant_id']) ? (int) $item['variant_id'] : null,
             'quantity' => (int) ($item['quantity'] ?? 0),
-        ], (array) $this->input('items', [])));
-    }
-
-    /** The edited lines as priced by "Hitung ongkir": a changed product or quantity makes its prices invalid. */
-    public static function cartOf(array $lines): string
-    {
-        $key = array_map(fn ($line) => [$line['line_id'] ?: null, $line['line_id'] ? null : $line['variant_id'], (int) $line['quantity']], $lines);
-
-        return hash('sha256', json_encode($key, JSON_THROW_ON_ERROR));
+        ], $items));
     }
 
     /** @return array{fulfillment: string, address: ?string, postcode: ?string, wilayah_kode: ?string, location_url: ?string, shipping_fee: ?string, shipping_payer: ?string, quote: ?array, area_label: ?string} */
@@ -103,7 +109,7 @@ class ChangeOrderRequest extends FormRequest
     {
         $data = $this->validated();
         $quote = ($data['shipping_option'] ?? null) && $data['fulfillment'] !== 'pickup'
-            ? app(ShippingQuotes::class)->forOrder($this->route('order'))->resolve($data['shipping_option'], self::cartOf($this->lines()), $data['fulfillment']) : null;
+            ? app(ShippingQuotes::class)->forOrder($this->route('order'))->resolve($data['shipping_option'], ShippingQuotes::changedCart($this->lines()), $data['fulfillment']) : null;
 
         return [
             'fulfillment' => $data['fulfillment'],

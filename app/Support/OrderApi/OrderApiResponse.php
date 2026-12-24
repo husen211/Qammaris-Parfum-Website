@@ -10,22 +10,41 @@ use App\Exceptions\OrderApi\OrderApiException;
 use App\Exceptions\OrderRevisionConflict;
 use App\Exceptions\OrderValidationFailed;
 use App\Exceptions\PaymentRequired;
+use App\Exceptions\ProductNotReadyForPublication;
 use App\Exceptions\ProofRequired;
 use App\Exceptions\TaskAlreadyClaimed;
+use App\Models\Brand;
+use App\Models\Category;
+use App\Models\Customer;
+use App\Models\CustomerAddress;
+use App\Models\Product;
+use App\Models\ProductImage;
+use App\Support\OwnerApi\OwnerApi;
+use DomainException;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Throwable;
 
-/** JSON responses and the error envelope for Order API v1 (contract §10). */
+/** JSON responses and the error envelope for Order API v1 (contract §10) and the Owner API next to it (OWNER-API-01). */
 final class OrderApiResponse
 {
     public const PATH = 'integrations/qammaris-app/orders/v1';
+
+    /** Whether a request came to one of the two signed doors, which answer every failure with this envelope. */
+    public static function handles(Request $request): bool
+    {
+        return $request->is(self::PATH, self::PATH.'/*', OwnerApi::PATH, OwnerApi::PATH.'/*');
+    }
 
     public static function requestId(Request $request): string
     {
@@ -66,11 +85,57 @@ final class OrderApiResponse
             $error instanceof OrderActionNotAllowed => self::error($request, 403, 'action_not_allowed', $error->getMessage(), $error->details),
             $error instanceof PaymentRequired => self::error($request, 409, 'invalid_transition', $error->getMessage(), ['reason' => 'payment_required']),
             $error instanceof InvalidOrderTransition, $error instanceof OnlineOrderRejected => self::error($request, 409, 'invalid_transition', $error->getMessage()),
-            $error instanceof ModelNotFoundException, $error instanceof NotFoundHttpException => self::error($request, 404, 'order_not_found', 'Order tidak ditemukan.'),
+            $error instanceof ValidationException => self::invalid($request, $error->errors()),
+            $error instanceof ProductNotReadyForPublication => self::error($request, 422, 'validation_failed',
+                $error->getMessage().' '.implode(' ', $error->blockers()), ['fields' => (object) $error->blockers()]),
+            $error instanceof ModelNotFoundException, $error instanceof NotFoundHttpException => self::notFound($request, $error),
             $error instanceof MethodNotAllowedHttpException => self::error($request, 400, 'bad_request', 'Metode tidak didukung untuk path ini.'),
-            $error instanceof HttpExceptionInterface && $error->getStatusCode() === 403 => self::error($request, 403, 'action_not_allowed', 'Aksi tidak diizinkan.'),
+            $error instanceof AuthorizationException => self::error($request, 403, 'action_not_allowed', 'Aksi tidak diizinkan.'),
+            $error instanceof HttpExceptionInterface && $error->getStatusCode() < 500 => self::refused($request, $error),
+            // The catalog's own refusals, for example "maksimum tiga gambar".
+            $error instanceof DomainException => self::error($request, 409, 'invalid_transition', $error->getMessage()),
             default => self::serverError($request, $error),
         };
+    }
+
+    /** @param  array<string, list<string>>  $errors */
+    private static function invalid(Request $request, array $errors): JsonResponse
+    {
+        return self::error($request, 422, 'validation_failed', Str::limit(implode(' ', array_unique(Arr::flatten($errors))), 600),
+            ['fields' => (object) array_map(fn (array $messages) => $messages[0], $errors)]);
+    }
+
+    private static function notFound(Request $request, Throwable $error): JsonResponse
+    {
+        $missing = $error instanceof ModelNotFoundException ? $error : $error->getPrevious();
+        $what = match ($missing instanceof ModelNotFoundException ? $missing->getModel() : null) {
+            Product::class => 'Produk',
+            ProductImage::class => 'Foto produk',
+            Brand::class => 'Merek',
+            Category::class => 'Kategori',
+            Customer::class => 'Pelanggan',
+            CustomerAddress::class => 'Alamat',
+            default => null,
+        };
+
+        return $what === null
+            ? self::error($request, 404, 'order_not_found', 'Order tidak ditemukan.')
+            : self::error($request, 404, 'not_found', $what.' tidak ditemukan.');
+    }
+
+    private static function refused(Request $request, HttpExceptionInterface $error): JsonResponse
+    {
+        $response = match ($error->getStatusCode()) {
+            403 => self::error($request, 403, 'action_not_allowed', 'Aksi tidak diizinkan.'),
+            409 => self::error($request, 409, 'invalid_transition', $error->getMessage() ?: 'Tidak bisa dilakukan untuk data ini sekarang.'),
+            429 => self::error($request, 429, 'rate_limited', 'Terlalu banyak permintaan. Tunggu sebentar, lalu ulangi.'),
+            default => self::error($request, $error->getStatusCode(), 'bad_request', $error->getMessage() ?: 'Permintaan tidak bisa diproses.'),
+        };
+        if (isset($error->getHeaders()['Retry-After'])) {
+            $response->headers->set('Retry-After', (string) $error->getHeaders()['Retry-After']);
+        }
+
+        return $response;
     }
 
     private static function serverError(Request $request, Throwable $error): JsonResponse
@@ -84,7 +149,13 @@ final class OrderApiResponse
         return self::error($request, 500, 'server_error', 'Terjadi kesalahan di Website. Coba lagi dengan Idempotency-Key yang sama.');
     }
 
-    private static function headers(JsonResponse $response, Request $request): JsonResponse
+    /**
+     * @template T of Response
+     *
+     * @param  T  $response
+     * @return T
+     */
+    public static function headers(Response $response, Request $request): Response
     {
         $response->headers->set('X-Qammaris-Api-Version', '1');
         $response->headers->set('Cache-Control', 'no-store, private');

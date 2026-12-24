@@ -161,6 +161,13 @@ class OnlineOrder extends Model
         });
     }
 
+    /** A URL names an order by its row number, or by what people and the App know it by: QAM-0091, or its public id. */
+    public function resolveRouteBinding($value, $field = null)
+    {
+        return $field !== null || ctype_digit((string) $value) ? parent::resolveRouteBinding($value, $field)
+            : $this->newQuery()->where('code', strtoupper($value))->orWhere('public_id', strtoupper($value))->first();
+    }
+
     public function isV2(): bool
     {
         return $this->state_model === self::STATE_V2;

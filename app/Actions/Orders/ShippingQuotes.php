@@ -81,6 +81,18 @@ class ShippingQuotes
         return hash('sha256', json_encode($order->items->map(fn ($item) => [$item->variant_id, (int) $item->quantity, (string) $item->unit_price])->all(), JSON_THROW_ON_ERROR));
     }
 
+    /**
+     * ORD-27: the edited lines as priced by "Hitung ongkir"; a changed product or quantity makes its prices invalid.
+     *
+     * @param  list<array{line_id: ?string, variant_id: ?int, quantity: int}>  $lines
+     */
+    public static function changedCart(array $lines): string
+    {
+        $key = array_map(fn ($line) => [$line['line_id'] ?: null, $line['line_id'] ? null : $line['variant_id'], (int) $line['quantity']], $lines);
+
+        return hash('sha256', json_encode($key, JSON_THROW_ON_ERROR));
+    }
+
     /** Validation of a price request from the checkout or an order link. */
     public static function requestRules(): array
     {

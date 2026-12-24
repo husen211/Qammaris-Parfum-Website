@@ -1,12 +1,18 @@
 <?php
 
+use App\Http\Controllers\Admin\AdminOnlineOrderV2Controller;
 use App\Http\Controllers\Integrations\BiteshipWebhookController;
 use App\Http\Controllers\Integrations\CustomerExportApiController;
 use App\Http\Controllers\Integrations\OrderApiReadController;
 use App\Http\Controllers\Integrations\OrderApiWriteController;
+use App\Http\Controllers\Integrations\OwnerOrderController;
 use App\Http\Controllers\Integrations\ProductLinkApiController;
 use App\Http\Controllers\Integrations\QammarisAppWebhookController;
+use App\Http\Middleware\ActAsWebsiteOwner;
 use App\Http\Middleware\AuthenticateOrderApi;
+use App\Http\Middleware\IdempotentOwnerWrite;
+use App\Support\OwnerApi\OwnerApi;
+use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/integrations/qammaris-app/webhook', QammarisAppWebhookController::class)
@@ -40,3 +46,18 @@ Route::prefix('integrations/qammaris-app/orders/v1')->name('integrations.orders.
         Route::put('orders/{id}/costs/{expenseRef}', 'cost')->name('costs');
     });
 });
+
+// OWNER-API-01 (ADR-074): the Owner's own assistant, through Qammaris App. Signed like the Order API; `actor` in the signed
+// URL names the App Owner, and every request runs as the Website's Super Admin.
+Route::prefix(OwnerApi::PATH)->name('integrations.owner.')
+    ->middleware([AuthenticateOrderApi::class, ActAsWebsiteOwner::class, SubstituteBindings::class, IdempotentOwnerWrite::class])->group(function () {
+        Route::controller(OwnerOrderController::class)->group(function () {
+            Route::get('orders', 'index')->name('orders.index');
+            Route::post('orders', 'store')->name('orders.store');
+            Route::get('orders/{order}', 'show')->name('orders.show');
+            // Asks Biteship and keeps the prices for a while, but changes nothing about the order.
+            Route::post('orders/{order}/shipping-quotes', 'shippingQuotes')->withoutMiddleware(IdempotentOwnerWrite::class)->name('orders.shipping-quotes');
+        });
+        Route::get('areas', [AdminOnlineOrderV2Controller::class, 'areas'])->name('areas');
+        require __DIR__.'/order-actions.php';
+    });

@@ -1,0 +1,47 @@
+<?php
+
+namespace App\Support\OwnerApi;
+
+use Carbon\CarbonInterface;
+use Illuminate\Http\Request;
+
+/**
+ * OWNER-API-01 (ADR-074): the Owner's own assistant works on the Website through Qammaris App, with requests signed like
+ * the Order API. Both doors run the same operations; a controller answers with data instead of a page only for a request
+ * that came in through this one, never because of an Accept header.
+ */
+final class OwnerApi
+{
+    public const PATH = 'integrations/qammaris-app/owner/v1';
+
+    private const ATTRIBUTE = 'owner_api';
+
+    public static function enter(Request $request): void
+    {
+        $request->attributes->set(self::ATTRIBUTE, true);
+    }
+
+    public static function handles(Request $request): bool
+    {
+        return $request->attributes->get(self::ATTRIBUTE) === true;
+    }
+
+    /**
+     * The admin forms always post every field, while the assistant names only what changes. What it left out gets the stored
+     * value here, so the form's own rules see the same whole picture and nothing it did not mention is cleared.
+     *
+     * @param  array<string, mixed>  $stored
+     */
+    public static function fillUnnamed(Request $request, array $stored): void
+    {
+        if (self::handles($request)) {
+            $request->merge(array_diff_key($stored, $request->all()));
+        }
+    }
+
+    /** Store time (WITA), so a date never reads as another day than on the admin pages. */
+    public static function time(?CarbonInterface $at): ?string
+    {
+        return $at?->copy()->setTimezone('Asia/Makassar')->toIso8601String();
+    }
+}

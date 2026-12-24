@@ -77,9 +77,9 @@ return Application::configure(basePath: dirname(__DIR__))
                 ->with('error', $hasCart ? 'Sesi habis. Periksa pesanan, lalu tekan lagi.' : 'Sesi habis dan keranjang kosong. Pilih produk lagi.')
                 ->header('Cache-Control', 'no-store, private');
         });
-        // Order API v1 (ORD-02e) and the Journal automation API each answer with their own error envelope.
+        // Order API v1 (ORD-02e) with the Owner API, and the Journal automation API, answer with their own error envelope.
         $exceptions->render(function (Throwable $error, Request $request) {
-            if ($request->is(OrderApiResponse::PATH, OrderApiResponse::PATH.'/*')) {
+            if (OrderApiResponse::handles($request)) {
                 return OrderApiResponse::fromThrowable($request, $error);
             }
 
