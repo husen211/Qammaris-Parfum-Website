@@ -153,8 +153,9 @@ class CreateOnlineOrder
      * available and at the unit price the customer reviewed. A repeated checkout key returns the first order.
      *
      * @param  array<int, array{quantity: int, price: string, stock_checked?: bool}>  $lines  variant ID => reviewed quantity, unit price, App stock confirmed (STOCK-02)
-     * @param  array<string, ?string>  $details  recipient, buyer's number when it is someone else, delivery, packaging, payment preference
-     * @return array{0: OnlineOrder, 1: string, 2: bool} order, raw customer token, created now (false: replayed key)
+     * @param  array<string, mixed>  $details  recipient, buyer's number when it is someone else, delivery, packaging, payment preference
+     * @return array{0: OnlineOrder, 1: string, 2: bool, 3: ?string} order, raw customer token, created now (false: replayed
+     *                                                                key), why the member's points could not be used
      *
      * @throws CheckoutChanged
      */
@@ -232,7 +233,7 @@ class CreateOnlineOrder
                 }
                 $order->events()->create(['kind' => 'created', 'stage' => $order->stage, 'actor_type' => 'customer', 'source' => 'customer', 'note' => 'Checkout website']);
 
-                return [$order->fresh(), $customerToken, true];
+                return [$order->fresh(), $customerToken, true, null];
             });
             // ORD-09: tell the order team (push) only for a new order, never for a replayed checkout.
             AdminPush::newWebsiteOrder($result[0]);
@@ -244,12 +245,12 @@ class CreateOnlineOrder
         }
     }
 
-    /** @return array{0: OnlineOrder, 1: string, 2: bool}|null */
+    /** @return array{0: OnlineOrder, 1: string, 2: bool, 3: null}|null */
     private function checkoutReplay(string $checkoutKey): ?array
     {
         $order = OnlineOrder::where('checkout_key', $checkoutKey)->first();
 
-        return $order ? [$order, $order->customer_token_encrypted, false] : null;
+        return $order ? [$order, $order->customer_token_encrypted, false, null] : null;
     }
 
     /** The agreed price is a snapshot; later catalog changes never rewrite this order. */
