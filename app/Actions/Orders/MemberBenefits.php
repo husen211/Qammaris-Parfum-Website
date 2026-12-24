@@ -18,9 +18,9 @@ use RuntimeException;
 
 /**
  * MEMBER-01 (Owner 2026-12-09, ADR-067): one member identity for the Website and Qammaris App, known by the WhatsApp
- * number. The App owns members and tiers; the Website only asks. There is no login and no code by WhatsApp (the Owner
- * forbids automatic WhatsApp), so the tier of a typed number is trusted for the benefit, and nothing else about the
- * member is ever asked for or shown.
+ * number. The App owns members and tiers; the Website only asks. There is no login, so the tier of a typed number is trusted
+ * for these benefits, and nothing else about that member is asked for or shown. Points and vouchers need a number that is
+ * known to be the member's own: `numberProven`, and at the checkout the code of CheckoutMember.
  *
  * An unknown number, a tier without the benefit, the switch off, or an App that cannot answer all mean "no benefit":
  * the checkout never stops because of a member lookup.
@@ -172,12 +172,16 @@ class MemberBenefits
      * priced like any other number, without saying why; a number already asked stays allowed, and 0812…, 62812… and
      * +62 812… are one number. The count belongs to the checkout key (a new one after an order is placed) and is
      * kept under a lock, so parallel price requests cannot pass it. No checkout key: no member lookup at all.
+     * MEMBER-03: a number proven for this checkout is the customer's own, not a guess: always allowed and not counted.
      */
     public function checkoutMayAsk(?string $phone, mixed $checkout): bool
     {
         $phone = PhoneNumber::normalize($phone);
         if ($phone === null || ! is_string($checkout) || $checkout === '') {
             return false;
+        }
+        if ($phone === CheckoutMember::proven($checkout)) {
+            return true;
         }
         $hash = self::phoneHash($phone);
         $key = self::askedKey($checkout);

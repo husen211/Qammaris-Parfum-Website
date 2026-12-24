@@ -60,8 +60,13 @@ class CheckoutRequest extends FormRequest
             'subdistrict' => $priced ? ['exclude'] : ['exclude_if:delivery,pickup', 'nullable', 'string', 'max:80'],
             'packaging' => ['required', 'string', 'in:paperbag,no_paperbag'],
             // ORD-32 (Owner 2026-12-07): with checkout pricing the order is made only once a way to pay is chosen
-            // (step 2), from the methods the store offers now (QRIS only with its image).
-            'payment_preference' => ['required', 'string', 'in:'.implode(',', $priced ? PaymentMethods::available() : array_keys(config('orders.payment_preferences')))],
+            // (step 2), from the methods the store offers now (QRIS only with its image). MEMBER-03: points and vouchers can
+            // cover the whole order, so with them the order decides whether a way to pay is still missing.
+            'payment_preference' => [$priced && $this->picksMember() ? 'nullable' : 'required', 'string', 'in:'.implode(',', $priced ? PaymentMethods::available() : array_keys(config('orders.payment_preferences')))],
+            // MEMBER-03: what to use of the member's wallet; CheckoutMember reads the wallet itself before the order is made.
+            'points' => $priced ? ['nullable', 'integer', 'min:0', 'max:1000000'] : ['exclude'],
+            'vouchers' => $priced ? ['nullable', 'array', 'max:8'] : ['exclude'],
+            'vouchers.*' => $priced ? ['required', 'uuid', 'distinct'] : ['exclude'],
             // ORD-10: only a local courier is paid either way; J&T ongkir is always part of the transfer.
             'shipping_payment' => ['exclude_unless:delivery,local_delivery', ...($priced ? ['exclude_unless:shipping_option,manual'] : []), 'required', 'string', 'in:'.implode(',', array_keys(OnlineOrder::CUSTOMER_SHIPPING_PAYMENTS))],
             'shipping_option' => $priced ? ['exclude_if:delivery,pickup', 'required', 'string', 'regex:/^(manual|[A-Za-z0-9]{20})$/'] : ['exclude'],
@@ -86,6 +91,27 @@ class CheckoutRequest extends FormRequest
         }
 
         return DeliveryPin::requiredForDestination($this->input('delivery_area_kode'), $this->input('delivery_area_id'), $this->input('delivery'));
+    }
+
+    private function picksMember(): bool
+    {
+        $points = $this->input('points');
+
+        return (is_numeric($points) && $points > 0) || filled($this->input('vouchers'));
+    }
+
+    /** @return array{points: int, vouchers: list<string>} the points and vouchers to use, from the validated form */
+    public function picked(): array
+    {
+        $data = $this->validated();
+
+        return ['points' => (int) ($data['points'] ?? 0), 'vouchers' => array_values($data['vouchers'] ?? [])];
+    }
+
+    /** @return list<string> every field the customer fills in or picks, for what is kept while they are in WhatsApp (CheckoutMember) */
+    public static function typedFields(): array
+    {
+        return array_values(array_diff(array_keys((new self)->rules()), ['checkout_quote', 'checkout_key', 'vouchers.*']));
     }
 
     /** @return array<string, ?string> order details from the validated form */
@@ -186,6 +212,8 @@ class CheckoutRequest extends FormRequest
             'pin_latitude.required' => DeliveryPin::REQUIRED_IN_AREA,
             'pin_longitude.required_with' => DeliveryPin::REQUIRED_IN_AREA,
             'checkout_key.uuid' => 'Buka kembali checkout untuk meninjau ringkasan terbaru.',
+            ...array_fill_keys(['points.integer', 'points.min', 'points.max', 'vouchers.array', 'vouchers.max',
+                'vouchers.*.required', 'vouchers.*.uuid', 'vouchers.*.distinct'], 'Pilih poin atau voucher lagi.'),
         ];
     }
 }

@@ -25,6 +25,7 @@ use App\Http\Controllers\Admin\AdminUserController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BlogController;
 use App\Http\Controllers\CartController;
+use App\Http\Controllers\CheckoutMemberController;
 use App\Http\Controllers\FragrancePreferenceController;
 use App\Http\Controllers\FragranceQuizController;
 use App\Http\Controllers\HomeController;
@@ -76,6 +77,12 @@ Route::prefix('cart')->name('cart.')->group(function () {
     Route::get('/checkout/wilayah', [CartController::class, 'shippingAreas'])->middleware('throttle:shipping-area')->name('checkout.areas');
     // ORD-17: the kecamatan of the delivery pin (OpenStreetMap), only to warn about a mismatch.
     Route::get('/checkout/titik', [CartController::class, 'pinKecamatan'])->middleware('throttle:shipping-quote')->name('checkout.pin');
+    // MEMBER-03: the customer proves their WhatsApp number to use points. Asked every few seconds, so without the session:
+    // each session request writes the whole session back, and a slow one would bring back a cart that was just ordered.
+    Route::withoutMiddleware('web')->group(function () {
+        Route::post('/checkout/poin', [CheckoutMemberController::class, 'start'])->middleware('throttle:checkout-member')->name('checkout.member');
+        Route::post('/checkout/poin/status', [CheckoutMemberController::class, 'status'])->middleware('throttle:checkout-member-status')->name('checkout.member.status');
+    });
     // cart data for drawer
     Route::get('/data', [CartController::class, 'getCartData'])->name('data');
 });

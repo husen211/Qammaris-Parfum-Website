@@ -135,6 +135,15 @@ final class InquiryWhatsApp
         ]);
     }
 
+    /**
+     * MEMBER-03: the customer sends this code from their own WhatsApp and Qammaris App reads which number it came from
+     * (CheckoutMember). The code comes last, on its own line.
+     */
+    public function memberCodeUrl(?string $number, string $code): ?string
+    {
+        return $this->url($number, "Halo Qammaris, saya mau pakai poin saya di website. Setelah ini terkirim, saya kembali ke halaman checkout.\n\n".$code);
+    }
+
     /** ORD-13: sent after paying; the proof itself is attached by the customer in the chat. */
     public function paymentProofMessage(OnlineOrder $order, string $method): string
     {
