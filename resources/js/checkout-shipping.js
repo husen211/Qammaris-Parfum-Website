@@ -4,7 +4,7 @@
 // option; the page only shows them, submits the chosen option id and keeps the hidden `delivery` in step with it.
 // ORD-30: Ambil di toko never hides the address (it only becomes optional), so a courier can always be chosen again.
 import { createAreaSearch } from './checkout-shipping/area-search.js';
-import { areaKecamatan, buyerNumber, chargedText, deliveryFor, discountText, distanceKm, distanceText, formatRupiah, inServiceArea, instantOffered, instantRequest, memberState, kecamatanCenter, locationStep, locationText, onBuyerNumber, pinCardFor, pinMissing, pinSummary, pinWarning, reasonText, storePinGuard } from './checkout-shipping/logic.js';
+import { areaKecamatan, buyerNumber, chargedText, deliveryFor, discountText, distanceKm, distanceText, formatRupiah, inServiceArea, instantOffered, instantRequest, memberState, kecamatanCenter, locationStep, locationText, onBuyerNumber, pinCardFor, pinMissing, pinSummary, pinWarning, reasonText, storePinGuard, typedRecipient } from './checkout-shipping/logic.js';
 import { mapSearch } from './checkout-shipping/map-search.js';
 import { createPinMap, createPreviewMap } from './checkout-shipping/pin-map.js';
 
@@ -54,6 +54,9 @@ function setup(root) {
     let pinKecamatan = null;
 
     const selected = () => form.querySelector('[data-shipping-choice]:checked:not(:disabled)');
+    // The courier the customer chose, remembered while its prices are asked again, also twice in a row.
+    let chosen = null;
+    const rememberChoice = () => { chosen = selected() ? { kind: selected().dataset.kind, provider: selected().dataset.provider } : chosen; };
     // ORD-26: no "dikirim atau ambil" question any more; Ambil di toko is one of the shipping choices.
     const receive = () => (selected()?.dataset.kind === 'pickup' ? 'pickup' : 'delivery');
     const announce = () => form.dispatchEvent(new Event('shipping-options'));
@@ -119,6 +122,7 @@ function setup(root) {
 
     const clearGroup = (kind) => {
         runs[kind] += 1;
+        if (chosen?.kind === kind) chosen = null;
         groups[kind].removeAttribute('aria-busy');
         groups[kind].querySelector('[data-shipping-options]').replaceChildren();
         status(groups[kind], '');
@@ -129,8 +133,7 @@ function setup(root) {
         const group = groups[kind];
         const run = ++runs[kind];
         const box = group.querySelector('[data-shipping-options]');
-        // A courier the customer already chose in this group stays chosen at its new price.
-        const keepProvider = selected()?.dataset.kind === kind ? selected().dataset.provider : null;
+        rememberChoice();
         group.hidden = false;
         hint.hidden = true;
         box.replaceChildren();
@@ -147,9 +150,14 @@ function setup(root) {
             if (run !== runs[kind]) return;
             reason = { 419: 'session', 429: 'busy' }[response.status] ?? data.reason ?? 'unavailable';
             if (response.ok && data.options?.length) {
+                rememberChoice();
                 box.replaceChildren(...data.options.map(card));
-                const kept = keepProvider ? data.options.find((option) => option.provider === keepProvider) : null;
-                if (kept) box.querySelector(`input[value="${kept.id}"]`).checked = true;
+                // A courier the customer already chose in this group stays chosen at its new price.
+                const kept = chosen?.kind === kind ? data.options.find((option) => option.provider === chosen.provider) : null;
+                if (kept) {
+                    box.querySelector(`input[value="${kept.id}"]`).checked = true;
+                    hint.hidden = true;
+                }
                 status(group, '');
                 sync();
 
@@ -170,16 +178,35 @@ function setup(root) {
     // MEMBER-01: instant prices for the current pin; a member's free ongkir belongs to one number and one kelurahan,
     // so a change of either prices the instant couriers again (only with member benefits on).
     let memberKey = null;
+    // MEMBER-03: on the link of a member's order the typed recipient goes with every price request, J&T included, and a
+    // change prices every courier again.
+    let recipientKey = null;
+    const recipient = () => {
+        if (!config.pricesRecipient) return {};
+        const typed = typedRecipient(form);
+        recipientKey = JSON.stringify(typed);
+
+        return typed;
+    };
     const quoteInstant = () => {
         memberKey = memberState(buyerNumber(form), area?.kode);
 
-        return quote('instant', instantRequest(pin, { memberBenefits: config.memberBenefits, phone: buyerNumber(form), kode: area?.kode }));
+        return quote('instant', { ...instantRequest(pin, { memberBenefits: config.memberBenefits, phone: buyerNumber(form), kode: area?.kode }), ...recipient() });
     };
+    const quoteJnt = () => quote('jnt', { mode: 'jnt', area_id: area.id, area_label: area.label, ...recipient() });
+    const instantPriced = () => Boolean(pin) && !outside() && instantOffered(area);
     const refreshMember = () => {
-        if (!config.memberBenefits || !pin || outside() || !instantOffered(area)) return;
+        if (!config.memberBenefits || !instantPriced()) return;
         if (memberKey !== memberState(buyerNumber(form), area?.kode)) quoteInstant();
     };
     onBuyerNumber(form, refreshMember);
+    if (config.pricesRecipient) {
+        ['#customer_name', '#customer_phone'].forEach((field) => form.querySelector(field).addEventListener('change', () => {
+            if (!area || recipientKey === JSON.stringify(typedRecipient(form))) return;
+            quoteJnt();
+            if (instantPriced()) quoteInstant();
+        }));
+    }
 
     // ORD-30: the pin travels with the form (hidden fields), for every courier; the server keeps it with the order.
     const keepPin = (point) => {
@@ -244,7 +271,7 @@ function setup(root) {
             hint.hidden = receive() === 'pickup';
         } else if (requote) {
             offerManual(false);
-            quote('jnt', { mode: 'jnt', area_id: choice.id, area_label: choice.label });
+            quoteJnt();
             refreshMember();
         }
         sync();

@@ -18,6 +18,7 @@ Kenapa begini: formulirnya tetap satu dan tetap data penerima, karena kebanyakan
 Alur yang dijalankan sampai selesai, tanpa error di konsol:
 
 - 390 dan 1440: pesanan hadiah dan pesanan untuk diri sendiri lewat checkout; "Bukan" (kolom nomor kosong dan siap diketik); nomor yang ditolak (pesannya terlihat tanpa menggeser); Data penerima diganti staf, dengan nama yang sama dan nomor beda dua angka (tetap satu orang) lalu dengan orang lain (pemesannya tetap tercatat dan tombol chat tetap ke pemesan).
+- 390 dan 1440, link pesanan member Diamond buatan staf (semua kurir gratis): penerima lain tetap gratis; nama member sendiri dengan nomor baru, diisi berurutan tanpa jeda, langsung menampilkan ongkir biasa dan GoSend yang sudah dipilih tetap terpilih; nomor lama diketik lagi, gratis lagi; formulir yang terkirim sebelum harganya berganti ditolak dengan "Gratis ongkir hanya untuk nomor HP member di pesanan ini. Pilih kurir lagi.", tujuan dan titik antar tetap terisi, dan berhasil dikirim setelah kurir dipilih.
 - 390: hadiah dalam kota langsung membuka peta tanpa menanyakan lokasi HP; ringkasan tidak mengulang nomor yang sama; "Ya" lalu Simpan pemesan.
 
 Belum dicek: HP asli, produksi, chat WhatsApp sungguhan, dan peta (ubin peta tidak bisa diunduh dari lingkungan ini, jadi petanya kosong).

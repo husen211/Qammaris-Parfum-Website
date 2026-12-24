@@ -627,7 +627,8 @@ class AdminOnlineOrderV2Controller extends Controller
     /** MEMBER-02 step 4: give everything the order holds back to the member. */
     public function releaseMemberRedemption(Request $request, OnlineOrder $order, MemberRedemptions $redemptions): RedirectResponse
     {
-        return $this->attempt($order, 'poin-member', fn () => $redemptions->release($order, $this->revision($request), $request->user()), 'Poin & voucher dikembalikan ke member.');
+        return $this->attempt($order, 'poin-member', fn () => $redemptions->release($order, $this->revision($request), $request->user()),
+            $this->saved($order, 'Poin & voucher dikembalikan ke member.'));
     }
 
     /**

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { areaKecamatan, areaListFull, areaParts, buyerNumber, chargedText, cheapest, completePhone, deliveryFor, discountText, distanceKm, exactArea, instantArea, instantRequest, kecamatanCenter, memberState, distanceText, locationStep, locationText, nearestKecamatan, onBuyerNumber, placeSearchState, placeTexts, pinMismatch, pinSummary, pinWarning, pointFromText, reasonText, suggestionRows } from '../../resources/js/checkout-shipping/logic.js';
+import { areaKecamatan, areaListFull, areaParts, buyerNumber, chargedText, cheapest, completePhone, deliveryFor, discountText, distanceKm, exactArea, instantArea, instantRequest, kecamatanCenter, memberState, distanceText, locationStep, locationText, nearestKecamatan, onBuyerNumber, placeSearchState, placeTexts, pinMismatch, pinSummary, pinWarning, pointFromText, reasonText, suggestionRows, typedRecipient } from '../../resources/js/checkout-shipping/logic.js';
 
 test('ORD-17: an area label reads in two lines', () => {
     assert.deepEqual(areaParts('Palu Timur, Palu, Sulawesi Tengah. 94111'), { title: 'Palu Timur', detail: 'Palu, Sulawesi Tengah · 94111' });
@@ -106,6 +106,16 @@ test('MEMBER-03: with "Kirim ke orang lain" member benefits follow the customer\
     onBuyerNumber(form, () => { calls += 1; });
     Object.values(fields).forEach((each) => each.listeners.forEach(([type, listener]) => { assert.equal(type, 'change'); listener(); }));
     assert.equal(calls, 3, 'both numbers and the tick');
+});
+
+test('MEMBER-03: the order link sends the recipient typed so far with a price request', () => {
+    const fields = { '#customer_name': { value: ' UJI Siti ' }, '#customer_phone': { value: '0800 0000 0101' } };
+    const form = { querySelector: (selector) => fields[selector] ?? null };
+    assert.deepEqual(typedRecipient(form), { customer_name: 'UJI Siti', customer_phone: '0800 0000 0101' });
+    // Not typed yet: sent empty, and the server keeps to what the order has.
+    fields['#customer_phone'].value = '';
+    assert.deepEqual(typedRecipient(form), { customer_name: 'UJI Siti', customer_phone: '' });
+    assert.deepEqual(typedRecipient({ querySelector: () => null }), { customer_name: '', customer_phone: '' });
 });
 
 test('the pin summary shows a rounded distance from the store', () => {

@@ -305,8 +305,9 @@ class OrderBuyerTest extends TestCase
 
         // `app()` checks for every question that no order is locked, also when the answer is no longer remembered.
         Cache::flush();
-        $order = app(MemberRedemptions::class)->release($order, $order->revision, $this->staff);
-        $this->assertSame(['gold', null], [$order->packaging_benefit, $order->memberRedemption()]);
+        $this->actingAs($this->staff)->post(route('admin.orders.v2.member-redemption.release', $order), ['revision' => $order->revision])
+            ->assertSessionHas('order_notice.message', 'Poin & voucher dikembalikan ke member. Paperbag gratis.');
+        $this->assertSame(['gold', null], [$order->refresh()->packaging_benefit, $order->memberRedemption()]);
     }
 
     public function test_a_corrected_number_says_when_it_made_the_paperbag_free(): void
@@ -485,8 +486,11 @@ class OrderBuyerTest extends TestCase
         $order = $requests->submit($order, ['customer_phone' => self::BUYER, 'packaging' => 'paperbag']);
         $this->assertSame([], $this->asked);
         // `app()` checks for every question that no order is locked.
-        $order = $requests->approve($order, $order->revision, $this->staff, $order->changeRequests()->sole()->id);
-        $this->assertSame([[self::BUYER_DIGITS], 'gold'], [$this->asked, $order->packaging_benefit]);
+        $approve = fn (OnlineOrder $order) => $this->actingAs($this->staff)->post(route('admin.orders.v2.change-requests.decide', [$order, $order->changeRequests()->where('status', 'pending')->sole()->id, 'approve']), ['revision' => $order->revision]);
+        $approve($order)->assertSessionHas('order_notice.message', 'Perubahan diterapkan ke pesanan. Paperbag gratis.');
+        $this->assertSame([[self::BUYER_DIGITS], 'gold'], [$this->asked, $order->refresh()->packaging_benefit]);
+        // Free already: the next approval does not say it again.
+        $approve($requests->submit($order, ['customer_note' => 'Sintetis']))->assertSessionHas('order_notice.message', 'Perubahan diterapkan ke pesanan.');
     }
 
     public function test_the_customer_staff_choose_for_a_new_order_is_its_buyer(): void
@@ -538,6 +542,16 @@ class OrderBuyerTest extends TestCase
         $order = $create(null);
         $check(app(OnlineOrderDetails::class)->updateByAdmin($order, $order->revision, $this->staff, ['customer_name' => 'UJI Siti', 'customer_phone' => '081277990812']), true);
 
+        // The same when it takes staff two steps, or when somebody else was the recipient before.
+        $update = fn (OnlineOrder $order, array $data): OnlineOrder => app(OnlineOrderDetails::class)->updateByAdmin($order, $order->revision, $this->staff, $data);
+        $numberFirst = $update($create(null), ['customer_phone' => '081277990812']);
+        $this->assertSame(['6281200550403', '081277990812'], [$numberFirst->buyer_phone, $numberFirst->customer_phone], 'whose number it is, is not known yet');
+        $check($update($numberFirst, ['customer_name' => 'UJI Siti']), true);
+        $check($link($update($create(null), ['customer_name' => 'UJI Orang Lain', 'customer_phone' => '081299990000']), 'UJI Siti', '081277990812'), false);
+        // Her name alone does not take away the only number the order has.
+        $nameOnly = $update($create(null), ['customer_name' => 'UJI Siti']);
+        $this->assertSame(['6281200550403', null], [$nameOnly->buyer_phone, $nameOnly->customer_phone]);
+
         // Another name is another person, also with a number that looks like hers.
         foreach (['081277990812', '081200550404'] as $phone) {
             $gift = $link($create(null), 'UJI Orang Lain', $phone);
@@ -550,7 +564,19 @@ class OrderBuyerTest extends TestCase
         $member = Customer::create(['name' => 'UJI Pemesan Sintetis', 'phone' => self::BUYER_DIGITS]);
         $order = app(CreateOnlineOrder::class)->handle($this->staff, $this->orderLines, null, null, ['customer_id' => $member->id])[0];
         $this->actingAs($this->staff)->post(route('admin.orders.v2.member-redemption', $order), ['revision' => $order->revision, 'points' => 40])->assertSessionHas('order_notice.type', 'success');
-        $this->assertSame(self::BUYER_DIGITS, $link($order->refresh(), 'UJI Pemesan Sintetis', '081277990812')->buyer_phone);
+        $order = $link($order->refresh(), 'UJI Pemesan Sintetis', '081277990812');
+        $this->assertSame(self::BUYER_DIGITS, $order->buyer_phone);
+        // Also after the points went back, until somebody changes the recipient again.
+        $order = $update(app(MemberRedemptions::class)->release($order, $order->revision, $this->staff), ['customer_name' => 'UJI Pemesan Sintetis', 'customer_phone' => '081277990812', 'customer_note' => 'Sintetis']);
+        $this->assertSame([self::BUYER_DIGITS, 'Sintetis'], [$order->buyer_phone, $order->customer_note]);
+
+        // An ongkir typed in the same save is the new number's member's.
+        $renewed = Customer::create(['name' => 'UJI Rina', 'phone' => '6281200550499']);
+        $order = app(CreateOnlineOrder::class)->handle($this->staff, $this->orderLines, null, null, ['customer_id' => $renewed->id])[0];
+        [$this->asked, $data] = [[], ['customer_name' => 'UJI Rina', 'customer_phone' => self::BUYER, 'fulfillment' => 'local_delivery', 'shipping_fee' => '15000.00', 'shipping_payer' => 'added_to_transfer']];
+        Cache::flush();
+        $order = $update($order, $data);
+        $this->assertSame(['store_free', [self::BUYER_DIGITS]], [$order->shipping_payer, $this->asked]);
 
         // The first order model knows one person only.
         config(['orders.v2_enabled' => false]);
@@ -642,13 +668,12 @@ class OrderBuyerTest extends TestCase
         // Staff moved this one to a customer with another number: the number on it is still the father's.
         $elsewhere = $gift($father);
         $elsewhere = app(OnlineOrderCustomers::class)->link($elsewhere, $elsewhere->revision, $this->staff, $moved->id);
+        $this->assertSame([OnlineOrderCustomers::CHOSEN, OnlineOrderCustomers::CHOSEN], $elsewhere->events()->where('kind', 'customer_linked')->pluck('note')->all(), 'the history does not name them');
 
         app(AnonymizeCustomer::class)->handle($father, $this->orderOwner);
         $this->assertSame([self::BUYER_DIGITS, 'UJI Ibu', self::RECIPIENT], [$hers->refresh()->buyer_phone, $hers->buyer_name, $hers->customer_phone]);
         $this->assertSame([null, null], [$his->refresh()->buyer_phone, $elsewhere->refresh()->buyer_phone]);
-        // The history never named who was chosen.
         $this->assertSame([OnlineOrderCustomers::CHOSEN], $hers->events()->where('kind', 'customer_linked')->pluck('note')->all());
-        $this->assertSame([], $elsewhere->events()->where('note', 'like', '%Zaki%')->orWhere('note', 'like', '%Bapak%')->pluck('note')->all());
     }
 
     /** An order staff made for the buyer from the chat, sent to somebody else. */

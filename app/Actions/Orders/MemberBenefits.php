@@ -81,14 +81,14 @@ class MemberBenefits
     public static function changeRecipient(OnlineOrder $order, array $changes): void
     {
         $holdsPoints = self::holdsBuyersPoints($order);
+        $mayBeCorrected = ! $holdsPoints && ! self::numberMatched($order);
         $another = $holdsPoints || self::someoneElse($order->customer_name, self::memberPhone($order),
             $changes['customer_name'] ?? $order->customer_name, $changes['customer_phone'] ?? $order->customer_phone);
-        // The customer staff chose in Buat pesanan is the buyer before a recipient is known. Then only the name tells: under
-        // their own name, another number is their new one.
-        $ownNewNumber = ! $holdsPoints && ! self::numberMatched($order) && $order->customer_phone === null
-            && filled($changes['customer_phone'] ?? null) && self::sameName($order->buyer_name, $changes['customer_name'] ?? $order->customer_name);
         $order->fill($changes);
-        if ($ownNewNumber) {
+        // The buyer is somebody else and known by name, like the customer staff chose in Buat pesanan. When the recipient
+        // becomes them, only the name tells: under their own name, another number is their new one.
+        if ($mayBeCorrected && $order->isDirty(['customer_name', 'customer_phone']) && $order->customer_phone !== null
+            && self::sameName($order->buyer_name, $order->customer_name)) {
             $order->fill(['buyer_name' => null, 'buyer_phone' => null]);
         }
         $order->keepBuyerApart($another);
@@ -250,11 +250,10 @@ class MemberBenefits
      */
     public function forStaffOrder(OnlineOrder $order, array $items): ?array
     {
-        $phone = self::memberPhone($order);
-        if ($order->created_by === null || ! self::enabled() || $phone === null
-            || ! self::numberProven($order) || OnlineOrderMoney::totals($order)['received'] > 0) {
+        if (! self::mayFreeStaffOrder($order)) {
             return null;
         }
+        $phone = (string) self::memberPhone($order);
         $shipping = ($answer = $this->lookup($phone))['free_local_shipping'] ?? null;
         if (! $shipping || ! $shipping['eligible']) {
             return null;
@@ -271,6 +270,12 @@ class MemberBenefits
             'kind' => self::FREE_SHIPPING, 'tier' => $answer['tier'], 'label' => self::label($answer['tier']),
             'min_spend' => $shipping['min_spend'], 'phone_hash' => self::phoneHash($phone),
         ];
+    }
+
+    /** Whether the ongkir of an order depends on its buyer's tier (`forStaffOrder`); the App is not asked. */
+    public static function mayFreeStaffOrder(OnlineOrder $order): bool
+    {
+        return $order->created_by !== null && self::enabled() && self::numberProven($order) && OnlineOrderMoney::totals($order)['received'] <= 0;
     }
 
     /**

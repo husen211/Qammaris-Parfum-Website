@@ -9,6 +9,7 @@ use App\Actions\Orders\OnlineOrderWorkflow;
 use App\Actions\Orders\ShippingQuotes;
 use App\Exceptions\InvalidOrderTransition;
 use App\Exceptions\OnlineOrderRejected;
+use App\Http\Requests\Cart\CheckoutRequest;
 use App\Http\Requests\Orders\CustomerOrderDetailsRequest;
 use App\Models\OnlineOrder;
 use App\Models\Product;
@@ -188,12 +189,14 @@ class OnlineOrderController extends Controller
     {
         $order = $this->usableOrder($token);
         abort_unless($order && ShippingQuotes::pricesOrders(), 404);
-        $data = $request->validate(ShippingQuotes::requestRules());
+        // MEMBER-03: the recipient typed so far, which decides whether a member's free ongkir still is this order's.
+        $data = $request->validate(ShippingQuotes::requestRules() + ['customer_name' => ['nullable', 'string', 'max:100'], 'customer_phone' => ['nullable', 'string', 'max:25']]);
         if (! $order->customerPicksShipping()) {
             return $this->private(response()->json(['options' => [], 'reason' => 'cart'], 409));
         }
+        $recipient = ['customer_name' => $data['customer_name'] ?? null, 'customer_phone' => CheckoutRequest::phone($data['customer_phone'] ?? '')];
 
-        return $this->private(response()->json($quotes->forOrder($order)->answer($data, ShippingQuotes::orderItems($order), ShippingQuotes::orderCart($order))));
+        return $this->private(response()->json($quotes->forOrder($order, $recipient)->answer($data, ShippingQuotes::orderItems($order), ShippingQuotes::orderCart($order))));
     }
 
     /** ORD-20: the delivery pin placed on the order link's map (Palu only), so staff can book the instant courier. */

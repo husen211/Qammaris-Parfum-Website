@@ -14,12 +14,17 @@
     // ORD-26 (Owner 2026-11-16): like the checkout, the address first, then every way to receive with its price.
     $picksShipping = $editing && $order->customerPicksShipping();
     if ($picksShipping) {
-        $orderQuotes = app(\App\Actions\Orders\ShippingQuotes::class)->forOrder($order);
+        // MEMBER-03: for the recipient who was refused, so a free courier that is not theirs does not come back chosen.
+        $orderQuotes = app(\App\Actions\Orders\ShippingQuotes::class)->forOrder($order, ['customer_name' => old('customer_name'), 'customer_phone' => old('customer_phone')]);
         $oldOption = old('shipping_option');
         $shippingSelected = is_string($oldOption) && ! in_array($oldOption, ['manual', 'pickup'], true)
             ? $orderQuotes->remembered($oldOption, \App\Actions\Orders\ShippingQuotes::orderCart($order)) : null;
         $shippingPin = ($shippingSelected['kind'] ?? null) === 'instant' && isset($shippingSelected['destination']['latitude'])
             ? [$shippingSelected['destination']['latitude'], $shippingSelected['destination']['longitude']] : null;
+        // Like the checkout: a pin sent with another courier, or with one that is no longer offered, comes back as well.
+        if (! $shippingPin && is_numeric(old('pin_latitude')) && is_numeric(old('pin_longitude'))) {
+            $shippingPin = [(float) old('pin_latitude'), (float) old('pin_longitude')];
+        }
         $shippingSelected = $shippingSelected ? \App\Actions\Orders\ShippingQuotes::public($shippingSelected) : null;
     }
     // ORD-23: the form itself asks for the delivery pin (Pengiriman Dalam Kota).
@@ -358,7 +363,7 @@
 
                 @if ($picksShipping)
                     @include('cart._shipping', ['delivery' => old('delivery', $order->fulfillment === 'pickup' ? 'pickup' : null), 'pinPoint' => $shippingPin, 'savedAddress' => $order->fulfillment === 'pickup' ? null : $order->address,
-                        'quoteUrl' => route('orders.customer.shipping', $token)])
+                        'quoteUrl' => route('orders.customer.shipping', $token), 'pricesRecipient' => \App\Actions\Orders\MemberBenefits::mayFreeStaffOrder($order)])
                 @else
                 <fieldset aria-describedby="{{ $describedBy('fulfillment') ?: null }}">
                     <legend class="text-base font-medium text-brand-black">Cara menerima pesanan</legend>

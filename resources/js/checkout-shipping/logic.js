@@ -67,6 +67,14 @@ export function onBuyerNumber(form, listener) {
     form.querySelectorAll('#customer_phone, #buyer_phone, [data-other-buyer]').forEach((field) => field.addEventListener('change', listener));
 }
 
+/**
+ * MEMBER-03: the recipient typed so far on the order link. The server decides from both whose order it is, and with that
+ * whether a member's free ongkir still counts.
+ */
+export function typedRecipient(form) {
+    return Object.fromEntries(['customer_name', 'customer_phone'].map((id) => [id, (form.querySelector(`#${id}`)?.value ?? '').trim()]));
+}
+
 /** MEMBER-01: what a member's free ongkir was priced for; a change means the instant couriers are priced again. */
 export function memberState(phone, kode) {
     return `${String(phone ?? '').replace(/\D/g, '')}|${kode ?? ''}`;

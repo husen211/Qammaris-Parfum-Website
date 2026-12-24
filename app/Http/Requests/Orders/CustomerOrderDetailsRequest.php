@@ -2,7 +2,6 @@
 
 namespace App\Http\Requests\Orders;
 
-use App\Actions\Orders\MemberBenefits;
 use App\Actions\Orders\ShippingQuotes;
 use App\Actions\Orders\WilayahAreas;
 use App\Models\OnlineOrder;
@@ -79,17 +78,18 @@ class CustomerOrderDetailsRequest extends FormRequest
                 return;
             }
             $order = $this->order();
-            $this->quote = app(ShippingQuotes::class)->forOrder($order)->resolve($option, ShippingQuotes::orderCart($order), (string) $this->input('fulfillment'));
+            $quotes = app(ShippingQuotes::class)->forOrder($order, $this->only(['customer_name', 'customer_phone']));
+            $this->quote = $quotes->resolve($option, ShippingQuotes::orderCart($order), (string) $this->input('fulfillment'));
             // ORD-30 review: a J&T option is priced to one area; it must be the destination posted with it.
             $quotedArea = $this->quote['destination']['area_id'] ?? null;
             if ($quotedArea !== null && $quotedArea !== $this->input('delivery_area_id')) {
                 $this->quote = null;
             }
             // MEMBER-03: a free option belongs to the order's buyer, whoever is typed here as the recipient. With a corrected
-            // number the buyer has another one, which is not known to be a member's: the option is not kept.
-            if (isset($this->quote['benefit']) && ! MemberBenefits::sameNumber($this->quote['benefit'],
-                MemberBenefits::memberPhoneAfter($order, $this->only(['customer_name', 'customer_phone'])))) {
-                $validator->errors()->add('shipping_option', 'Gratis ongkir hanya untuk nomor HP member di pesanan ini.');
+            // number the buyer has another one, which is not known to be a member's. The page prices the couriers again for
+            // that number; this is for a form sent before it did.
+            if ($this->quote !== null && ! $quotes->keepsBenefit($this->quote)) {
+                $validator->errors()->add('shipping_option', 'Gratis ongkir hanya untuk nomor HP member di pesanan ini. Pilih kurir lagi.');
 
                 return;
             }

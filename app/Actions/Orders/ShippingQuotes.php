@@ -33,6 +33,9 @@ class ShippingQuotes
     /** MEMBER-01: the order these options are priced for, so a member's order staff made is priced free. */
     private ?OnlineOrder $order = null;
 
+    /** MEMBER-03: false when the recipient typed on the order link gives the order another member number than it has now. */
+    private bool $sameMember = true;
+
     public function __construct(private readonly BiteshipClient $biteship) {}
 
     public static function enabled(): bool
@@ -46,12 +49,22 @@ class ShippingQuotes
         return (bool) config('orders.shipping_quotes.enabled') && app(BiteshipClient::class)->configured();
     }
 
-    /** ORD-26: the same pricing for one order: options kept for that order and its current lines only. */
-    public function forOrder(OnlineOrder $order): static
+    /**
+     * ORD-26: the same pricing for one order: options kept for that order and its current lines only.
+     *
+     * MEMBER-03: `$recipient` is the name and number typed on the order link so far. When they correct the order's number,
+     * the order is no longer known to be its member's: the couriers cost what they cost anyone, and the App is not asked
+     * about the typed number, so nobody learns whose it is.
+     *
+     * @param  array{customer_name?: ?string, customer_phone?: ?string}  $recipient
+     */
+    public function forOrder(OnlineOrder $order, array $recipient = []): static
     {
         $copy = clone $this;
         $copy->scope = 'order:'.$order->id;
         $copy->order = $order;
+        $recipient = array_filter($recipient, 'filled');
+        $copy->sameMember = $recipient === [] || MemberBenefits::memberPhoneAfter($order, $recipient) === MemberBenefits::memberPhone($order);
 
         return $copy;
     }
@@ -231,7 +244,13 @@ class ShippingQuotes
     {
         $quote = $this->stored($id);
 
-        return $quote && hash_equals($quote['cart'], $cart) ? $quote : null;
+        return $quote && hash_equals($quote['cart'], $cart) && $this->keepsBenefit($quote) ? $quote : null;
+    }
+
+    /** MEMBER-03: a free option is not shown or taken for a recipient who makes it another member's order. */
+    public function keepsBenefit(array $quote): bool
+    {
+        return $this->sameMember || ! isset($quote['benefit']);
     }
 
     /** What the browser may see of a stored option (never the pin itself). */
@@ -257,7 +276,7 @@ class ShippingQuotes
     {
         $amounts = self::discounted($kind, $rate['price']);
         // MEMBER-01: an order staff made for a member (step 4); the checkout passes its own benefit in.
-        $benefit ??= $this->order ? app(MemberBenefits::class)->forStaffOrder($this->order, $items) : null;
+        $benefit ??= $this->order && $this->sameMember ? app(MemberBenefits::class)->forStaffOrder($this->order, $items) : null;
         // A member's free ongkir replaces the store's discount; `waived` is what they would have paid.
         if ($benefit !== null) {
             $benefit += ['waived' => $amounts['charged']];

@@ -89,12 +89,13 @@ Route::middleware('throttle:30,1')->group(function () {
     Route::get('/pesanan/{token}', [OnlineOrderController::class, 'show'])->name('orders.customer.show');
     Route::get('/tugas-pesanan/{token}', [OnlineOrderStaffController::class, 'show'])->name('orders.staff.show');
 });
+// ORD-26: courier prices on the order link (JSON for the page's own script), bound to the order's lines. Limited like the
+// checkout's, apart from the group below: asking prices never uses up what the customer needs to send the form.
+Route::post('/pesanan/{token}/ongkir', [OnlineOrderController::class, 'shippingQuote'])->middleware('throttle:shipping-quote')->name('orders.customer.shipping');
 Route::middleware('throttle:10,1')->group(function () {
     Route::post('/pesanan-saya/lupakan', [OnlineOrderController::class, 'forgetMine'])->name('orders.customer.forget');
     Route::post('/pesanan/{token}', [OnlineOrderController::class, 'submit'])->name('orders.customer.submit');
     Route::post('/pesanan/{token}/titik', [OnlineOrderController::class, 'savePin'])->middleware('throttle:10,1')->name('orders.customer.pin');
-    // ORD-26: courier prices on the order link (JSON for the page's own script), bound to the order's lines.
-    Route::post('/pesanan/{token}/ongkir', [OnlineOrderController::class, 'shippingQuote'])->middleware('throttle:shipping-quote')->name('orders.customer.shipping');
     Route::post('/pesanan/{token}/diterima', [OnlineOrderController::class, 'confirmReceived'])->name('orders.customer.received');
     // ORD-13: the customer picks transfer or QRIS and opens WhatsApp to send the proof.
     Route::post('/pesanan/{token}/bayar', [OnlineOrderController::class, 'pay'])->middleware('throttle:10,1')->name('orders.customer.pay');
