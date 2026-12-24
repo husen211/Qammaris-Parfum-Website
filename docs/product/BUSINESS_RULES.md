@@ -146,6 +146,7 @@ Cara pasang: [runbook](../runbooks/GOOGLE_MERCHANT_CENTER.md).
 - Saat saklar `QAMMARIS_WAITLIST_ENABLED` aktif, halaman produk Habis menampilkan **Kabari saya jika sudah ready**, bukan "Tanya restock via WhatsApp". Isinya nama dan nomor WhatsApp, dan permintaannya masuk ke Daftar Tunggu Qammaris App sebagai "Dicatat lewat Website".
 - Satu permintaan per produk dan nomor dalam 60 hari. Website tidak mengirim pesan apa pun ke customer: staf mengabari dari App saat produk tersedia lagi.
 - Setelah App menerima, nama dan nomor dihapus dari Website. App yang menyimpan data itu.
+- **Botol terakhir sudah dipesan orang lain (STOCK-04, Owner 2026-12-24):** katalog masih menulis Tersedia karena botolnya masih di rak toko, tetapi tombol keranjang ditolak dengan **Stok habis**. Halaman produk itu lalu tampil sebagai produk Habis di browser yang ditolak saja, lengkap dengan **Kabari saya jika sudah ready**, sampai ada botol yang bebas lagi. App masih menghitung botol itu, jadi permintaannya langsung tertulis "Siap dikabari"; catatannya memberi tahu staf: "Botol terakhir sudah dipesan customer lain di Website. Cek dulu sebelum mengabari."
 
 ## Keranjang dan checkout WhatsApp
 

@@ -69,6 +69,40 @@ test('busy CTA prevents duplicate requests; rejected add restores retry without 
   }
 });
 
+test('STOCK-04: a sold-out refusal loads the page again at Kabari saya; any other refusal stays on the page', async () => {
+  const original = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch };
+  const handlers = {};
+  const pageHandlers = {};
+  const calls = [];
+  const button = { dataset: { cartAddUrl: '/cart/add', variantId: '12' }, disabled: false, setAttribute: () => {}, querySelectorAll: () => [],
+    addEventListener: (key, callback) => { handlers[key] = callback; } };
+  const feedback = { textContent: '', classList: { add() {}, remove() {} } };
+  const history = { scrollRestoration: 'auto', state: { kept: 1 }, replaceState: (...args) => calls.push(['replaceState', ...args]) };
+  globalThis.document = { getElementById: () => ({ value: '1' }), querySelectorAll: () => [],
+    querySelector: selector => selector === '[data-add-to-cart]' ? button : selector === '[data-cart-feedback]' ? feedback : null };
+  globalThis.window = { addEventListener: (key, callback) => { pageHandlers[key] = callback; }, dispatchEvent: () => {}, matchMedia: () => ({ matches: true }),
+    history, location: { reload: () => calls.push(['reload', history.scrollRestoration]) } };
+  const refuse = body => { globalThis.fetch = async () => ({ ok: false, json: async () => ({ success: false, ...body }) }); };
+  try {
+    initProductCart();
+    refuse({ message: 'Stok tidak cukup.', sold_out: false });
+    await handlers.click();
+    assert.deepEqual(calls, []);
+    assert.equal(feedback.textContent, 'Stok tidak cukup.');
+    assert.equal(button.dataset.phase, 'idle');
+
+    refuse({ message: 'Stok habis.', sold_out: true });
+    await handlers.click();
+    assert.deepEqual(calls, [['replaceState', { kept: 1 }, '', '#kabari'], ['reload', 'manual']]);
+    assert.equal(button.dataset.phase, 'loading', 'busy until the page is there');
+  } finally {
+    pageHandlers.pageshow?.();
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) delete globalThis[key]; else globalThis[key] = value;
+    }
+  }
+});
+
 test('reduced motion skips both quantity animation and the flying overlay', () => {
   const original = { document: globalThis.document, window: globalThis.window };
   globalThis.window = { matchMedia: () => ({ matches: true }) };

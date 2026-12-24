@@ -10,6 +10,7 @@ use App\Support\BestSellerArrangement;
 use App\Support\CatalogCollection;
 use App\Support\InquiryWhatsApp;
 use App\Support\ProductCatalogState;
+use App\Support\RefusedStock;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 
@@ -93,7 +94,7 @@ class ProductController extends Controller
         return view('products.index', compact('products', 'brands', 'categories', 'catalogState', 'collection'));
     }
 
-    public function show(Request $request, Product $product, InquiryWhatsApp $inquiryWhatsApp)
+    public function show(Request $request, Product $product, InquiryWhatsApp $inquiryWhatsApp, RefusedStock $refused)
     {
         abort_unless($product->isPubliclyVisible(), 404);
 
@@ -122,13 +123,16 @@ class ProductController extends Controller
             ->take(4)
             ->get();
 
+        // STOCK-04: this browser's cart was refused because other orders have the last bottle.
+        $lastBottleTaken = $product->effective_availability === Product::AVAILABILITY_AVAILABLE && $refused->stillTaken($product);
+
         $storeInfo = StoreInfo::query()->first() ?? new StoreInfo;
         $productInquiryUrl = $product->activeOffer
             ? $inquiryWhatsApp->productUrl(
                 $storeInfo->whatsapp_number,
                 $product,
                 $product->activeOffer,
-                $product->effective_availability === Product::AVAILABILITY_SOLD_OUT ? 'restock' : 'stock',
+                $lastBottleTaken || $product->effective_availability === Product::AVAILABILITY_SOLD_OUT ? 'restock' : 'stock',
             )
             : null;
 
@@ -137,7 +141,7 @@ class ProductController extends Controller
         $catalogUrl = $collection ? $collection->url($catalogState->query()) : route('products.index', $catalogState->query());
         $brandPage = $product->brand ? CatalogCollection::brand($product->brand) : null;
 
-        return view('products.show', compact('product', 'relatedProducts', 'catalogState', 'productInquiryUrl', 'catalogUrl', 'brandPage'));
+        return view('products.show', compact('product', 'relatedProducts', 'catalogState', 'productInquiryUrl', 'catalogUrl', 'brandPage', 'lastBottleTaken'));
     }
 
     private function applyAvailabilityFilter(Builder $query, string $availability): void

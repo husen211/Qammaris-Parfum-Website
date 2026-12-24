@@ -24,6 +24,7 @@ use App\Support\CustomerOrderHistory;
 use App\Support\DeliveryPin;
 use App\Support\InquiryWhatsApp;
 use App\Support\PaymentMethods;
+use App\Support\RefusedStock;
 use App\Support\Rupiah;
 use App\Support\Wilayah;
 use Illuminate\Http\JsonResponse;
@@ -485,17 +486,24 @@ class CartController extends Controller
         return $response->header('Cache-Control', 'no-store, private')->header('Referrer-Policy', 'no-referrer');
     }
 
-    /** STOCK-01: a JSON refusal when this variant at this quantity is above stock, otherwise null. */
+    /**
+     * STOCK-01: a JSON refusal when this variant at this quantity is above stock, otherwise null. STOCK-04: `sold_out`
+     * tells the product page that nothing is left, so it can offer "Kabari saya".
+     */
     private function stockRefusal(ProductVariant $variant, int $quantity): ?JsonResponse
     {
         $short = $this->stock->shortages([['id' => $variant->id, 'product_id' => $variant->product_id, 'quantity' => $quantity]]);
         if ($short === []) {
             return null;
         }
+        if ($soldOut = $short[$variant->id] === CheckoutStock::SOLD_OUT) {
+            RefusedStock::remember($variant->product_id);
+        }
 
         return response()->json([
             'success' => false,
-            'message' => $short[$variant->id] === CheckoutStock::SOLD_OUT ? 'Stok habis.' : 'Stok tidak cukup.',
+            'message' => $soldOut ? 'Stok habis.' : 'Stok tidak cukup.',
+            'sold_out' => $soldOut,
         ], 422);
     }
 

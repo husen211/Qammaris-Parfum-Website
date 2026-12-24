@@ -9,8 +9,10 @@ use App\Models\OnlineOrder;
 use App\Models\Product;
 use App\Models\ProductExternalIdentity;
 use App\Models\ProductVariant;
+use App\Models\RestockRequest;
 use App\Models\StorePaymentAccount;
 use App\Models\User;
+use App\Support\RestockRequests;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -257,6 +259,45 @@ class CheckoutStockTest extends TestCase
         session()->forget(['cart', 'checkout_quote', 'checkout_key']);
         $this->postJson(route('cart.add'), ['variant_id' => $variant->id, 'quantity' => 1])->assertStatus(422)->assertJson(['message' => 'Stok habis.']);
         $this->assertSame(1, OnlineOrder::count());
+    }
+
+    /** STOCK-04 (Owner 2026-12-24): the last bottle is in someone else's order while the catalog still says Tersedia. */
+    public function test_a_customer_refused_the_last_bottle_can_ask_to_be_told(): void
+    {
+        config(['orders_api.waitlist_enabled' => true]);
+        $variant = $this->variant('Oud Sintetis', 1);
+        $this->actingAs($this->staff());
+        $order = $this->activeOrder($variant, 1);
+        auth()->logout();
+        $page = route('products.show', $variant->product->slug);
+        $ask = fn () => $this->post(route('products.restock-request', $variant->product->slug), ['name' => 'Sandi', 'whatsapp' => '080000000188']);
+        $this->get($page)->assertOk()->assertSee('data-add-to-cart', false)->assertSee('Tersedia juga di')->assertDontSee('Kabari saya jika sudah ready');
+        $ask()->assertSessionHas('restock_status', 'available');
+
+        // Refused: this browser reads the sold-out page, also while the App cannot answer.
+        $this->postJson(route('cart.add'), ['variant_id' => $variant->id, 'quantity' => 1])->assertStatus(422)->assertExactJson(['success' => false, 'message' => 'Stok habis.', 'sold_out' => true]);
+        foreach ([false, true] as $this->appDown) {
+            $this->get($page)->assertOk()->assertSee('data-detail-availability="sold_out"', false)->assertSeeInOrder(['Habis', 'Kabari saya jika sudah ready'])
+                ->assertDontSee('data-add-to-cart', false)->assertDontSee('data-sticky-cart', false)->assertDontSee('data-detail-store', false);
+        }
+        $ask()->assertSessionHas('restock_status', 'saved');
+        $this->assertSame(RestockRequests::LAST_BOTTLE_TAKEN, json_decode(RestockRequest::sole()->body, true)['data']['note'], 'the App still counts the bottle, so staff read why');
+        $this->get($page)->assertSee('Permintaan tercatat')->assertSee('data-detail-availability="sold_out"', false);
+
+        // Another browser was not refused; the product itself is unchanged.
+        $this->appDown = false;
+        $this->flushSession();
+        $this->get($page)->assertSee('data-add-to-cart', false);
+
+        // Refused again, then the other order is cancelled: the bottle is offered as before.
+        $this->postJson(route('cart.add'), ['variant_id' => $variant->id, 'quantity' => 1])->assertStatus(422);
+        $order->forceFill(['lifecycle' => 'cancelled'])->save();
+        $this->get($page)->assertSee('data-add-to-cart', false)->assertDontSee('Kabari saya jika sudah ready');
+        $ask()->assertSessionHas('restock_status', 'available');
+
+        // Some left, only not enough: nothing to wait for, so the page keeps its button.
+        $this->postJson(route('cart.add'), ['variant_id' => $variant->id, 'quantity' => 2])->assertStatus(422)->assertJson(['message' => 'Stok tidak cukup.', 'sold_out' => false]);
+        $this->get($page)->assertSee('data-add-to-cart', false);
     }
 
     public function test_an_order_placed_while_the_app_is_down_keeps_the_admin_stock_check(): void

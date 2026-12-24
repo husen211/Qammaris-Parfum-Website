@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Product;
 use App\Support\PhoneNumber;
+use App\Support\RefusedStock;
 use App\Support\RestockRequests;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -15,7 +16,9 @@ class RestockRequestController extends Controller
     {
         abort_unless(RestockRequests::enabled() && $product->isPubliclyVisible(), 404);
         $back = redirect()->to(route('products.show', $product->slug).'#kabari');
-        if ($product->effective_availability !== Product::AVAILABILITY_SOLD_OUT) {
+        // STOCK-04: also a product the App still has on the shelf, once this browser was told the last bottle is taken.
+        $soldOut = $product->effective_availability === Product::AVAILABILITY_SOLD_OUT;
+        if (! $soldOut && ! RefusedStock::remembered($product)) {
             return $back->with('restock_status', 'available');
         }
 
@@ -36,7 +39,7 @@ class RestockRequestController extends Controller
             'whatsapp.max' => 'Nomor WhatsApp tidak valid.',
             'website.max' => 'Permintaan tidak dapat diproses.',
         ]);
-        RestockRequests::record($product, $data['name'], PhoneNumber::normalize($data['whatsapp']));
+        RestockRequests::record($product, $data['name'], PhoneNumber::normalize($data['whatsapp']), $soldOut ? null : RestockRequests::LAST_BOTTLE_TAKEN);
 
         return $back->with('restock_status', 'saved');
     }
