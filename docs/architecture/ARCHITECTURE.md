@@ -367,6 +367,24 @@ OnlineOrder created/updated (V2) -> integration_outbox -> DeliverOrderWebhook / 
 - r4.7 draft: `member.phone` is the order's own number through `PhoneNumber::normalize` (`OrderSerializer::memberPhone`); a completed order keeps it after the recipient is hidden so the App can count past spend, a cancelled one does not; nothing is stored for it. `totals.shipping_benefit` is read from `shipping_quote.benefit` while `shippingBenefitLabel()` holds ([r4.7](../integrations/R4_7_MEMBER_PHONE.md)).
 - [ADR-041](decisions/ADR-041-order-api-v1-implementation.md), [runbook](../runbooks/ORDER_API_STAGING.md), [verification](../verification/ord-02e/README.md).
 
+### Owner API v1 for the Owner's assistant (OWNER-API-01)
+
+```text
+App -> /integrations/qammaris-app/owner/v1/*?actor=<App Owner id> (routes/integrations.php + routes/order-actions.php)
+       AuthenticateOrderApi (credentials of the Order API, own rate bucket)
+       -> ActAsWebsiteOwner (actor in app_owner_ids -> active Super Admin, OwnerApi::enter)
+       -> IdempotentOwnerWrite (changes: one transaction per Idempotency-Key; off for Biteship and member points)
+       -> [RawImageBody] image body -> ordinary upload
+       -> OwnerOrderController | OwnerProductController | OwnerCatalogController | OwnerCustomerController
+        | AdminOnlineOrderV2Controller (order actions, shared with the admin pages)
+       -> same actions and form requests as the admin pages -> OrderData | ProductData | CustomerData
+```
+
+- `routes/order-actions.php` declares every change to an order once; `routes/web.php` loads it for the admin pages, `routes/integrations.php` for this door. A test compares both.
+- `OwnerApi::handles($request)` is true only behind `ActAsWebsiteOwner`. It decides that `AdminOnlineOrderV2Controller` answers with data, that a refusal goes on to the API's error answer, that unnamed form fields are filled from what is stored (`OwnerApi::fillUnnamed`), and that an order event gets source `claude`.
+- The filters and searches of the admin lists live in `OnlineOrderList`, `ProductList` and `Customer::directory`.
+- [ADR-074](decisions/ADR-074-owner-api-for-the-owners-assistant.md), [contract](../integrations/QAMMARIS_OWNER_API_V1.md).
+
 ### Admin PWA (ORD-02b, released PR55)
 
 ```text

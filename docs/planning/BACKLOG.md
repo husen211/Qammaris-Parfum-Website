@@ -40,6 +40,17 @@ Open limits after this reconciliation (none blocks current use):
 | TEST-MYSQL-02 | `ProductSeeder` fails on duplicate SKU `AFNAN-9PM-50ML` (local seeding only) |
 | P9-01 | Limits listed in its own section |
 
+## OWNER-API-01 — The Owner's assistant works on the Website — IN_REVIEW
+
+Owner 2026-12-24 (project thread "Buka akses Website untuk asisten Claude", card #310): the Owner's own Claude runs Qammaris App and the Website from a chat, with everything the Owner account can do. On the Website: read and make orders and work them to the end, fill in products with text and photos, publish and archive them, and keep brands, categories and customers. The chat instruction is the approval; the App logs every call. The App tools are QRM-1064. Branch `claude/project-thread-n3yzn3`. Decision [ADR-074](../architecture/decisions/ADR-074-owner-api-for-the-owners-assistant.md), contract [Owner API v1](../integrations/QAMMARIS_OWNER_API_V1.md), rule in [BUSINESS_RULES](../product/BUSINESS_RULES.md#asisten-claude-milik-owner-owner-api-01-owner-2026-12-24).
+
+- One private door for the App, `/integrations/qammaris-app/owner/v1`, signed with the Order API credentials; the App Owner must be in `QAMMARIS_APP_OWNER_IDS`. No migration, switch, new secret or page change.
+- Order changes are declared once (`routes/order-actions.php`) for the admin pages and this door; the admin lists of orders, products and customers moved to one class each, used by both. Order history shows "(lewat Claude)".
+- Removed on the way: the `footer_categories` cache key, which nothing read.
+- Tests: `OwnerApiOrderTest`, `OwnerApiCatalogTest`, `OwnerApiCustomerTest`.
+- Agent's choices, the Owner may change them: a new product is always a draft first; saving never publishes; removing a customer's data asks for the word HAPUS as on the page.
+- Left out: staff and bank accounts, QRIS, store information, Journal, imports, quiz, maintenance pages, old ORD-01 actions, pairing a product by hand with another App product. Product history does not say that a change came through Claude; the App log does.
+
 ## BUG-CHECK-2026-12-24 — POS and Website check of 2026-12-24 — IN_REVIEW
 
 Owner 2026-12-24 (project thread "Perbaiki bug kasir POS dan Website"): fixes for the Website findings of the read-only check of that day (report in the project). The POS findings are App item QRM-1054. Branch `claude/project-thread-nipydf`. Screenshots 390 and 1440 and the flows that were run: [docs/verification/cek-2026-12-24](../verification/cek-2026-12-24/README.md).

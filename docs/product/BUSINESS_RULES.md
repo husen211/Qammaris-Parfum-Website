@@ -566,6 +566,16 @@ Keputusan: [ADR-058](../architecture/decisions/ADR-058-admin-courier-booking-bit
 - Saklar mati (default): website tampil seperti sebelumnya dan aplikasi yang sudah terpasang melepas dirinya sendiri tanpa menghapus login admin, keranjang, atau Pesanan Saya.
 - [ADR-047](../architecture/decisions/ADR-047-public-website-pwa.md).
 
+## Asisten Claude milik Owner (OWNER-API-01, Owner 2026-12-24)
+
+- Claude milik Owner boleh melakukan di Website apa yang bisa dilakukan akun Owner pada pesanan online, produk, foto, merek, kategori, dan data pelanggan. Perintah Owner di chat adalah persetujuannya; tidak ada tombol setuju lagi.
+- Aturannya sama dengan halaman admin, karena operasinya sama. Yang ditolak di halaman admin juga ditolak lewat Claude.
+- Produk baru selalu mulai sebagai draft. Menyimpan produk tidak pernah menayangkannya; menayangkan adalah perintah tersendiri. Harga dan ketersediaan produk yang terhubung tetap mengikuti Qammaris App.
+- Riwayat pesanan menulis nama Owner dengan "(lewat Claude)". Catatan lengkap semua yang dilakukan Claude ada di Qammaris App.
+- Yang boleh masuk hanya Qammaris App, dan hanya untuk Owner yang ID-nya terdaftar di server Website (`QAMMARIS_APP_OWNER_IDS`). Mengosongkan daftar itu, atau mematikan Order API, langsung menutupnya.
+- Tidak lewat Claude: akun admin, rekening dan QRIS, info toko, Journal, import, tes parfum, dan halaman perawatan.
+- [ADR-074](../architecture/decisions/ADR-074-owner-api-for-the-owners-assistant.md), [kontrak](../integrations/QAMMARIS_OWNER_API_V1.md).
+
 ## UI, akses, dan batas program
 
 ## Journal — implemented; production agent activation separate
@@ -591,7 +601,7 @@ BLOG-04 menambahkan media milik artikel, metadata hak pakai, checksum original, 
 - Feedback pending langsung, reset pageshow/history. Destination skeleton menjaga native Blade navigation/query; bukan fetch/swap router. Invalid/prevented/external/new-tab/download tidak dipaksa loading. Recovery tidak replay POST; reduced motion tetap mendapat feedback.
 - Loading/empty/validation/error/success/disabled/retry jelas; keyboard/focus/label/contrast wajib. Admin kembali ke context daftar valid setelah edit/cancel. UI evidence mobile+desktop dan genuine touch/Safari harus dibedakan.
 - Waiver touch PR4/PR5 hanya release tersebut; bukan gate waiver permanen. Batas P9 masih [terbuka](../verification/p9-01/README.md).
-- Session admin dan automation identity terpisah; credential minimal/revocable, tidak memakai akun/password karyawan/admin untuk machine client. Journal draft API sudah diimplementasikan/default OFF; katalog/order/payment machine-write API tidak disediakan program Journal.
+- Session admin dan automation identity terpisah; credential minimal/revocable, tidak memakai akun/password karyawan/admin untuk machine client. Journal draft API sudah diimplementasikan/default OFF; katalog/order/payment machine-write API tidak disediakan program Journal. Asisten Owner (OWNER-API-01) bukan machine client: ia bekerja atas perintah Owner, lewat Qammaris App, sebagai Super Admin.
 - Scope destructive production, perubahan credential/permission, publikasi/deployment dan keputusan material memerlukan arahan sesuai [AGENTS](../../AGENTS.md). Waiver backup legacy 2026-10-06 hanya cutover itu, bukan izin destructive work berikutnya.
 
 ## About — Owner-approved store identity (2026-10-08)
