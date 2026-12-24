@@ -210,7 +210,7 @@ class OnlineOrderTest extends TestCase
         $this->get(route('orders.customer.show', $token))->assertDontSee('Pesanan sudah saya terima');
 
         $this->advance($order, 'paid', 'shipped', ['courier' => 'maxim'])->assertSessionHas('success');
-        $this->get(route('orders.customer.show', $token))->assertSee('Pesanan sudah saya terima')->assertSee('Maxim sudah dipesan');
+        $this->get(route('orders.customer.show', $token))->assertSee('Pesanan sudah saya terima')->assertSee('Diantar lewat Maxim.');
         $this->post(route('orders.customer.received', $token))->assertRedirect(route('orders.customer.show', $token))->assertSessionHas('success');
         $this->post(route('orders.customer.received', $token))->assertSessionHas('success');
 

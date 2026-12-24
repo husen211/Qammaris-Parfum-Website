@@ -56,6 +56,6 @@ final class Rupiah
         $grouped = preg_replace('/\B(?=(\d{3})+(?!\d))/', '.', ltrim($whole, '-'));
 
         // Existing fractional records remain truthful until explicitly corrected; whole prices have no decimals.
-        return 'Rp '.($minorUnits < 0 ? '-' : '').$grouped.($fraction === '00' ? '' : ','.$fraction);
+        return ($minorUnits < 0 ? '-' : '').'Rp '.$grouped.($fraction === '00' ? '' : ','.$fraction);
     }
 }

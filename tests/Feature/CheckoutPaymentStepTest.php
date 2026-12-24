@@ -179,7 +179,7 @@ class CheckoutPaymentStepTest extends TestCase
             ->assertRedirect(route('orders.customer.show', $token))->assertSessionHas('success', 'Cara bayar diganti ke QRIS.');
         $this->assertSame('qris', $order->fresh()->payment_preference);
         $this->assertTrue($order->events()->where('note', 'Customer memilih bayar lewat QRIS')->exists());
-        $this->post(route('orders.customer.payment-method', $token), ['payment_preference' => 'tunai'])->assertSessionHasErrors('payment_preference');
+        $this->post(route('orders.customer.payment-method', $token), ['payment_preference' => 'tunai'])->assertSessionHasErrorsIn('payment', 'payment_preference');
 
         $order->fresh()->forceFill(['payment_status' => 'paid'])->saveQuietly();
         $this->post(route('orders.customer.payment-method', $token), ['payment_preference' => 'transfer'])
@@ -230,7 +230,7 @@ class CheckoutPaymentStepTest extends TestCase
         $this->assertStringContainsString('Pilih cara bayar', $page);
         $this->assertStringNotContainsString('data-qris-image', $page);
         $this->post(route('orders.customer.payment-method', $token), ['payment_preference' => 'qris'])
-            ->assertRedirect(route('orders.customer.show', $token))->assertSessionHasErrors(['payment_preference' => 'Pilih cara bayar yang tersedia.']);
+            ->assertRedirect(route('orders.customer.show', $token))->assertSessionHasErrorsIn('payment', ['payment_preference' => 'Pilih cara bayar yang tersedia.']);
         $this->assertSame('qris', $order->fresh()->payment_preference);
         $this->assertStringContainsString('Pilih cara bayar yang tersedia.', $this->get(route('orders.customer.show', $token))->getContent());
 
@@ -249,7 +249,7 @@ class CheckoutPaymentStepTest extends TestCase
         $token = OnlineOrder::sole()->customer_token_encrypted;
 
         $this->post(route('orders.customer.payment-method', $token), ['payment_preference' => 'tunai'])
-            ->assertRedirect(route('orders.customer.show', $token))->assertSessionHasErrors('payment_preference');
+            ->assertRedirect(route('orders.customer.show', $token))->assertSessionHasErrorsIn('payment', 'payment_preference');
         $page = $this->html($this->get(route('orders.customer.show', $token))->assertOk());
         $this->assertStringContainsString('data-chosen-method="qris"', $page);
         $this->assertStringContainsString('<p id="payment-method-error" role="alert" class="mt-2 text-sm text-red-700" data-change-error>Pilih cara bayar yang tersedia.</p>', $page);

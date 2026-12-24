@@ -12,7 +12,7 @@ class RupiahTest extends TestCase
     public function test_decimal_conversion_and_formatting_do_not_round_or_truncate(): void
     {
         foreach (['0' => 'Rp 0', '1' => 'Rp 1', '100.9' => 'Rp 100,90',
-            '175000.00' => 'Rp 175.000', '99999999.99' => 'Rp 99.999.999,99', '-0.29' => 'Rp -0,29'] as $amount => $formatted) {
+            '175000.00' => 'Rp 175.000', '99999999.99' => 'Rp 99.999.999,99', '-0.29' => '-Rp 0,29', '-80000.00' => '-Rp 80.000'] as $amount => $formatted) {
             $this->assertSame($formatted, Rupiah::format($amount));
         }
         $this->assertSame(29, Rupiah::minorUnits(0.29));

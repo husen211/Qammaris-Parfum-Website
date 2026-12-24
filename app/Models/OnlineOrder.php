@@ -667,6 +667,24 @@ class OnlineOrder extends Model
             ->sum(fn (OnlineOrderAdjustment $adjustment) => Rupiah::minorUnits($adjustment->amount));
     }
 
+    /**
+     * What else moved the total, as the customer reads it: the member's points and vouchers, then what the store took off
+     * or added. The reason staff typed stays internal.
+     *
+     * @return list<array{label: string, amount: string}> signed decimal amounts
+     */
+    public function adjustmentLines(): array
+    {
+        $member = $this->memberRedemption();
+        $memberCents = $member ? Rupiah::minorUnits($member->amount) : 0;
+        $storeCents = $this->approvedAdjustmentCents() - $memberCents;
+
+        return array_values(array_filter([
+            $member ? ['label' => OnlineOrderAdjustment::MEMBER_REDEMPTION_LABEL, 'amount' => Rupiah::decimal($memberCents)] : null,
+            $storeCents !== 0 ? ['label' => $storeCents < 0 ? 'Potongan' : 'Tambahan', 'amount' => Rupiah::decimal($storeCents)] : null,
+        ]));
+    }
+
     public function needsReimbursement(): bool
     {
         return $this->driver_funding === 'staff_advance' && $this->staff_advance_amount !== null && $this->staff_reimbursed_at === null;

@@ -183,7 +183,7 @@ class CheckoutShippingQuoteTest extends TestCase
         $this->assertStringNotContainsString('data-auto-open="1"', $page->getContent(), 'WhatsApp opens with the proof, not before paying');
 
         $token = $order->customer_token_encrypted;
-        $this->post(route('orders.customer.pay', $token), ['payment_preference' => 'qris'])->assertSessionHasErrors('payment_preference');
+        $this->post(route('orders.customer.pay', $token), ['payment_preference' => 'qris'])->assertSessionHasErrorsIn('payment', 'payment_preference');
         $to = $this->post(route('orders.customer.pay', $token), ['payment_preference' => 'transfer'])->assertRedirect()->headers->get('Location');
         $this->assertStringStartsWith('https://wa.me/', $to);
         parse_str((string) parse_url($to, PHP_URL_QUERY), $query);

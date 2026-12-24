@@ -176,7 +176,7 @@
                         <input type="hidden" name="payment_preference" value="{{ $chosenMethod }}">
                         <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-700" data-chosen-method="{{ $chosenMethod }}"><span>Bayar lewat <strong class="text-brand-black">{{ $chosenMethod === 'transfer' ? $transferLabel : \App\Support\PaymentMethods::label($chosenMethod) }}</strong></span>@if ($chosenMethod === 'qris')@include('orders._payment_method_mark', ['method' => 'qris'])@endif</p>
                         {{-- ORD-32 review: a refused "Ganti metode pembayaran" says why, here by the way to pay. --}}
-                        @error('payment_preference') <p id="payment-method-error" role="alert" class="mt-2 text-sm text-red-700" data-change-error>{{ $message }}</p> @enderror
+                        @error('payment_preference', 'payment') <p id="payment-method-error" role="alert" class="mt-2 text-sm text-red-700" data-change-error>{{ $message }}</p> @enderror
                     @else
                     <fieldset>
                         <legend class="text-sm font-medium text-brand-black">Pilih cara bayar</legend>
@@ -190,7 +190,7 @@
                                 <span class="text-base font-medium text-brand-black">QRIS @unless ($qrisUrl)<span class="block text-xs font-normal text-gray-600">Segera tersedia</span>@endunless</span>
                             </label>
                         </div>
-                        @error('payment_preference') <p class="mt-2 text-sm text-red-700">{{ $message }}</p> @enderror
+                        @error('payment_preference', 'payment') <p class="mt-2 text-sm text-red-700">{{ $message }}</p> @enderror
                     </fieldset>
                     @endif
                     @if (! $chosenMethod || $chosenMethod === 'transfer')
@@ -306,12 +306,21 @@
                 <div class="mt-1 flex flex-wrap items-center justify-between gap-2 text-sm text-gray-700" data-ongkir-driver>
                     <span>Ongkir</span><span>{{ $order->shipping_fee !== null ? format_rupiah($order->shipping_fee).', dibayar langsung ke driver' : 'Dibayar langsung ke driver' }}</span>
                 </div>
+            @elseif ($order->fulfillment !== 'pickup' && $order->shipping_payer === 'store_free')
+                <div class="mt-1 flex flex-wrap items-center justify-between gap-2 text-sm text-gray-700" data-ongkir-free>
+                    <span>Ongkir</span><span>Gratis</span>
+                </div>
             @elseif ($order->fulfillment !== 'pickup' && $order->shipping_fee === null && $order->payment_status !== 'paid')
                 <div class="mt-1 flex flex-wrap items-center justify-between gap-2 text-sm text-gray-700">
                     {{-- ORD-26: on the form the customer picks the courier and sees its price. --}}
                     <span>Ongkir</span><span>{{ $picksShipping ? 'Pilih pengiriman di bawah' : 'Menunggu konfirmasi staf' }}</span>
                 </div>
             @endif
+            @foreach ($order->adjustmentLines() as $line)
+                <div class="mt-1 flex flex-wrap items-center justify-between gap-2 text-sm text-gray-700" data-adjustment-row>
+                    <span>{{ $line['label'] }}</span><span class="tabular-nums">{{ format_rupiah($line['amount']) }}</span>
+                </div>
+            @endforeach
             @if (\App\Support\OnlineOrderStepper::totalIsFinal($order))
                 <div class="mt-1 flex flex-wrap items-center justify-between gap-2">
                     <span class="text-sm text-gray-600">Total pembayaran</span>
@@ -539,7 +548,6 @@
                         @if ($order->address)<div><dt class="text-sm text-gray-600">Alamat</dt><dd class="break-words">{{ implode(', ', array_filter([$order->address, $order->subdistrict, $order->district])) }}{{ $order->postcode ? ' '.$order->postcode : '' }}</dd></div>@endif
                         <div><dt class="text-sm text-gray-600">Paperbag</dt><dd>{{ \App\Models\OnlineOrder::PACKAGING[$order->packaging] ?? '-' }}</dd></div>
                         @if ($order->payment_preference)<div><dt class="text-sm text-gray-600">Pembayaran</dt><dd>{{ config('orders.payment_preferences')[$order->payment_preference] ?? $order->payment_preference }}</dd></div>@endif
-                        @if ($order->fulfillment === 'local_delivery' && $order->shipping_payer)<div><dt class="text-sm text-gray-600">Metode pembayaran ongkir</dt><dd>{{ \App\Models\OnlineOrder::CUSTOMER_SHIPPING_PAYMENTS[$order->shipping_payer] ?? 'Gratis ongkir' }}</dd></div>@endif
                         @if ($order->customer_note)<div><dt class="text-sm text-gray-600">Catatan</dt><dd class="break-words">{{ $order->customer_note }}</dd></div>@endif
                     </dl>
                     @if ($pendingChange)
@@ -548,7 +556,7 @@
                         <a href="{{ route('orders.customer.show', ['token' => $token, 'ubah' => 1]) }}" class="mt-4 inline-flex min-h-12 items-center border border-brand-black px-5 text-sm font-semibold uppercase tracking-widest text-brand-black [touch-action:manipulation] active:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black">{{ $requestsChange ? 'Ajukan perubahan' : 'Ubah data' }}</a>
                     @elseif ($order->lifecycle === 'draft')
                         <p class="mt-4 text-sm leading-6 text-gray-600">Ada yang perlu diubah? Sampaikan lewat WhatsApp saat konfirmasi pesanan.</p>
-                    @else
+                    @elseif (! $order->isClosed())
                         <p class="mt-4 text-sm leading-6 text-gray-600">Data sudah dikunci setelah pembayaran dikonfirmasi. Untuk perubahan, hubungi kami lewat WhatsApp.</p>
                     @endif
                 </section>
