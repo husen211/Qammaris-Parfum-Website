@@ -7,29 +7,33 @@ use App\Models\CustomerAddress;
 use App\Models\OnlineOrder;
 use App\Models\User;
 use App\Support\DeliveryPin;
-use App\Support\PhoneNumber;
 use Illuminate\Support\Str;
 
 /**
  * ORD-05: customers are remembered automatically. The same WhatsApp number is the same customer (Owner
- * 2026-10-21); staff can still move an order to another customer by hand. Runs inside the caller's order
- * transaction, and the caller saves the order.
+ * 2026-10-21); staff can still move an order to another customer by hand. MEMBER-03: the customer is the buyer, not a
+ * recipient who did not order. Runs inside the caller's order transaction, and the caller saves the order.
  */
 final class RememberCustomer
 {
     /**
-     * Links a V2 order with a name and a valid number to its customer, creating the customer when new.
+     * Links a V2 order with a name and a valid number to its customer, creating the customer when new. A buyer known only
+     * by number is linked to a customer who already has it; a new one waits for a name.
      * $actorType names who caused it in the history when there is no signed-in actor (the backfill uses "admin").
      */
     public function link(OnlineOrder $order, ?User $actor, ?string $actorType = null): ?Customer
     {
-        $phone = PhoneNumber::normalize($order->customer_phone);
-        if (! $order->isV2() || $order->customer_id !== null || blank($order->customer_name) || $phone === null) {
+        $phone = MemberBenefits::memberPhone($order);
+        $name = $order->buyerName();
+        if (! $order->isV2() || $order->customer_id !== null || $phone === null || (blank($name) && ! $order->hasOtherBuyer())) {
             return null;
         }
         $customer = Customer::where('phone', $phone)->whereNull('anonymized_at')->orderByDesc('updated_at')->orderByDesc('id')->first();
+        if ($customer === null && blank($name)) {
+            return null;
+        }
         $created = $customer === null;
-        $customer ??= Customer::create(['name' => Str::limit($order->customer_name, 100, ''), 'phone' => $phone, 'created_by' => $actor?->id ?? $order->created_by]);
+        $customer ??= Customer::create(['name' => Str::limit($name, 100, ''), 'phone' => $phone, 'created_by' => $actor?->id ?? $order->created_by]);
         $customer->touch();
         $order->customer_id = $customer->id;
         $order->customer_address_id = null;
@@ -43,14 +47,15 @@ final class RememberCustomer
 
     /**
      * Saves the delivery address once the order is handed over, when it has proven correct. An identical address
-     * is reused (only its last use moves); a new one gets a short label from the order.
+     * is reused (only its last use moves); a new one gets a short label from the order. MEMBER-03: an order sent to
+     * someone else went to the recipient's address, which is not the buyer's.
      */
     public function rememberAddress(OnlineOrder $order): void
     {
         $text = trim((string) $order->address);
         // Card #209: a pin on the store is not the customer's location and is not kept for the next order.
         $location = DeliveryPin::withoutStorePin($order->location_url);
-        if ($order->customer_id === null || $order->fulfillment === 'pickup' || ($text === '' && blank($location))) {
+        if ($order->customer_id === null || $order->hasOtherBuyer() || $order->fulfillment === 'pickup' || ($text === '' && blank($location))) {
             return;
         }
         $type = $order->fulfillment === 'intercity' ? 'intercity' : 'local';

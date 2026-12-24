@@ -78,7 +78,7 @@
                     </a>
                 @endif
                 @if ($order->customer_phone)
-                    <p class="mt-3 text-sm leading-6 text-gray-700" data-customer-driver-contact>Driver akan menghubungi nomor Anda, <span class="tabular-nums">{{ \App\Support\PhoneNumber::local($order->customer_phone) }}</span>. Pastikan HP aktif.@if ($whatsappUrl) Belum bisa terhubung dengan driver? <a href="{{ $whatsappUrl }}" target="_blank" rel="noopener noreferrer" class="font-semibold text-brand-black underline underline-offset-2" data-customer-courier-help>Chat admin toko</a>.@endif</p>
+                    <p class="mt-3 text-sm leading-6 text-gray-700" data-customer-driver-contact>Driver akan menghubungi {{ $order->hasOtherBuyer() ? 'penerima' : 'nomor Anda' }}, <span class="tabular-nums">{{ \App\Support\PhoneNumber::local($order->customer_phone) }}</span>. Pastikan HP aktif.@if ($whatsappUrl) Belum bisa terhubung dengan driver? <a href="{{ $whatsappUrl }}" target="_blank" rel="noopener noreferrer" class="font-semibold text-brand-black underline underline-offset-2" data-customer-courier-help>Chat admin toko</a>.@endif</p>
                 @endif
                 <p class="mt-2 text-xs text-gray-500">Status diperbarui otomatis dari kurir. Muat ulang halaman untuk melihat yang terbaru.</p>
             </section>
@@ -546,6 +546,7 @@
                         <div><dt class="text-sm text-gray-600">Nomor HP</dt><dd>{{ $order->customer_phone }}</dd></div>
                         <div><dt class="text-sm text-gray-600">Cara menerima</dt><dd>{{ ($order->source === 'website' && $order->created_by === null ? (config('orders.checkout_deliveries')[$order->fulfillment]['label'] ?? null) : null) ?? \App\Models\OnlineOrder::FULFILLMENTS[$order->fulfillment] ?? '-' }}</dd></div>
                         @if ($order->address)<div><dt class="text-sm text-gray-600">Alamat</dt><dd class="break-words">{{ implode(', ', array_filter([$order->address, $order->subdistrict, $order->district])) }}{{ $order->postcode ? ' '.$order->postcode : '' }}</dd></div>@endif
+                        @if ($order->hasOtherBuyer())<div data-order-buyer><dt class="text-sm text-gray-600">Pemesan</dt><dd class="break-words">{{ implode(' · ', array_filter([$order->buyer_name, \App\Support\PhoneNumber::local($order->buyer_phone)])) }}</dd></div>@endif
                         <div><dt class="text-sm text-gray-600">Paperbag</dt><dd>{{ \App\Models\OnlineOrder::PACKAGING[$order->packaging] ?? '-' }}</dd></div>
                         @if ($order->payment_preference)<div><dt class="text-sm text-gray-600">Pembayaran</dt><dd>{{ config('orders.payment_preferences')[$order->payment_preference] ?? $order->payment_preference }}</dd></div>@endif
                         @if ($order->customer_note)<div><dt class="text-sm text-gray-600">Catatan</dt><dd class="break-words">{{ $order->customer_note }}</dd></div>@endif

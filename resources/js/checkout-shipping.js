@@ -4,7 +4,7 @@
 // option; the page only shows them, submits the chosen option id and keeps the hidden `delivery` in step with it.
 // ORD-30: Ambil di toko never hides the address (it only becomes optional), so a courier can always be chosen again.
 import { createAreaSearch } from './checkout-shipping/area-search.js';
-import { areaKecamatan, chargedText, deliveryFor, discountText, distanceKm, distanceText, formatRupiah, inServiceArea, instantOffered, instantRequest, memberState, kecamatanCenter, locationStep, locationText, pinCardFor, pinMissing, pinSummary, pinWarning, reasonText, storePinGuard } from './checkout-shipping/logic.js';
+import { areaKecamatan, buyerNumber, chargedText, deliveryFor, discountText, distanceKm, distanceText, formatRupiah, inServiceArea, instantOffered, instantRequest, memberState, kecamatanCenter, locationStep, locationText, onBuyerNumber, pinCardFor, pinMissing, pinSummary, pinWarning, reasonText, storePinGuard } from './checkout-shipping/logic.js';
 import { mapSearch } from './checkout-shipping/map-search.js';
 import { createPinMap, createPreviewMap } from './checkout-shipping/pin-map.js';
 
@@ -169,18 +169,17 @@ function setup(root) {
 
     // MEMBER-01: instant prices for the current pin; a member's free ongkir belongs to one number and one kelurahan,
     // so a change of either prices the instant couriers again (only with member benefits on).
-    const phoneInput = form.querySelector('#customer_phone');
     let memberKey = null;
     const quoteInstant = () => {
-        memberKey = memberState(phoneInput?.value, area?.kode);
+        memberKey = memberState(buyerNumber(form), area?.kode);
 
-        return quote('instant', instantRequest(pin, { memberBenefits: config.memberBenefits, phone: phoneInput?.value, kode: area?.kode }));
+        return quote('instant', instantRequest(pin, { memberBenefits: config.memberBenefits, phone: buyerNumber(form), kode: area?.kode }));
     };
     const refreshMember = () => {
         if (!config.memberBenefits || !pin || outside() || !instantOffered(area)) return;
-        if (memberKey !== memberState(phoneInput?.value, area?.kode)) quoteInstant();
+        if (memberKey !== memberState(buyerNumber(form), area?.kode)) quoteInstant();
     };
-    phoneInput?.addEventListener('change', refreshMember);
+    onBuyerNumber(form, refreshMember);
 
     // ORD-30: the pin travels with the form (hidden fields), for every courier; the server keeps it with the order.
     const keepPin = (point) => {
@@ -488,7 +487,7 @@ function setup(root) {
     // Back from a failed submit: the area is known again; J&T is priced again (an instant option stays as chosen).
     if (pin) showPin();
     // MEMBER-01: what is on the page was priced for this number and kelurahan; restoring the area must not price it again.
-    memberKey = memberState(phoneInput?.value, area?.kode);
+    memberKey = memberState(buyerNumber(form), area?.kode);
     if (area) setArea(area, { requote: !root.querySelector('[data-shipping-group="jnt"] [data-shipping-choice]') || selected()?.dataset.kind !== 'jnt' });
     if (pin && !outside()) {
         checkPinKecamatan();

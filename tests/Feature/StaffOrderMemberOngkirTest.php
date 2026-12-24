@@ -32,6 +32,9 @@ class StaffOrderMemberOngkirTest extends TestCase
     /** The App's answer; null = the App is down. */
     private ?array $member = null;
 
+    /** Numbers the App does not know as a member (62…). */
+    private array $strangers = [];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -47,7 +50,11 @@ class StaffOrderMemberOngkirTest extends TestCase
         $this->member = $this->answer('gold');
         Http::fake(function (HttpRequest $request) {
             if (str_contains($request->url(), '/members/benefits')) {
-                return $this->member === null ? Http::response('', 503) : Http::response($this->member);
+                return match (true) {
+                    $this->member === null => Http::response('', 503),
+                    in_array($request['phone'], $this->strangers, true) => Http::response(['data' => ['member' => false, 'tier' => null, 'free_local_shipping' => ['eligible' => false, 'min_spend' => null]]]),
+                    default => Http::response($this->member),
+                };
             }
             if (str_contains($request->url(), '/v1/rates/couriers')) {
                 return Http::response(['success' => true, 'pricing' => $request['couriers'] === 'jnt' ? [
@@ -187,7 +194,7 @@ class StaffOrderMemberOngkirTest extends TestCase
         $this->assertSame([17000, null], [$option['charged'], $option['benefit']]);
     }
 
-    public function test_the_order_link_prices_a_members_order_free_only_for_the_number_on_the_order(): void
+    public function test_the_order_link_prices_an_order_free_only_for_the_member_who_ordered(): void
     {
         $order = $this->memberOrder('local_delivery', ['location_url' => self::PIN]);
         $token = $order->customer_token_encrypted;
@@ -198,30 +205,28 @@ class StaffOrderMemberOngkirTest extends TestCase
 
         $form = ['customer_name' => 'UJI Member Sintetis', 'customer_address' => 'Jl. Sintetis No. 1, patokan uji', 'packaging' => 'no_paperbag',
             'payment_preference' => 'qris', 'delivery_area_id' => '', 'delivery' => 'local_delivery', 'shipping_option' => $options['gosend']['id']];
-        // Another number typed with the free option: refused with the reason, nothing changes.
-        $this->post(route('orders.customer.submit', $token), $form + ['customer_phone' => '080000000202'])
-            ->assertSessionHasErrors(['shipping_option' => 'Gratis ongkir hanya untuk nomor HP member di pesanan ini.']);
-        $this->assertNull($order->fresh()->shipping_fee);
         // Switched off before the order is sent: the free option is no longer accepted.
         config(['orders.member_benefits.enabled' => false]);
         $this->post(route('orders.customer.submit', $token), $form + ['customer_phone' => self::PHONE])->assertSessionHasErrors('shipping_option');
+        $this->assertNull($order->fresh()->shipping_fee);
         config(['orders.member_benefits.enabled' => true]);
 
-        $this->post(route('orders.customer.submit', $token), $form + ['customer_phone' => self::PHONE])->assertSessionHasNoErrors();
+        // MEMBER-03: staff took the number from the chat, so the member keeps the benefit and sends it to someone else.
+        $this->post(route('orders.customer.submit', $token), $form + ['customer_phone' => '080000000202'])->assertSessionHasNoErrors();
         $order->refresh();
         $this->assertSame(['0.00', 'added_to_transfer', 'customer_link', 'Benefit Gold'], [$order->shipping_fee, $order->shipping_payer, $order->shipping_quote['chosen_by'], $order->shippingBenefitLabel()]);
+        $this->assertSame(['080000000202', '6280000000101'], [$order->customer_phone, $order->buyer_phone]);
 
-        // QC review: a number the customer typed on the link is not the one staff entered. An order staff made for a
-        // non-member, changed on its link to a member's number, is never free automatically: not on the link again,
-        // not on the staff page, not with a typed ongkir.
+        // QC review: an order staff made for a non-member stays theirs when its link names a member as the recipient, so it
+        // is never free automatically: not on the link again, not on the staff page, not with a typed ongkir.
         Cache::flush();
-        $this->member = ['data' => ['member' => false, 'tier' => null, 'free_local_shipping' => ['eligible' => false, 'min_spend' => null]]];
+        $this->strangers = ['6280000000202'];
         $other = $this->v2Order('local_delivery', ['customer_name' => 'UJI Bukan Member', 'customer_phone' => '0800 0000 0202', 'location_url' => self::PIN]);
         $paidOption = $quote($other->customer_token_encrypted)['gosend'];
         $this->assertSame([17000, null], [$paidOption['charged'], $paidOption['benefit']]);
         $this->post(route('orders.customer.submit', $other->customer_token_encrypted), ['shipping_option' => $paidOption['id'], 'customer_phone' => self::PHONE] + $form)->assertSessionHasNoErrors();
-        $this->assertSame(['6280000000101', '17000.00'], [PhoneNumber::normalize($other->refresh()->customer_phone), $other->shipping_fee]);
-        $this->assertTrue($other->events()->where('kind', 'customer_number_set')->where('actor_type', 'customer')->exists());
+        $this->assertSame(['6280000000101', '6280000000202', '17000.00'], [PhoneNumber::normalize($other->refresh()->customer_phone), $other->buyer_phone, $other->shipping_fee]);
+        $this->assertFalse($other->events()->where('kind', 'customer_number_set')->exists(), 'whose order it is did not change');
         Cache::flush();
         $this->member = $this->answer('diamond');
         $again = $quote($other->customer_token_encrypted)['gosend'];
@@ -230,11 +235,12 @@ class StaffOrderMemberOngkirTest extends TestCase
         $this->assertSame([17000, null], $this->gosend());
         $this->post(route('admin.orders.v2.shipping', $other), ['revision' => $other->refresh()->revision, 'shipping_fee' => '15.000', 'shipping_payer' => 'added_to_transfer']);
         $this->assertSame('added_to_transfer', $other->refresh()->shipping_payer);
-        // The same when the order had no number and the customer typed a member's first.
+        // A number only the customer typed proves nothing: an order made without one stays paid for after a member's is typed.
         $blank = $this->v2Order(null);
         $first = $quote($blank->customer_token_encrypted)['gosend'];
         $this->assertSame([17000, null], [$first['charged'], $first['benefit']]);
         $this->post(route('orders.customer.submit', $blank->customer_token_encrypted), ['shipping_option' => $first['id'], 'customer_phone' => self::PHONE] + $form)->assertSessionHasNoErrors();
+        $this->assertTrue($blank->events()->where('kind', 'customer_number_set')->where('actor_type', 'customer')->exists());
         $second = $quote($blank->customer_token_encrypted)['gosend'];
         $this->assertSame([17000, null], [$second['charged'], $second['benefit']]);
         $this->member = $this->answer('gold');

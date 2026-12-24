@@ -1,0 +1,36 @@
+# ADR-073 — The buyer and the recipient of an order are two people
+
+Status: accepted (MEMBER-03, Owner 2026-12-24, card #306, relayed by the project coordinator). Changes parts of [ADR-067](ADR-067-member-identity-by-whatsapp-number.md): its tradeoff "one number per order" and its rule for a number typed on the order link.
+
+## Context
+
+An order had one name and one number, asked as the recipient's. Everything followed that number: the chat buttons, the customer record, the tier benefits, and in Qammaris App the points and stamps. For a gift they all went to the wrong person. On QAM-0091 the member who ordered and paid could not use their points without staff correcting them by hand, the points of the purchase went to the recipient, and the order messages would have gone to somebody who never wrote to the store.
+
+The Owner wants both people on the order without anybody filling in a form twice, and wants customers to use their points in the website checkout later. That needs to know whose number it is, and that the number is theirs.
+
+## Decision
+
+- **The recipient's columns keep their meaning; the buyer is added beside them.** `online_orders.buyer_name` and `buyer_phone` are null while the recipient ordered for themselves, so every existing order, and most new ones, read as before. `OnlineOrder::buyerPhone()` and `buyerName()` answer for both cases.
+- **One place decides whose member it is:** `MemberBenefits::memberPhone($order)`, now the buyer's number. Tier, free ongkir, paperbag, points, vouchers, the customer record and `member.phone` in the Order API all ask it.
+- **Buyer:** chats, order and payment messages, member benefits, customer record. **Recipient:** address, pin, label, courier contact. A recipient who did not order gets no chat button, no customer record and no member.
+- **One extra field, only for a gift.** "Kirim ke orang lain" under the recipient's number opens "Nomor WhatsApp Anda". The buyer's name is not asked: a number is enough to reach them and to find the member. It stays empty until staff fill it in, and the App makes no member without a name. Showing the member's name from the App would tell anyone the name behind a number they typed.
+- **A number is proven or it is only typed.** `member_phone_proof` keeps a keyed hash of the number that was matched with its owner. Today staff prove it, with "Ya" on "Customer chat dari 08…?" or by saving the Pemesan card; step 2 (points in the checkout) will prove it with a code sent from that WhatsApp. A number staff typed on an order they made also counts, because they took it from the chat. Points and vouchers need a proven number. A number that changes no longer matches the hash, so a proof cannot move to another number.
+- **A proven buyer stays when only the recipient changes** (`keepBuyerApart`), whoever changes it. Without a proof a changed number is a corrected typo and the buyer changes with it. On the order link and in a change request a number staff typed counts as the buyer's too, because those forms ask for the recipient.
+- **Staff correct the buyer on the order page** until handover; later only a Super Admin, also on a closed order. That late correction exists because the App counts for the number it reads and moves points and stamps by itself when the number changes (App ADR 0058).
+- **Points on the order hold the buyer in place.** While points or vouchers are on the order another member is refused: release them first. Once packed they cannot be released, so the buyer is final.
+- **Staff can use points on website orders too**, also while the order waits for its confirmation, now that a number can be proven.
+
+## Consequences
+
+- On the order link a free ongkir no longer depends on the recipient typed there: it belongs to the order's buyer. The refusal "Gratis ongkir hanya untuk nomor HP member di pesanan ini." is gone with the case it was for.
+- Removing a customer's data also clears the orders somebody else sent to them, where they are the recipient, and not the buyer of those orders.
+- The address of a gift is not saved for the buyer, since it is not theirs.
+- Free local ongkir and the free paperbag at the checkout still trust a typed number (ADR-067): the loss is small, and staff see every order before it ships.
+- `online_orders` gets three nullable columns and no backfill. Orders already made keep one person until staff name another.
+- The older V1 orders and the staff task link keep showing one person; they cannot hold a separate buyer.
+
+## Alternatives
+
+- **Ask the buyer's name and number always, the recipient only when different.** Turns today's form around for every customer, while most order for themselves, and the courier needs the recipient's data in any case.
+- **Take the buyer from the customer record the order is linked to.** Staff link it by hand and it can be a family member with the same number; it holds no proof and would be missing on a draft.
+- **A separate `buyers` table.** One order has at most one buyer, with two fields; a table adds joins and a second place to remove personal data from.

@@ -9,13 +9,14 @@ use App\Models\IntegrationOutbox;
 use App\Models\OnlineOrder;
 use App\Models\OnlineOrderChangeRequest;
 use App\Models\User;
+use App\Support\PhoneNumber;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
 /**
  * ORD-05: a Super Admin removes a customer's personal data on request (Owner 2026-10-21; never automatic).
- * Name, number, addresses and notes are cleared on the customer and on every linked order; order codes, items,
- * money and history stay for the books. Each order gets a new revision, so the App receives the cleared copy.
+ * Name, number, addresses and notes are cleared on the customer, on every linked order and on orders someone else sent to
+ * them; order codes, items, money and history stay for the books. Each order gets a new revision, so the App receives the cleared copy.
  * Refused while an order is still in progress or a webhook for it is still being delivered.
  */
 final class AnonymizeCustomer
@@ -31,11 +32,15 @@ final class AnonymizeCustomer
             if ($customer->anonymized_at !== null) {
                 return;
             }
-            $orders = OnlineOrder::where('customer_id', $customer->id)->lockForUpdate()->get();
+            $bought = OnlineOrder::where('customer_id', $customer->id)->lockForUpdate()->get();
+            // MEMBER-03: an order someone else sent to this customer holds their data as the recipient only.
+            $received = OnlineOrder::whereNotNull('buyer_phone')->where(fn ($query) => $query->whereNull('customer_id')->orWhere('customer_id', '!=', $customer->id))
+                ->lockForUpdate()->get()->filter(fn (OnlineOrder $order) => PhoneNumber::normalize($order->customer_phone) === $customer->phone);
+            $orders = $bought->concat($received);
             if ($orders->contains(fn (OnlineOrder $order) => ! in_array($order->lifecycle, ['completed', 'cancelled'], true))) {
                 throw new OrderActionNotAllowed('Pelanggan ini masih punya pesanan yang berjalan. Selesaikan atau batalkan dulu, lalu hapus datanya.');
             }
-            $ids = $orders->modelKeys();
+            $ids = $orders->map->getKey()->all();
             if (IntegrationOutbox::whereIn('online_order_id', $ids)->whereNull('delivered_at')->whereNull('failed_at')->exists()) {
                 throw new OrderActionNotAllowed('Pesanan pelanggan ini masih dikirim ke Qammaris App. Coba lagi beberapa menit lagi.');
             }
@@ -45,9 +50,12 @@ final class AnonymizeCustomer
                     'customer_name' => self::NAME, 'customer_phone' => null, 'address' => null, 'postcode' => null, 'district' => null,
                     'subdistrict' => null, 'wilayah_kode' => null, 'location_url' => null, 'customer_note' => null, 'customer_address_id' => null,
                 ]);
+                if ($order->customer_id === $customer->id) {
+                    $order->forceFill(['buyer_name' => null, 'buyer_phone' => null, 'member_phone_proof' => null]);
+                    $order->events()->where('kind', 'customer_linked')->update(['note' => self::NAME]);
+                }
                 $order->revision++;
                 $order->save();
-                $order->events()->where('kind', 'customer_linked')->update(['note' => self::NAME]);
                 $order->events()->create(['kind' => 'customer_anonymized', 'stage' => $order->stage, 'actor_type' => 'admin', 'actor_user_id' => $actor->id, 'note' => 'Data pelanggan dihapus atas permintaan']);
             }
             OnlineOrderChangeRequest::whereIn('online_order_id', $ids)->update(['changes' => '{}']);

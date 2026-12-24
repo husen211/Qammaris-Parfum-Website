@@ -1,6 +1,6 @@
 # Qammaris Order API v1 — kontrak Website ↔ Qammaris App
 
-**Sekarang (2026-12-19):** produksi melayani OpenAPI `1.0.0-rc.4.8`; revisi r4.3 sampai r4.8 (daftar di bawah) semuanya sudah dipakai di produksi, dan file revisinya tidak lagi bernama DRAFT.
+**Sekarang (2026-12-24):** produksi melayani OpenAPI `1.0.0-rc.4.9`; revisi r4.3 sampai r4.9 (daftar di bawah) semuanya sudah dipakai di produksi, dan file revisinya tidak lagi bernama DRAFT.
 
 Status awal: **BASELINE API v1 — r4.2 (OpenAPI `1.0.0-rc.4.2`, 2026-10-09).** Agen App memberi sign-off atas draf `ff3532c` (skema identik dengan `5690e32`, 20/20 contoh valid). Baseline sebelumnya: r4.1 (OpenAPI `1.0.0-rc.4.1`).
 - Agen Qammaris App memberi *conditional sign-off* atas r4 setelah memverifikasi HMAC, 16 contoh JSON, OpenAPI, enum, dan R1–R10. Syaratnya koreksi K-A dan K-B, yang diterapkan di r4.1 (§3, §12).
@@ -32,6 +32,7 @@ Riwayat versi:
 - **r4.6 (2026-12-02, keputusan Owner untuk pindah kasir ke Qammaris POS):** `items[].app_product_id` = UUID produk Qammaris App yang dipegang produk Website baris itu **saat order dibaca** (bukan snapshot; ikut merge App), `null` bila produk tidak punya identitas App. Aditif; OpenAPI `1.0.0-rc.4.6`. Rincian: [R4_6_APP_PRODUCT_ID.md](R4_6_APP_PRODUCT_ID.md).
 - **r4.7 (2026-12-09, keputusan Owner untuk tier member):** `member.phone` = nomor yang dihitung sebagai member untuk order ini (angka, 62…; `null` bila tidak ada nomor atau data pelanggan sudah dihapus; pada order `completed` tetap ada sesudah `recipient` disembunyikan), dan `totals.shipping_benefit` = ongkir yang digratiskan tier member (`null` bila tidak ada). Aditif; OpenAPI `1.0.0-rc.4.7`. Rincian: [R4_7_MEMBER_PHONE.md](R4_7_MEMBER_PHONE.md).
 - **r4.8 (2026-12-13, keputusan Owner MEMBER-02):** `totals.member_redemption` = poin dan voucher App yang dipakai staf di order buatan staf, sesuai jawaban Qammaris App (`null` bila tidak ada). Potongannya sudah termasuk `totals.adjustments`. Aditif; OpenAPI `1.0.0-rc.4.8`. Rincian: [R4_8_MEMBER_REDEMPTION.md](R4_8_MEMBER_REDEMPTION.md).
+- **r4.9 (2026-12-24, keputusan Owner MEMBER-03):** `buyer` = pemesan bila bukan penerimanya sendiri (`null` bila sama); `member.phone` lalu berisi nomor pemesan. Aditif; OpenAPI `1.0.0-rc.4.9`. Rincian: [R4_9_BUYER.md](R4_9_BUYER.md).
 
 Skema mesin: [`qammaris-order-api-v1.openapi.yaml`](qammaris-order-api-v1.openapi.yaml). Markdown dan OpenAPI harus sama. Test `tests/Unit/OrderApiContractTest.php` memvalidasi:
 - setiap `$ref` OpenAPI;
@@ -141,11 +142,12 @@ App (oportunistik) ──▶ GET /orders?updated_since=…  /  GET /orders/{id} 
 | `GET /orders` | Tanpa HP/alamat/lokasi. Hanya `recipient_display` (nama depan + inisial) dan `area` |
 | `GET /orders/{id}`, order `active` | `pickup`: nama + HP. `local_delivery`: nama, HP, patokan, link lokasi. `intercity`: nama, HP, alamat, kode pos |
 | `GET /orders/{id}`, `completed`/`cancelled` | `recipient` = `null` setelah **30 hari** ditutup |
-| `GET /orders/{id}`, `member.phone` (r4.7) | Nomor HP order dalam bentuk angka. Pada order `completed` tetap ada sesudah 30 hari (untuk menghitung belanja member, Owner 2026-12-10); pada `cancelled` ikut `null`; hilang bila data pelanggan dihapus. App hanya memakainya untuk mencocokkan member dan tidak menyimpannya |
+| `GET /orders/{id}`, `buyer` (r4.9) | Nama dan nomor pemesan, hanya bila bukan penerimanya sendiri; `null` bersama `recipient` |
+| `GET /orders/{id}`, `member.phone` (r4.7) | Nomor HP pemesan dalam bentuk angka. Pada order `completed` tetap ada sesudah 30 hari (untuk menghitung belanja member, Owner 2026-12-10); pada `cancelled` ikut `null`; hilang bila data pelanggan dihapus. App hanya memakainya untuk mencocokkan member dan tidak menyimpannya |
 | `GET /customers` (MEMBER-02 langkah 5, di luar baseline) | Pengecualian sekali pakai yang disetujui Owner 2026-12-13: nama, nomor, jumlah order selesai/berjalan, dan waktu order selesai/berjalan terakhir pelanggan dengan order V2 `completed`/aktif, juga sesudah 30 hari, untuk menyalin pelanggan Website lama ke App sebagai member. Mati kecuali `QAMMARIS_ORDER_API_CUSTOMERS` (hanya selama salin); tanpa alamat dan catatan |
 | Webhook | Tidak pernah berisi data order/customer |
 
-App tidak menyimpan `recipient` di database; data penerima diambil langsung saat detail dibuka oleh pengguna berizin dan tidak di-cache/log. Proyeksi lokal App hanya field non-pribadi (KOORDINASI-4 App).
+App tidak menyimpan `recipient` dan `buyer` di database; data penerima diambil langsung saat detail dibuka oleh pengguna berizin dan tidak di-cache/log. Proyeksi lokal App hanya field non-pribadi (KOORDINASI-4 App).
 
 ### 6.2 Contoh `GET /orders/{id}`
 
@@ -168,6 +170,7 @@ App tidak menyimpan `recipient` di database; data penerima diambil langsung saat
   "packaging": "no_paperbag",
   "totals": { "subtotal": 1300000, "adjustments": 0, "shipping_charge": 15000, "packaging_fee": 0, "shipping_benefit": null, "member_redemption": null, "total": 1315000 },
   "member": { "phone": "6281234567890" },
+  "buyer": null,
   "payment": { "status": "paid", "method": "qris", "confirmation_source": "majoo", "confirmed_at": "2026-10-08T02:00:00Z", "recorded_in_majoo": true },
   "fulfillment": {
     "type": "local_delivery",
@@ -202,7 +205,9 @@ App tidak menyimpan `recipient` di database; data penerima diambil langsung saat
 
 Order di atas sudah `completed` walaupun reimburse staf masih `awaiting_proof` (R8). Kewajiban tetap terbuka dan ditandai `flags.open_reimbursement`.
 
-**r4.7:** `member.phone` adalah nomor HP order itu dalam bentuk angka (0812… menjadi 62812…), sama dengan yang dikirim Website ke `POST /members/benefits`; ikut berubah bila nomor order diganti. Pada order `completed` nomor ini tetap dibaca sesudah `recipient` menjadi `null` (30 hari), supaya belanja lama bisa dihitung (Owner 2026-12-10); pada order `cancelled` ia ikut `null`. App mencocokkan belanja member dengan `member.phone`, bukan `recipient.phone` yang apa adanya seperti diketik. `totals.shipping_benefit` berisi `{kind, tier, waived}` selama ongkir order masih yang digratiskan tier; `shipping_charge` saat itu 0.
+**r4.9:** `buyer` berisi `{name, phone}` bila yang memesan bukan penerimanya: ia yang membayar, jadi poin, stamp, dan tier ikut nomornya. `name` `null` selama baru nomornya yang diketahui. Kurir dan label tetap memakai `recipient`.
+
+**r4.7:** `member.phone` adalah nomor HP order itu (sejak r4.9: nomor pemesannya) dalam bentuk angka (0812… menjadi 62812…), sama dengan yang dikirim Website ke `POST /members/benefits`; ikut berubah bila nomor order diganti. Pada order `completed` nomor ini tetap dibaca sesudah `recipient` menjadi `null` (30 hari), supaya belanja lama bisa dihitung (Owner 2026-12-10); pada order `cancelled` ia ikut `null`. App mencocokkan belanja member dengan `member.phone`, bukan `recipient.phone` yang apa adanya seperti diketik. `totals.shipping_benefit` berisi `{kind, tier, waived}` selama ongkir order masih yang digratiskan tier; `shipping_charge` saat itu 0.
 
 **r4.6:** `items[].app_product_id` dibaca dari identitas `qammaris_app` produk itu sekarang, jadi baris order lama ikut UUID baru bila draft produknya mengikuti merge App. `product_id` tetap ID katalog Website historis. `null` untuk produk Shopee-saja, manual, atau yang sudah dihapus.
 

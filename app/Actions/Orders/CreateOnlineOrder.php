@@ -148,7 +148,7 @@ class CreateOnlineOrder
      * available and at the unit price the customer reviewed. A repeated checkout key returns the first order.
      *
      * @param  array<int, array{quantity: int, price: string, stock_checked?: bool}>  $lines  variant ID => reviewed quantity, unit price, App stock confirmed (STOCK-02)
-     * @param  array<string, ?string>  $details  recipient, delivery, packaging, payment preference
+     * @param  array<string, ?string>  $details  recipient, buyer's number when it is someone else, delivery, packaging, payment preference
      * @return array{0: OnlineOrder, 1: string, 2: bool} order, raw customer token, created now (false: replayed key)
      *
      * @throws CheckoutChanged
@@ -168,7 +168,7 @@ class CreateOnlineOrder
         // below, and a new checkout has no discounts yet.
         $goods = array_sum(array_map(fn (array $line) => Rupiah::minorUnits($line['price']) * $line['quantity'], $lines));
         $paperbagTier = ($details['packaging'] ?? null) === 'paperbag'
-            ? app(MemberBenefits::class)->checkoutPaperbagTier($details['customer_phone'] ?? null, intdiv($goods, 100), $checkoutKey) : null;
+            ? app(MemberBenefits::class)->checkoutPaperbagTier($details['buyer_phone'] ?? $details['customer_phone'] ?? null, intdiv($goods, 100), $checkoutKey) : null;
 
         try {
             $result = DB::transaction(function () use ($lines, $details, $checkoutKey, $paperbagTier): array {
@@ -198,7 +198,7 @@ class CreateOnlineOrder
                 $order->source = 'website';
                 $order->state_model = OnlineOrder::STATE_V2;
                 $order->lifecycle = 'draft';
-                $order->fill(array_intersect_key($details, array_flip(['customer_name', 'customer_phone', 'fulfillment', 'address', 'postcode', 'packaging', 'customer_note'])));
+                $order->fill(array_intersect_key($details, array_flip(['customer_name', 'customer_phone', 'buyer_phone', 'fulfillment', 'address', 'postcode', 'packaging', 'customer_note'])));
                 $order->packaging_benefit = $paperbagTier;
                 $order->district = $details['district'] ?? null;
                 $order->subdistrict = $details['subdistrict'] ?? null;

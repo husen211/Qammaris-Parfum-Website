@@ -77,6 +77,7 @@
                         <span class="font-mono text-sm font-semibold text-gray-900">{{ $order->code }}</span>
                         <span class="min-w-0">
                             <span class="line-clamp-2 break-words font-semibold text-gray-900">{{ $order->customer_name ?? 'Menunggu customer' }}</span>
+                            @if ($order->hasOtherBuyer())<span class="block truncate text-xs text-gray-700" data-order-buyer>Pemesan {{ $order->buyer_name ?? \App\Support\PhoneNumber::local($order->buyer_phone) }}</span>@endif
                             <span class="block text-xs text-gray-500">{{ \App\Models\OnlineOrder::FULFILLMENTS[$order->fulfillment] ?? '—' }}</span>
                         </span>
                         <span class="min-w-0 text-sm text-gray-700"><span class="line-clamp-2">{{ $order->itemSummary() }}</span></span>

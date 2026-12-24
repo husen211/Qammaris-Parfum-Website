@@ -10,7 +10,8 @@ test('the phone reads with +62 when typed without it', () => {
 });
 
 test('the recap names the recipient, the address with its area, and the courier with its ongkir', () => {
-    assert.deepEqual(recap({ name: 'Siti Rahma ', phone: '812 3456 7890', address: 'Jl. Sintetis 1', area: 'Petobo, Palu Selatan, Palu, Sulawesi Tengah, 94235', kind: 'instant', courier: 'GoSend', charged: 17000 }), {
+    assert.deepEqual(recap({ name: 'Siti Rahma ', phone: '812 3456 7890', buyer: '', address: 'Jl. Sintetis 1', area: 'Petobo, Palu Selatan, Palu, Sulawesi Tengah, 94235', kind: 'instant', courier: 'GoSend', charged: 17000 }), {
+        buyer: null,
         recipient: 'Siti Rahma · +62 812 3456 7890',
         address: 'Jl. Sintetis 1, Petobo, Palu Selatan, Palu, Sulawesi Tengah, 94235',
         shipping: `GoSend · ${'Rp ' + new Intl.NumberFormat('id-ID').format(17000)}`,
@@ -18,7 +19,9 @@ test('the recap names the recipient, the address with its area, and the courier 
 });
 
 test('Ambil di toko replaces the address and has no courier line; staff-priced ongkir says so', () => {
-    assert.deepEqual(recap({ name: 'Siti', phone: '0812', address: 'Jl. Lama', kind: 'pickup', charged: 0 }), { recipient: 'Siti · 0812', address: 'Ambil di toko', shipping: null });
+    assert.deepEqual(recap({ name: 'Siti', phone: '0812', address: 'Jl. Lama', kind: 'pickup', charged: 0 }), { buyer: null, recipient: 'Siti · 0812', address: 'Ambil di toko', shipping: null });
+    // MEMBER-03: "Kirim ke orang lain" also shows the customer's own number.
+    assert.equal(recap({ name: 'Siti', phone: '0812', buyer: '800 0000 0101' }).buyer, '+62 800 0000 0101');
     assert.equal(recap({ kind: 'manual', courier: '' }).shipping, 'Ongkir dikonfirmasi admin');
     assert.equal(recap({ kind: 'jnt', courier: 'J&T', charged: null }).shipping, 'J&T');
     // MEMBER-01: an ongkir of 0 reads "Gratis", like the courier card.

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { areaKecamatan, areaListFull, areaParts, chargedText, cheapest, completePhone, deliveryFor, discountText, distanceKm, exactArea, instantArea, instantRequest, kecamatanCenter, memberState, distanceText, locationStep, locationText, nearestKecamatan, placeSearchState, placeTexts, pinMismatch, pinSummary, pinWarning, pointFromText, reasonText, suggestionRows } from '../../resources/js/checkout-shipping/logic.js';
+import { areaKecamatan, areaListFull, areaParts, buyerNumber, chargedText, cheapest, completePhone, deliveryFor, discountText, distanceKm, exactArea, instantArea, instantRequest, kecamatanCenter, memberState, distanceText, locationStep, locationText, nearestKecamatan, onBuyerNumber, placeSearchState, placeTexts, pinMismatch, pinSummary, pinWarning, pointFromText, reasonText, suggestionRows } from '../../resources/js/checkout-shipping/logic.js';
 
 test('ORD-17: an area label reads in two lines', () => {
     assert.deepEqual(areaParts('Palu Timur, Palu, Sulawesi Tengah. 94111'), { title: 'Palu Timur', detail: 'Palu, Sulawesi Tengah · 94111' });
@@ -88,6 +88,24 @@ test('MEMBER-01: the instant couriers are priced again only when the number or k
     assert.equal(memberState('0800 0000 0101', '72.71.02.1009'), memberState('0800-0000-0101', '72.71.02.1009'));
     assert.notEqual(memberState('080000000101', '72.71.02.1009'), memberState('080000000202', '72.71.02.1009'));
     assert.notEqual(memberState('080000000101', '72.71.02.1009'), memberState('080000000101', undefined));
+});
+
+test('MEMBER-03: with "Kirim ke orang lain" member benefits follow the customer\'s own number', () => {
+    const field = (extra) => ({ listeners: [], addEventListener(type, listener) { this.listeners.push([type, listener]); }, ...extra });
+    const fields = { '#customer_phone': field({ value: '0800 0000 0202' }), '#buyer_phone': field({ value: '' }), '[data-other-buyer]': field({ checked: false }) };
+    const form = { querySelector: (selector) => fields[selector] ?? null, querySelectorAll: () => Object.values(fields) };
+    assert.equal(buyerNumber(form), '0800 0000 0202');
+    fields['[data-other-buyer]'].checked = true;
+    assert.equal(buyerNumber(form), '', 'the recipient\'s number is never asked in its place');
+    fields['#buyer_phone'].value = '0800 0000 0101';
+    assert.equal(buyerNumber(form), '0800 0000 0101');
+    // The order link has only the recipient's number.
+    assert.equal(buyerNumber({ querySelector: (selector) => (selector === '#customer_phone' ? { value: '0812' } : null) }), '0812');
+
+    let calls = 0;
+    onBuyerNumber(form, () => { calls += 1; });
+    Object.values(fields).forEach((each) => each.listeners.forEach(([type, listener]) => { assert.equal(type, 'change'); listener(); }));
+    assert.equal(calls, 3, 'both numbers and the tick');
 });
 
 test('the pin summary shows a rounded distance from the store', () => {

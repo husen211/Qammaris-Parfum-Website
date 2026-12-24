@@ -2,10 +2,10 @@
 
 namespace App\Console\Commands;
 
+use App\Actions\Orders\MemberBenefits;
 use App\Actions\Orders\RememberCustomer;
 use App\Models\Customer;
 use App\Models\OnlineOrder;
-use App\Support\PhoneNumber;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -24,12 +24,13 @@ class BackfillOnlineOrderCustomers extends Command
     public function handle(RememberCustomer $remember): int
     {
         $orders = OnlineOrder::query()->where('state_model', OnlineOrder::STATE_V2)->whereNull('customer_id')
-            ->where('lifecycle', '!=', 'draft')->orderBy('id')->get(['id', 'customer_name', 'customer_phone']);
+            ->where('lifecycle', '!=', 'draft')->orderBy('id')->get(['id', 'customer_name', 'customer_phone', 'buyer_name', 'buyer_phone']);
         $known = Customer::whereNull('anonymized_at')->pluck('phone')->flip();
         $plan = ['link_existing' => 0, 'new_customers' => 0, 'link_new' => 0, 'skipped' => 0];
         foreach ($orders as $order) {
-            $phone = PhoneNumber::normalize($order->customer_phone);
-            if ($phone === null || blank($order->customer_name)) {
+            $phone = MemberBenefits::memberPhone($order);
+            $name = $order->buyerName();
+            if ($phone === null || (blank($name) && ! ($order->hasOtherBuyer() && $known->has($phone)))) {
                 $plan['skipped']++;
             } elseif ($known->has($phone)) {
                 $plan[$known[$phone] === 'new' ? 'link_new' : 'link_existing']++;

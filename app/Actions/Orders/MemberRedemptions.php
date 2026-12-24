@@ -11,7 +11,6 @@ use App\Models\OnlineOrder;
 use App\Models\OnlineOrderAdjustment;
 use App\Models\User;
 use App\Services\QammarisAppClient;
-use App\Support\PhoneNumber;
 use App\Support\Rupiah;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
@@ -22,8 +21,9 @@ use PDOException;
 use RuntimeException;
 
 /**
- * MEMBER-02 step 4 (Owner 2026-12-13, App plan 0040): on an order staff made from a WhatsApp chat, staff use the member's
- * points and App vouchers (stamp and tier gift) directly, without a code (the chat is the proof). Qammaris App keeps the
+ * MEMBER-02 step 4 (Owner 2026-12-13, App plan 0040): staff use the member's points and App vouchers (stamp and tier gift)
+ * on an order, without a code (the chat is the proof). MEMBER-03: also on a website checkout, once staff matched the
+ * buyer's number with the chat (`MemberBenefits::numberProven`). Qammaris App keeps the
  * only ledger: the Website asks it to hold exactly N points and these vouchers for the order, and keeps the App's answer
  * as one locked discount ("Poin & voucher member"). The Website never works out a balance itself.
  *
@@ -50,12 +50,24 @@ class MemberRedemptions
     /** A price adjustment while points or vouchers can still change: it would move the base the App checked. */
     public const LOCKS_ADJUSTMENTS = 'Lepas poin & voucher member dulu, lalu ubah harga.';
 
+    /** MEMBER-03: another buyer while this one's points or vouchers are on the order. */
+    public const LOCKS_BUYER = 'Lepas poin & voucher member dulu, lalu ganti pemesan.';
+
+    /** Another buyer once those points can no longer go back. */
+    public const LOCKS_BUYER_FOR_GOOD = 'Poin member sudah terkunci. Pemesan tidak bisa diganti.';
+
     /** The standing line while a request has no clear answer and only Lepas is offered. */
     public const PENDING_RELEASE = 'Poin & voucher member belum pasti. Tekan Lepas lagi.';
 
     public const APP_MISSING = 'Qammaris App belum tersambung.';
 
+    /** MEMBER-03: the member's number was typed by the customer; staff match it with the chat before points are used. */
+    public const NUMBER_UNPROVEN = 'Cocokkan nomor pemesan dengan chat dulu.';
+
     public const PENDING_APP_MISSING = 'Poin & voucher member belum pasti. Qammaris App belum tersambung.';
+
+    /** A website checkout waits as `draft` for its confirmation; points may already be on it. */
+    private const OPEN_LIFECYCLES = ['draft', 'awaiting_customer', 'active'];
 
     private const REFUSALS = [
         'NOT_MEMBER' => 'Nomor ini belum member Qammaris App.',
@@ -83,14 +95,14 @@ class MemberRedemptions
     {
         return match (true) {
             ! self::enabled() => 'Fitur poin member belum aktif.',
-            $order->created_by === null || ! $order->isV2() => 'Hanya untuk pesanan buatan staf.',
-            ! in_array($order->lifecycle, ['awaiting_customer', 'active'], true) => 'Pesanan sudah selesai atau dibatalkan.',
-            PhoneNumber::normalize($order->customer_phone) === null => 'Isi nomor WhatsApp customer dulu.',
-            // The number decides whose points are used; one the customer typed on the link is not proof enough.
-            $order->events()->where('kind', MemberBenefits::NUMBER_BY_CUSTOMER)->exists() => 'Nomor diisi customer lewat link.',
+            ! $order->isV2() => 'Pesanan lama tidak bisa memakai poin member.',
+            ! in_array($order->lifecycle, self::OPEN_LIFECYCLES, true) => 'Pesanan sudah selesai atau dibatalkan.',
             // QC 2026-12-13: also after a payment (like a Potongan, an overpayment is shown and returned), so "Lepas, ubah,
             // pakai lagi" keeps working; once packed the App counts the goods as sold and nothing can change.
             $order->chargesLocked() || $order->preparation_status === 'packed' => 'Barang sudah dipacking atau diserahkan.',
+            MemberBenefits::memberPhone($order) === null => 'Isi nomor WhatsApp customer dulu.',
+            // The number decides whose points are used; one the customer typed is not proof enough.
+            ! MemberBenefits::numberProven($order) => self::NUMBER_UNPROVEN,
             default => null,
         };
     }
@@ -99,7 +111,7 @@ class MemberRedemptions
     public static function releaseRefusal(OnlineOrder $order): ?string
     {
         return match (true) {
-            ! in_array($order->lifecycle, ['awaiting_customer', 'active'], true) => 'Pesanan sudah selesai atau dibatalkan.',
+            ! in_array($order->lifecycle, self::OPEN_LIFECYCLES, true) => 'Pesanan sudah selesai atau dibatalkan.',
             $order->chargesLocked() => OnlineOrder::CHARGES_LOCKED,
             $order->preparation_status === 'packed' => 'Barang sudah dipacking.',
             default => null,
@@ -136,7 +148,7 @@ class MemberRedemptions
      */
     public function wallet(OnlineOrder $order): array
     {
-        $phone = PhoneNumber::normalize($order->customer_phone);
+        $phone = MemberBenefits::memberPhone($order);
         if ($phone === null || ! self::enabled()) {
             return ['state' => 'unavailable'];
         }
@@ -241,7 +253,7 @@ class MemberRedemptions
         $intent = $order->member_redemption_pending;
         $actorName = self::actorName($actor);
         // The number as sent: the stored discount belongs to this member even if another tab changes the number meanwhile.
-        $phone = (string) PhoneNumber::normalize($order->customer_phone);
+        $phone = (string) MemberBenefits::memberPhone($order);
         try {
             $answer = $intent['action'] === 'apply'
                 ? $this->app->putMemberRedemption($order->public_id, [
@@ -340,7 +352,7 @@ class MemberRedemptions
             ->filter()->join(' · ').' ('.Rupiah::format(Rupiah::decimal(($details['discount'] ?? 0) * 100)).')';
     }
 
-    /** "Rp -80.000 · 120 poin · Voucher Platinum" for the order history (amounts written like other adjustments). */
+    /** "-Rp 80.000 · 120 poin · Voucher Platinum" for the order history (amounts written like other adjustments). */
     public static function summary(array $details): string
     {
         return collect([Rupiah::format(Rupiah::decimal(-$details['discount'] * 100)), $details['points'] > 0 ? $details['points'].' poin' : null])

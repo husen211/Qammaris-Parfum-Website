@@ -310,7 +310,7 @@ class CartController extends Controller
             }
             // MEMBER-01: a member's free ongkir was priced for one number and one kelurahan; the order must carry both.
             $benefit = $details['shipping']['benefit'] ?? null;
-            if ($benefit !== null && (! MemberBenefits::enabled() || ! MemberBenefits::sameNumber($benefit, $details['customer_phone'])
+            if ($benefit !== null && (! MemberBenefits::enabled() || ! MemberBenefits::sameNumber($benefit, $details['buyer_phone'] ?? $details['customer_phone'])
                 || ($details['wilayah_kode'] ?? null) !== $benefit['kode'])) {
                 return $this->privateResponse(redirect()->route('cart.checkout.show')->withInput(Arr::except($form(), ['shipping_option']))
                     ->with('error', 'Nomor HP atau daerah berubah. Pilih kurir lagi.'));
@@ -335,7 +335,7 @@ class CartController extends Controller
     {
         abort_unless(ShippingQuotes::enabled(), 404);
         $data = $request->validate(ShippingQuotes::requestRules() + [
-            // MEMBER-01: the number and kelurahan typed so far, for a member's free ongkir; both are optional.
+            // MEMBER-01: the buyer's number and the kelurahan typed so far, for a member's free ongkir; both are optional.
             'phone' => ['nullable', 'string', 'max:25'],
             'area_kode' => ['nullable', 'string', 'regex:'.Wilayah::KODE_PATTERN],
         ]);
@@ -354,7 +354,7 @@ class CartController extends Controller
         return response()->json($quotes->answer($data, $items, $this->quote($items), $benefit))->header('Cache-Control', 'no-store, private');
     }
 
-    /** PAPERBAG-01: which benefit makes the paperbag free for the number typed so far ("Benefit Gold"), or none. */
+    /** PAPERBAG-01: which benefit makes the paperbag free for the buyer's number typed so far ("Benefit Gold"), or none. */
     public function paperbagBenefit(Request $request, MemberBenefits $members): JsonResponse
     {
         abort_unless(CheckoutRequest::savesOrder() && MemberBenefits::enabled(), 404);

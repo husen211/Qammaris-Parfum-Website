@@ -3,6 +3,7 @@
 @use('App\Models\OnlineOrder')
 @use('App\Models\OnlineOrderIssue')
 @use('App\Support\OnlineOrderLabels')
+@use('App\Support\PhoneNumber')
 @use('App\Support\Rupiah')
 
 {{-- ORD-02d/ORD-03: V2 order page. Every form posts the revision it was rendered with; actions go through V2 operations only. --}}
@@ -48,7 +49,7 @@
                 'bg-red-100 text-red-800' => $order->lifecycle === 'cancelled'])>{{ OnlineOrderLabels::LIFECYCLE[$order->lifecycle] }}</span>
             @if ($queue && $order->lifecycle === 'active')<span class="{{ $chip }} bg-gray-100 text-gray-800">{{ OnlineOrderLabels::QUEUE[$queue] }}</span>@endif
         </div>
-        <p class="mt-1 text-sm text-gray-600">{{ $order->customer_name ?? 'Menunggu data customer' }} · {{ $rp($totalCents) }} · {{ CreateOnlineOrder::SOURCES[$order->source] ?? $order->source }}</p>
+        <p class="mt-1 text-sm text-gray-600">@if ($order->hasOtherBuyer())Pemesan {{ $order->buyer_name ?? PhoneNumber::local($order->buyer_phone) }} · Penerima {{ $order->customer_name ?? 'belum diisi' }}@else{{ $order->customer_name ?? 'Menunggu data customer' }}@endif · {{ $rp($totalCents) }} · {{ CreateOnlineOrder::SOURCES[$order->source] ?? $order->source }}</p>
         <ul class="mt-2 flex flex-wrap gap-1.5" aria-label="Tanda pesanan">
             <li class="{{ $chip }} {{ $order->payment_status === 'paid' ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-900' }}">{{ OnlineOrderLabels::PAYMENT[$order->payment_status] }}</li>
             @if ($order->refund_status === 'needs_reconciliation')<li class="{{ $chip }} bg-red-100 text-red-800">Perlu rekonsiliasi</li>@endif
@@ -346,16 +347,40 @@
         </div>
 
         <div class="min-w-0 space-y-3 xl:col-start-2 xl:row-start-2">
+            {{-- MEMBER-03 (Owner 2026-12-24): who ordered. Chats, points and order notices are theirs; the parcel goes to the recipient below. --}}
+            <details id="pemesan" class="{{ $card }}" @if ($isOpen('pemesan')) open @endif data-buyer>
+                <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2">
+                    <span class="min-w-0"><span class="block text-base font-semibold text-gray-900">Pemesan @if ($memberTier ?? null)<span class="ml-1 text-sm font-medium text-amber-800" data-member-tier>{{ $memberTier }}</span>@endif</span><span class="block truncate text-sm text-gray-600" data-buyer-summary>{{ match (true) {
+                        $order->hasOtherBuyer() => ($order->buyer_name ?? 'Nama belum diisi').' · '.PhoneNumber::local($order->buyer_phone),
+                        $order->customer_phone !== null => 'Sama dengan penerima',
+                        default => 'Belum diisi',
+                    } }}</span></span>
+                    @include('admin.orders.v2._chevron')
+                </summary>
+                @include('admin.orders.v2._notice', ['section' => 'pemesan'])
+                @if ($customerChatUrl)<a href="{{ $customerChatUrl }}" target="_blank" rel="noopener noreferrer" class="{{ $secondary }} mt-3 gap-2" data-whatsapp-button><x-icon name="whatsapp" class="text-[1.2rem] text-[#128C7E]" /> Chat pemesan di WhatsApp</a>@endif
+                @if ($buyerEditable)
+                    <form method="POST" action="{{ route('admin.orders.v2.buyer', $order) }}" class="mt-3 space-y-3" data-buyer-form>
+                        @csrf {!! $hidden('pemesan') !!}
+                        <label class="block text-sm font-medium text-gray-700">Nama pemesan<input name="buyer_name" value="{{ old('buyer_name', $order->buyer_name) }}" required minlength="2" maxlength="100" autocomplete="off" class="{{ $input }}"></label>
+                        <label class="block text-sm font-medium text-gray-700">Nomor WhatsApp<input name="buyer_phone" type="tel" inputmode="tel" value="{{ old('buyer_phone', $order->hasOtherBuyer() ? PhoneNumber::local($order->buyer_phone) : null) }}" required maxlength="25" autocomplete="off" placeholder="08xx xxxx xxxx" class="{{ $input }}"></label>
+                        <button class="{{ $primary }} sm:w-full" data-busy-label="Menyimpan…">Simpan pemesan</button>
+                        @if ($order->hasOtherBuyer() && $order->customer_phone !== null)
+                            <button name="same" value="1" formnovalidate class="{{ $secondary }} w-full" data-busy-label="Menyimpan…" data-buyer-same>Sama dengan penerima</button>
+                        @endif
+                    </form>
+                @endif
+            </details>
+
             {{-- Editable recipient details. --}}
             <details id="detail" class="{{ $card }}" @if ($isOpen('detail')) open @endif>
                 <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2">
-                    <span class="min-w-0"><span class="block text-base font-semibold text-gray-900">Data penerima @if ($memberTier ?? null)<span class="ml-1 text-sm font-medium text-amber-800" data-member-tier>{{ $memberTier }}</span>@endif</span><span class="block truncate text-sm text-gray-600">{{ $order->customer_name ? $order->customer_name.' · '.$order->customer_phone : 'Belum diisi' }}</span></span>
+                    <span class="min-w-0"><span class="block text-base font-semibold text-gray-900">Data penerima</span><span class="block truncate text-sm text-gray-600">{{ $order->customer_name ? $order->customer_name.' · '.$order->customer_phone : 'Belum diisi' }}</span></span>
                     @include('admin.orders.v2._chevron')
                 </summary>
                 <form method="POST" action="{{ route('admin.orders.v2.details', $order) }}" class="mt-3 space-y-4">
                     @csrf @method('PATCH') {!! $hidden('detail') !!}
                     @include('admin.orders.v2._notice', ['section' => 'detail'])
-                    @if ($customerChatUrl)<a href="{{ $customerChatUrl }}" target="_blank" rel="noopener noreferrer" class="{{ $secondary }} mt-2 gap-2" data-whatsapp-button><x-icon name="whatsapp" class="text-[1.2rem] text-[#128C7E]" /> Chat customer di WhatsApp</a>@endif
                     @include('admin.orders._customer-fields', ['order' => $order])
                     {{-- ORD-23/ORD-24, card #209: Sharelok, link, coordinates or the map; required for Dalam Kota while a courier can still be sent. --}}
                     <div data-show-for="local_delivery intercity" @unless (in_array(old('fulfillment', $order->fulfillment), ['local_delivery', 'intercity'], true)) hidden @endunless>
@@ -401,7 +426,7 @@
                             <button class="{{ $secondary }} w-full justify-start" data-busy-label="…">Hubungkan ke {{ $match->name }} (nomor sama)</button>
                         </form>
                     @endforeach
-                    @if ($order->customer_name && $order->customer_phone)
+                    @if ($order->buyerName() && $order->buyerPhone())
                         <form method="POST" action="{{ route('admin.orders.v2.customer', $order) }}" class="mt-2">
                             @csrf {!! $hidden('pelanggan') !!}
                             <button class="{{ $quiet }}" data-busy-label="…">Simpan sebagai pelanggan baru</button>

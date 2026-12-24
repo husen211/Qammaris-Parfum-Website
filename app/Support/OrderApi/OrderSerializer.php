@@ -2,13 +2,13 @@
 
 namespace App\Support\OrderApi;
 
+use App\Actions\Orders\MemberBenefits;
 use App\Models\OnlineOrder;
 use App\Models\OnlineOrderClaim;
 use App\Models\OnlineOrderCost;
 use App\Models\OnlineOrderIssue;
 use App\Models\OnlineOrderItem;
 use App\Support\OnlineOrderState;
-use App\Support\PhoneNumber;
 use App\Support\Rupiah;
 use DateTimeInterface;
 use Illuminate\Support\Carbon;
@@ -72,6 +72,8 @@ final class OrderSerializer
                 'total' => self::cents(max(0, $itemsCents + $shippingCents + $packagingCents + $adjustmentCents)),
             ],
             'member' => ['phone' => self::memberPhone($order)],
+            // r4.9: who ordered and pays, only when it is not the recipient.
+            'buyer' => self::buyer($order),
             'payment' => [
                 'status' => $order->payment_status,
                 'method' => $order->payment_method,
@@ -220,13 +222,19 @@ final class OrderSerializer
     }
 
     /**
-     * r4.7: the number the order counts for as a member: the order's own number, as the App knows members. A completed
+     * r4.7: the number the order counts for as a member: the buyer's (r4.9), as the App knows members. A completed
      * order keeps it after the recipient is hidden, so the App can count past spend (Owner 2026-12-10); a cancelled one
      * does not, and removing the customer's data removes the number itself.
      */
     private static function memberPhone(OnlineOrder $order): ?string
     {
-        return self::recipient($order) !== null || $order->lifecycle === 'completed' ? PhoneNumber::normalize($order->customer_phone) : null;
+        return self::recipient($order) !== null || $order->lifecycle === 'completed' ? MemberBenefits::memberPhone($order) : null;
+    }
+
+    /** r4.9 (MEMBER-03): null while the buyer is the recipient, and hidden together with the recipient. */
+    private static function buyer(OnlineOrder $order): ?array
+    {
+        return $order->hasOtherBuyer() && self::recipient($order) !== null ? ['name' => $order->buyer_name, 'phone' => $order->buyer_phone] : null;
     }
 
     private static function recipient(OnlineOrder $order): ?array

@@ -20,6 +20,7 @@ use App\Exceptions\OrderValidationFailed;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ChangeOrderRequest;
 use App\Http\Requests\Admin\OnlineOrderV2DetailsRequest;
+use App\Http\Requests\Cart\CheckoutRequest;
 use App\Models\Customer;
 use App\Models\OnlineOrder;
 use App\Models\OnlineOrderIssue;
@@ -89,7 +90,8 @@ class AdminOnlineOrderV2Controller extends Controller
             'currentStep' => OnlineOrderStepper::current($order),
             'totalFinal' => OnlineOrderStepper::totalIsFinal($order),
             'paymentText' => $paymentText,
-            'paymentChatUrl' => $order->customer_phone ? $whatsApp->textUrl($order->customer_phone, $paymentText) : null,
+            // MEMBER-03: every chat goes to the buyer, who is the one that wrote to the store.
+            'paymentChatUrl' => $order->buyerPhone() ? $whatsApp->textUrl($order->buyerPhone(), $paymentText) : null,
             'hasPaymentAccount' => StorePaymentAccount::query()->usable()->exists(),
             'order' => $order,
             'queue' => OnlineOrderState::queue($order, $openIssues),
@@ -105,16 +107,17 @@ class AdminOnlineOrderV2Controller extends Controller
             'groupMessage' => $groupMessage,
             'groupShareUrl' => $whatsApp->shareUrl($groupMessage),
             'inviteMessage' => $inviteMessage,
-            'inviteUrl' => $order->customer_phone ? $whatsApp->textUrl($order->customer_phone, $inviteMessage) : $whatsApp->shareUrl($inviteMessage),
-            'customerChatUrl' => $order->customer_phone ? $whatsApp->textUrl($order->customer_phone, $whatsApp->customerGreeting($order->customer_name).', terkait pesanan Qammaris '.$order->code.'.') : null,
-            'customerMatches' => $order->customer_id ? collect() : $this->customers->matches($order->customer_phone),
+            'inviteUrl' => $order->buyerPhone() ? $whatsApp->textUrl($order->buyerPhone(), $inviteMessage) : $whatsApp->shareUrl($inviteMessage),
+            'customerChatUrl' => $order->buyerPhone() ? $whatsApp->textUrl($order->buyerPhone(), $whatsApp->customerGreeting($order->buyerName()).', terkait pesanan Qammaris '.$order->code.'.') : null,
+            'buyerEditable' => OnlineOrderDetails::buyerEditable($order, auth()->user()),
+            'customerMatches' => $order->customer_id ? collect() : $this->customers->matches($order->buyerPhone()),
             'courierCost' => $courierCost,
             'courierCostPayers' => $shipped ? OnlineOrderFulfillment::courierCostPayers($viewer, $courierCost) : [],
             'courierCostByOwner' => $viewer->isOwner(),
             'employeesStale' => $shipped && ! $viewer->isOwner() && $employees['stale'],
             'biteshipEnabled' => app(BiteshipCourier::class)->enabled(),
-            // MEMBER-01: the recipient number's tier in Qammaris App, so staff know who gets member ongkir.
-            'memberTier' => app(MemberBenefits::class)->tierLabel($order->customer_phone),
+            // MEMBER-01: the buyer's tier in Qammaris App, so staff know who gets member ongkir.
+            'memberTier' => app(MemberBenefits::class)->tierLabel($order->buyerPhone()),
             'memberBox' => $this->memberBox($order),
         ])->header('Cache-Control', 'no-store, private')->header('Referrer-Policy', 'no-referrer');
     }
@@ -189,6 +192,30 @@ class AdminOnlineOrderV2Controller extends Controller
     public function updateDetails(OnlineOrderV2DetailsRequest $request, OnlineOrder $order): RedirectResponse
     {
         return $this->attempt($order, 'detail', fn () => $this->details->updateByAdmin($order, (int) $request->validated('revision'), $request->user(), $request->safe()->except('revision')), 'Detail pesanan disimpan.');
+    }
+
+    /**
+     * MEMBER-03: who ordered, when that is not the recipient. "Ya" in the points box sends the order's own buyer back: staff
+     * matched that number with the chat. A name is asked in the form, because Qammaris App makes no member without one.
+     */
+    public function updateBuyer(Request $request, OnlineOrder $order): RedirectResponse
+    {
+        $matched = $request->input('_section') === 'poin-member';
+        if (is_string($request->input('buyer_phone'))) {
+            $request->merge(['buyer_phone' => CheckoutRequest::phone($request->input('buyer_phone'))]);
+        }
+        $data = $request->validate([
+            'revision' => ['required', 'integer'],
+            'buyer_phone' => ['exclude_with:same', 'required', 'string', 'regex:/^\+?[0-9]{8,15}$/'],
+            'buyer_name' => ['exclude_with:same', $matched ? 'nullable' : 'required', 'string', 'min:2', 'max:100'],
+        ], [
+            'buyer_name.required' => 'Isi nama pemesan.', 'buyer_name.min' => 'Nama pemesan minimal :min karakter.',
+            'buyer_phone.required' => 'Isi nomor WhatsApp pemesan.', 'buyer_phone.regex' => 'Isi nomor WhatsApp yang valid, misalnya 08…',
+        ]);
+
+        return $this->attempt($order, $matched ? 'poin-member' : 'pemesan',
+            fn () => $this->details->setBuyer($order, (int) $data['revision'], $request->user(), $data['buyer_name'] ?? null, $data['buyer_phone'] ?? null),
+            $matched ? 'Nomor pemesan cocok.' : 'Pemesan disimpan.');
     }
 
     public function regenerateCustomerLink(Request $request, OnlineOrder $order): RedirectResponse
@@ -481,7 +508,7 @@ class AdminOnlineOrderV2Controller extends Controller
 
         return redirect()->to(route('admin.orders.show', $order).'#ringkasan')->with('order_change', [
             'message' => $message,
-            'chat_url' => $changed->customer_phone ? $whatsApp->textUrl($changed->customer_phone, $message) : $whatsApp->shareUrl($message),
+            'chat_url' => $changed->buyerPhone() ? $whatsApp->textUrl($changed->buyerPhone(), $message) : $whatsApp->shareUrl($message),
         ]);
     }
 
@@ -604,14 +631,15 @@ class AdminOnlineOrderV2Controller extends Controller
     }
 
     /**
-     * MEMBER-02 step 4: what the "Poin & voucher member" box needs, or null when it is not shown (switch off, not a staff
-     * order, nothing held and nothing can be used now). The App is asked only when the member's balance is shown.
+     * MEMBER-02 step 4: what the "Poin & voucher member" box needs, or null when it is not shown (switch off, nothing held
+     * and nothing can be used now). The App is asked for the balance only when it is shown. MEMBER-03: a member's number the
+     * customer typed is first matched with the chat (`askNumber`); until then nothing of that member is shown.
      *
      * @return array<string, mixed>|null
      */
     private function memberBox(OnlineOrder $order): ?array
     {
-        if ($order->created_by === null || ! $order->isV2()) {
+        if (! $order->isV2()) {
             return null;
         }
         $row = $order->memberRedemption();
@@ -621,17 +649,19 @@ class AdminOnlineOrderV2Controller extends Controller
         }
         // With the switch off only what an order already holds is shown, so it can still be given back.
         $applyRefusal = MemberRedemptions::applyRefusal($order);
-        if ($row === null && $pending === null && (! MemberRedemptions::enabled() || $applyRefusal !== null)) {
+        $askNumber = $row === null && $pending === null && $applyRefusal === MemberRedemptions::NUMBER_UNPROVEN
+            && (app(MemberBenefits::class)->lookup($order->buyerPhone())['member'] ?? false);
+        if ($row === null && $pending === null && ! $askNumber && $applyRefusal !== null) {
             return null;
         }
         // Points held for one number while the order now has another: only Lepas (the App refuses another member).
-        $numberChanged = $row !== null && ! MemberBenefits::sameNumber($row->details ?? [], $order->customer_phone);
+        $numberChanged = $row !== null && ! MemberBenefits::sameNumber($row->details ?? [], $order->buyerPhone());
         $editable = $applyRefusal === null && ! $numberChanged;
         $openForRelease = ($row !== null || $pending !== null) && MemberRedemptions::releaseRefusal($order) === null;
         $configured = app(QammarisAppClient::class)->configured();
 
         return [
-            'row' => $row, 'pending' => $pending, 'editable' => $editable, 'numberChanged' => $numberChanged,
+            'row' => $row, 'pending' => $pending, 'askNumber' => $askNumber, 'editable' => $editable, 'numberChanged' => $numberChanged,
             'releasable' => $openForRelease && $configured,
             // Held points with no App key: nothing can go back until the key is set (QC round 2).
             'appMissing' => $openForRelease && ! $configured,

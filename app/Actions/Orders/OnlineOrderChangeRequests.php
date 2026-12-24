@@ -56,7 +56,7 @@ class OnlineOrderChangeRequests
     {
         abort_unless($actor->exists && Gate::forUser($actor)->allows('orders.manage'), 403);
         // PAPERBAG-01: the App is asked before the order is locked; inside, the answer comes from the cache.
-        app(MemberBenefits::class)->primePaperbag($order, $order->changeRequests()->find($requestId)->changes ?? []);
+        app(MemberBenefits::class)->primePaperbag($order, $order->changeRequests()->find($requestId)->changes ?? [], true);
 
         return $this->mutateV2($order, $revision, $actor, function (OnlineOrder $order) use ($actor, $requestId, $note): bool {
             $request = $this->pending($order, $requestId);
@@ -75,7 +75,10 @@ class OnlineOrderChangeRequests
                     throw new InvalidOrderTransition('Kurir/J&T sudah diminta. Batalkan permintaannya dulu sebelum mengganti cara pengiriman.');
                 }
             }
+            // MEMBER-03: another recipient never takes the place of a known buyer.
+            $buyerKnown = MemberBenefits::numberProven($order);
             $order->fill($changes);
+            $order->keepBuyerApart($buyerKnown);
             if ($order->fulfillment === 'pickup') {
                 $order->address = null;
                 $order->postcode = null;

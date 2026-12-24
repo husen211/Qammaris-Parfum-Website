@@ -19,6 +19,7 @@ if (form) {
         const choice = form.querySelector('[data-shipping-choice]:checked:not(:disabled)');
         const lines = recap({
             name: value('#customer_name'), phone: value('#customer_phone'), address: value('#customer_address'),
+            buyer: form.querySelector('[data-other-buyer]')?.checked ? value('#buyer_phone') : '',
             area: value('[data-area-label]'), kind: choice?.dataset.kind ?? '',
             courier: choice?.closest('[data-option]')?.querySelector('[data-option-label]')?.textContent ?? '',
             charged: choice?.dataset.charged ? Number(choice.dataset.charged) : null,

@@ -196,7 +196,7 @@ class ShippingQuotes
         // MEMBER-01: an option priced free for the order's member is refused once the switch is off or staff put
         // another number on the order; it is then priced again.
         if ($this->order && isset($quote['benefit'])
-            && (! MemberBenefits::enabled() || ! MemberBenefits::sameNumber($quote['benefit'], $this->order->customer_phone))) {
+            && (! MemberBenefits::enabled() || ! MemberBenefits::sameNumber($quote['benefit'], $this->order->buyerPhone()))) {
             return null;
         }
 

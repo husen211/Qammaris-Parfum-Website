@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Qammaris Order API (Website ↔ Qammaris App)
-  version: 1.0.0-rc.4.8
+  version: 1.0.0-rc.4.9
   description: |
     r4.2 baseline matching docs/integrations/QAMMARIS_ORDER_API_V1.md r4.2, signed off by the App agent (draft ff3532c).
     r4.2 (Owner decisions 2026-10-09): Issue.opened_by nullable + opened_by_source; waiver
@@ -22,6 +22,8 @@ info:
     r4.8 DRAFT (Owner 2026-12-13, MEMBER-02 step 4): Order.totals.member_redemption, the member's Qammaris App points
     and vouchers staff used on the order, as the App applied them (null when none). The discount is already part of
     totals.adjustments; the App's own redemption record stays the ledger.
+    r4.9 DRAFT (Owner 2026-12-24, MEMBER-03): Order.buyer, who ordered and pays when that is not the recipient (null when
+    it is); Order.member.phone is then the buyer's number.
     The Website is the source of truth for orders; Qammaris App for employees, expenses and reimbursements.
     The App backend verifies the employee is active and is `owner` or holds `orders.handle` before signing; that
     permission is not sent. The Website webhook (retried up to 24 h) is the primary path; the App reconciles
@@ -602,7 +604,7 @@ components:
     MemberRedemption:
       type: object
       additionalProperties: false
-      description: r4.8 the member's App points and vouchers used on an order staff made, as Qammaris App applied them; discount is already in totals.adjustments
+      description: r4.8 the member's App points and vouchers used on the order, as Qammaris App applied them; discount is already in totals.adjustments
       required: [points, points_discount, voucher_ids, voucher_discount, discount]
       properties:
         points: { type: integer, minimum: 0 }
@@ -610,10 +612,18 @@ components:
         voucher_ids: { type: array, maxItems: 8, items: { type: string, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', description: 'Qammaris App voucher id (stamp or tier gift)' } }
         voucher_discount: { $ref: '#/components/schemas/Money' }
         discount: { $ref: '#/components/schemas/Money', description: 'points_discount + voucher_discount' }
+    Buyer:
+      type: object
+      additionalProperties: false
+      description: r4.9 who ordered and pays, when that is not the recipient; only in GET /orders/{id} and write responses, null once the recipient is hidden
+      required: [name, phone]
+      properties:
+        name: { type: [string, 'null'], description: 'Null while only the number is known; never the recipient''s name' }
+        phone: { type: string, pattern: '^[0-9]{8,15}$', description: 'As digits, the same as member.phone' }
     Order:
       type: object
       additionalProperties: false
-      required: [id, number, revision, created_at, updated_at, source, lifecycle, queue, currency, items, packaging, totals, member, payment,
+      required: [id, number, revision, created_at, updated_at, source, lifecycle, queue, currency, items, packaging, totals, member, buyer, payment,
                  fulfillment, claims, obligations, costs, issues, keep, flags, links]
       properties:
         id: { $ref: '#/components/schemas/Ulid' }
@@ -661,7 +671,8 @@ components:
           description: r4.7 who the order counts for as a member in Qammaris App; not the recipient
           required: [phone]
           properties:
-            phone: { type: [string, 'null'], pattern: '^[0-9]{8,15}$', description: 'The order''s number as digits, a leading 0 replaced by 62 (the form sent to POST /members/benefits). Null without a usable number, after the customer''s data was removed, and on a cancelled order once the recipient is hidden. A completed order keeps it after the recipient is hidden' }
+            phone: { type: [string, 'null'], pattern: '^[0-9]{8,15}$', description: 'The buyer''s number (r4.9; the recipient''s while they are the same person) as digits, a leading 0 replaced by 62 (the form sent to POST /members/benefits). Null without a usable number, after the customer''s data was removed, and on a cancelled order once the recipient is hidden. A completed order keeps it after the recipient is hidden' }
+        buyer: { oneOf: [{ $ref: '#/components/schemas/Buyer' }, { type: 'null' }] }
         payment:
           type: object
           additionalProperties: false

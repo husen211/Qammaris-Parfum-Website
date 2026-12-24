@@ -246,6 +246,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin', 'cache.head
         // V2 orders (ORD-02d): every action is a V2 domain operation; each form posts its revision.
         Route::prefix('orders/{order}/v2')->name('orders.v2.')->controller(AdminOnlineOrderV2Controller::class)->group(function () {
             Route::patch('details', 'updateDetails')->name('details');
+            // MEMBER-03: who ordered, apart from the recipient.
+            Route::post('buyer', 'updateBuyer')->name('buyer');
             Route::post('confirm-website', 'confirmWebsite')->name('confirm-website');
             Route::post('customer-link', 'regenerateCustomerLink')->name('customer-link');
             Route::post('payments', 'recordPayment')->name('payments');
@@ -277,7 +279,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin', 'cache.head
             Route::post('customer', 'linkCustomer')->name('customer');
             Route::post('customer/address', 'saveAddress')->name('customer.address');
             Route::post('customer/address/use', 'useAddress')->name('customer.address.use');
-            // MEMBER-02 step 4: a member's App points and vouchers on an order staff made (the App keeps the ledger).
+            // MEMBER-02 step 4: a member's App points and vouchers on an order (the App keeps the ledger).
             Route::post('member-redemption', 'applyMemberRedemption')->middleware('throttle:20,1')->name('member-redemption');
             Route::post('member-redemption/release', 'releaseMemberRedemption')->middleware('throttle:20,1')->name('member-redemption.release');
             Route::post('adjustments', 'requestAdjustment')->name('adjustments');

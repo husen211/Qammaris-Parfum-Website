@@ -218,7 +218,7 @@ class StaffOrderMemberRedemptionTest extends TestCase
         app(OnlineOrderFulfillment::class)->pack($order, $order->revision, OrderActor::user($this->staff), $order->items->map(fn ($item) => ['line_id' => $item->line_id, 'quantity' => $item->quantity])->all());
     }
 
-    public function test_only_open_staff_orders_with_a_staff_entered_number_take_points(): void
+    public function test_only_open_orders_whose_number_staff_know_take_points(): void
     {
         $this->actingAs($this->staff);
 
@@ -236,10 +236,11 @@ class StaffOrderMemberRedemptionTest extends TestCase
         $typed->events()->create(['kind' => 'customer_number_set', 'stage' => $typed->stage, 'actor_type' => 'customer', 'note' => 'Nomor HP diisi customer di link pesanan']);
         $this->post(route('admin.orders.v2.member-redemption', $typed), ['revision' => $typed->revision, 'points' => 10])->assertSessionHas('order_notice.type', 'error');
 
-        // A website checkout order (no staff) never shows the box.
+        // MEMBER-03: nor is one typed at the website checkout (OrderBuyerTest matches it with the chat).
         $website = $this->memberOrder();
         $website->forceFill(['created_by' => null])->save();
         $this->get(route('admin.orders.show', $website))->assertDontSee('data-member-redemption', false);
+        $this->post(route('admin.orders.v2.member-redemption', $website), ['revision' => $website->revision, 'points' => 10])->assertSessionHas('order_notice.message', MemberRedemptions::NUMBER_UNPROVEN);
 
         // The switch off: nothing is asked of the App.
         config(['orders.member_redeem.enabled' => false]);

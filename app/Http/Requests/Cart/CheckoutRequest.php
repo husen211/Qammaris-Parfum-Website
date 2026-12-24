@@ -46,6 +46,9 @@ class CheckoutRequest extends FormRequest
         $priced = ShippingQuotes::enabled();
 
         return array_replace($rules, [
+            // MEMBER-03: "Kirim ke orang lain" asks for the customer's own number next to the recipient's.
+            'other_buyer' => ['nullable', 'boolean'],
+            'buyer_phone' => ['exclude_unless:other_buyer,1', 'required', 'string', 'regex:/^\+?[0-9]{8,15}$/'],
             'delivery' => ['required', 'string', 'in:'.implode(',', array_keys(config('orders.checkout_deliveries')))],
             // Pickup needs no address; delivery addresses are checked like before.
             'customer_address' => ['exclude_if:delivery,pickup', 'required', 'string', 'min:10', 'max:500'],
@@ -92,6 +95,7 @@ class CheckoutRequest extends FormRequest
         return [
             'customer_name' => $data['customer_name'],
             'customer_phone' => $data['customer_phone'],
+            'buyer_phone' => $data['buyer_phone'] ?? null,
             'fulfillment' => $data['delivery'],
             'address' => $data['customer_address'] ?? null,
             'postcode' => $data['customer_postcode'] ?? null,
@@ -111,11 +115,11 @@ class CheckoutRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         $values = [];
-        foreach (['customer_name', 'customer_phone', 'customer_address', 'customer_postcode', 'customer_note', 'district', 'subdistrict'] as $field) {
+        foreach (['customer_name', 'customer_phone', 'buyer_phone', 'customer_address', 'customer_postcode', 'customer_note', 'district', 'subdistrict'] as $field) {
             $value = $this->input($field);
             if (is_string($value)) {
                 $value = trim(preg_replace('/\s+/u', ' ', $value) ?? '');
-                $values[$field] = $field === 'customer_phone' ? self::phone($value) : $value;
+                $values[$field] = in_array($field, ['customer_phone', 'buyer_phone'], true) ? self::phone($value) : $value;
             }
         }
         if (self::savesOrder() && ShippingQuotes::enabled() && is_string($delivery = $this->input('delivery'))) {
@@ -140,6 +144,7 @@ class CheckoutRequest extends FormRequest
         return [
             'customer_name' => 'nama penerima',
             'customer_phone' => 'nomor HP',
+            'buyer_phone' => 'nomor WhatsApp Anda',
             'customer_address' => 'alamat lengkap',
             'customer_postcode' => 'kode pos',
             'customer_note' => 'catatan pesanan',
@@ -166,6 +171,7 @@ class CheckoutRequest extends FormRequest
             'min' => ':attribute minimal :min karakter.',
             'max' => ':attribute maksimal :max karakter.',
             'customer_phone.regex' => 'Isi nomor HP yang valid, misalnya 08… atau +62… (8–15 angka).',
+            'buyer_phone.regex' => 'Isi nomor WhatsApp yang valid, misalnya 08… atau +62… (8–15 angka).',
             'customer_postcode.regex' => 'Kode pos harus terdiri dari 5 angka.',
             'checkout_quote.size' => 'Buka kembali checkout untuk meninjau ringkasan terbaru.',
             'delivery.required' => 'Pilih cara menerima, lalu pilih pengiriman.',

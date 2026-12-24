@@ -105,7 +105,7 @@ final class InquiryWhatsApp
             'Halo Qammaris, saya baru memesan lewat website.',
             '',
             'Nomor pesanan: *'.$order->code.'*',
-            'Nama: '.$this->plainText((string) $order->customer_name),
+            $this->nameLine($order),
             'Pengiriman: '.$delivery,
             'Subtotal produk: '.Rupiah::format($order->subtotal()),
             ...match (true) {
@@ -135,7 +135,7 @@ final class InquiryWhatsApp
             'Halo Qammaris, saya sudah membayar pesanan saya.',
             '',
             'Nomor pesanan: *'.$order->code.'*',
-            'Nama: '.$this->plainText((string) $order->customer_name),
+            $this->nameLine($order),
             'Total: '.Rupiah::format($order->customerTotal()),
             'Dibayar lewat: '.(config('orders.payment_preferences')[$method] ?? $method),
             '',
@@ -168,6 +168,12 @@ final class InquiryWhatsApp
         ], fn ($line) => $line !== null));
     }
 
+    /** MEMBER-03: the customer writes from their own number; for a gift the order's name is the recipient's. */
+    private function nameLine(OnlineOrder $order): string
+    {
+        return ($order->hasOtherBuyer() ? 'Penerima: ' : 'Nama: ').$this->plainText((string) $order->customer_name);
+    }
+
     /** ORD-14: staff tell the customer who is coming, with Biteship's tracking link and their order page. */
     public function courierUpdateMessage(OnlineOrder $order): string
     {
@@ -177,7 +183,7 @@ final class InquiryWhatsApp
         $driver = $this->plainText((string) ($booking['driver_name'] ?? '')).(! empty($booking['driver_plate']) ? ' ('.$this->plainText($booking['driver_plate']).')' : '');
 
         return implode("\n", array_filter([
-            $this->customerGreeting($order->customer_name).',',
+            $this->customerGreeting($order->buyerName()).',',
             $onTheWay
                 ? 'pesanan Qammaris '.$order->code.' sedang diantar '.$courier.'.'
                 : 'kurir '.$courier.' untuk pesanan Qammaris '.$order->code.' sudah ditemukan dan sedang menuju toko.',
@@ -185,7 +191,7 @@ final class InquiryWhatsApp
             $driver !== '' ? 'Driver: '.$driver : null,
             ! empty($booking['link']) ? 'Lacak driver: '.$booking['link'] : null,
             '',
-            'Driver akan menghubungi nomor ini bila perlu. Status pesanan: '.route('orders.customer.show', $order->customer_token_encrypted),
+            'Driver akan menghubungi '.($order->hasOtherBuyer() ? 'penerima' : 'nomor ini').' bila perlu. Status pesanan: '.route('orders.customer.show', $order->customer_token_encrypted),
         ], fn ($line) => $line !== null));
     }
 

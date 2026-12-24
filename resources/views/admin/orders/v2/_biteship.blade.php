@@ -17,8 +17,8 @@
     $whatsApp = app(\App\Support\InquiryWhatsApp::class);
     $driverPhone = $booking['driver_phone'] ?? null;
     $driverChatUrl = $state === 'active' && $driverPhone ? $whatsApp->textUrl($driverPhone, $whatsApp->driverMessage($order)) : null;
-    $customerUpdateUrl = $state === 'active' && ! empty($booking['driver_name']) && $order->customer_phone
-        ? $whatsApp->textUrl($order->customer_phone, $whatsApp->courierUpdateMessage($order)) : null;
+    $customerUpdateUrl = $state === 'active' && ! empty($booking['driver_name']) && $order->buyerPhone()
+        ? $whatsApp->textUrl($order->buyerPhone(), $whatsApp->courierUpdateMessage($order)) : null;
 @endphp
 @if ($state === 'active')
     <div class="mt-3 rounded-lg border border-gray-200 p-3" data-biteship-status="{{ $booking['status'] ?? '' }}">

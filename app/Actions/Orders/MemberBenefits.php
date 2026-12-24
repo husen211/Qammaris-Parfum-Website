@@ -43,12 +43,28 @@ class MemberBenefits
     }
 
     /**
-     * The number whose member tier counts for an order. Every benefit an order gets asks here, so whose tier counts is
-     * decided in one place.
+     * The number whose member tier, points and vouchers count for an order: the buyer's (MEMBER-03), never a recipient who
+     * did not order. Every benefit an order gets asks here, so whose it is stays decided in one place.
      */
     public static function memberPhone(OnlineOrder $order): ?string
     {
-        return PhoneNumber::normalize($order->customer_phone);
+        return PhoneNumber::normalize($order->buyerPhone());
+    }
+
+    /**
+     * MEMBER-03: whether that number is known to be the buyer's. Either it was proven (sent from that WhatsApp with a code,
+     * or matched with the chat by staff: `member_phone_proof`), or staff typed it on an order they made. A number the
+     * customer typed on the checkout or the order link proves nothing: anyone can type a member's number.
+     */
+    public static function numberProven(OnlineOrder $order): bool
+    {
+        $phone = self::memberPhone($order);
+        if ($phone === null) {
+            return false;
+        }
+
+        return ($order->member_phone_proof !== null && hash_equals($order->member_phone_proof, self::phoneHash($phone)))
+            || ($order->created_by !== null && ! $order->events()->where('kind', self::NUMBER_BY_CUSTOMER)->exists());
     }
 
     /**
@@ -159,9 +175,10 @@ class MemberBenefits
      * approved discounts, without paperbag and ongkir. An order from the website checkout keeps the checkout's own
      * rule (`freeLocalShipping`), and an order without a number yet has no member.
      *
-     * QC review 2026-12-09: only the number staff entered counts. Once the customer typed or changed the number on
-     * the order link, nothing is free automatically for that order any more (staff can still make it free by hand);
-     * otherwise the link's holder could take any member's number. An order with a payment keeps its total.
+     * QC review 2026-12-09: only a proven number counts (`numberProven`). Once the customer typed or changed the number on
+     * the order link, nothing is free automatically for that order any more until staff match it with the chat (they can
+     * still make it free by hand); otherwise the link's holder could take any member's number. An order with a payment
+     * keeps its total.
      *
      * @param  list<array{price: string, quantity: int}>  $items  the lines being priced (ShippingQuotes::orderItems)
      * @return array{kind: string, tier: string, label: string, min_spend: int, phone_hash: string}|null
@@ -170,7 +187,7 @@ class MemberBenefits
     {
         $phone = self::memberPhone($order);
         if ($order->created_by === null || ! self::enabled() || $phone === null
-            || $order->events()->where('kind', self::NUMBER_BY_CUSTOMER)->exists() || OnlineOrderMoney::totals($order)['received'] > 0) {
+            || ! self::numberProven($order) || OnlineOrderMoney::totals($order)['received'] > 0) {
             return null;
         }
         $shipping = ($answer = $this->lookup($phone))['free_local_shipping'] ?? null;
@@ -310,11 +327,15 @@ class MemberBenefits
      * Asks the App before an order is locked, so `pricePaperbag` finds the answer in the cache. On the order link one
      * order asks a few different numbers, like a checkout.
      *
-     * @param  array<string, mixed>  $changes  the packaging and number about to be saved, when they are part of the change
+     * @param  array<string, mixed>  $changes  the packaging and numbers about to be saved, when they are part of the change
      */
     public function primePaperbag(OnlineOrder $order, array $changes = [], bool $byCustomer = false): void
     {
-        $phone = $changes['customer_phone'] ?? self::memberPhone($order);
+        // The member number as it will be saved: what a customer sends is only the recipient's when the buyer is known.
+        $after = (new OnlineOrder)->setRawAttributes($order->getAttributes(), true)
+            ->fill(array_intersect_key($changes, array_flip(['customer_name', 'customer_phone', 'buyer_name', 'buyer_phone'])));
+        $after->keepBuyerApart($byCustomer && self::numberProven($order));
+        $phone = self::memberPhone($after);
         if (self::enabled() && ($changes['packaging'] ?? $order->packaging) === 'paperbag'
             && (! $byCustomer || $this->checkoutMayAsk($phone, self::linkKey($order)))) {
             $this->lookup($phone);

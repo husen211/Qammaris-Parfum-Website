@@ -1,14 +1,13 @@
-// PAPERBAG-01 (Owner 2026-12-24): the paperbag is free for a member whose tier has it. Once the phone number is complete
+// PAPERBAG-01 (Owner 2026-12-24): the paperbag is free for a member whose tier has it. Once the buyer's number is complete
 // the server answers with the benefit ("Benefit Gold") or none; it decides again when the order is made. This script only
 // changes the price shown, and without an answer the usual price stays.
-import { completePhone } from './checkout-shipping/logic.js';
+import { buyerNumber, completePhone, onBuyerNumber } from './checkout-shipping/logic.js';
 
 const form = document.querySelector('[data-order-checkout]');
 const summary = form?.querySelector('[data-paperbag-summary][data-benefit-url]');
 if (summary) setup(form, summary);
 
 function setup(form, summary) {
-    const phone = form.querySelector('#customer_phone');
     const price = form.querySelector('[data-paperbag-price]');
     const label = form.querySelector('[data-paperbag-benefit]');
     const usualPrice = price.textContent;
@@ -26,7 +25,7 @@ function setup(form, summary) {
     };
 
     const ask = async () => {
-        const typed = completePhone(phone.value);
+        const typed = completePhone(buyerNumber(form));
         if (typed === asked) return;
         asked = typed;
         const current = ++run;
@@ -47,7 +46,7 @@ function setup(form, summary) {
         }
     };
 
-    phone.addEventListener('change', ask);
+    onBuyerNumber(form, ask);
     // A number that is already there: after a refused submit, or put back by the browser.
     window.addEventListener('pageshow', ask);
     ask();

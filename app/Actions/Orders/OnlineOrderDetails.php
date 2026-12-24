@@ -5,11 +5,11 @@ namespace App\Actions\Orders;
 use App\Actions\Orders\Concerns\MutatesV2Order;
 use App\Exceptions\InvalidOrderTransition;
 use App\Exceptions\OrderActionNotAllowed;
+use App\Exceptions\OrderValidationFailed;
 use App\Models\OnlineOrder;
 use App\Models\User;
 use App\Support\CustomerOrderHistory;
 use App\Support\OnlineOrderMoney;
-use App\Support\PhoneNumber;
 use App\Support\Rupiah;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
@@ -56,7 +56,11 @@ class OnlineOrderDetails
         $this->mutateV2($order, null, null, function (OnlineOrder $order) use ($details, $pin): bool {
             // ORD-10: decided on the stored order, before the form changes the delivery choice.
             $setsShippingPayment = $order->customerSetsShippingPayment();
+            // MEMBER-03: the form asks for the recipient; a number staff took from the chat stays the buyer's.
+            $memberPhone = MemberBenefits::memberPhone($order);
+            $buyerKnown = MemberBenefits::numberProven($order);
             $order->fill(array_intersect_key($details, array_flip(self::CUSTOMER_FIELDS)));
+            $order->keepBuyerApart($buyerKnown);
             if ($shipping = $details['shipping'] ?? null) {
                 // ORD-33: the kelurahan the link resolved, or none (a Biteship row, or Ambil di toko).
                 $order->wilayah_kode = $order->fulfillment !== 'pickup' ? ($shipping['place']['kode'] ?? null) : null;
@@ -89,9 +93,9 @@ class OnlineOrderDetails
             if ($pin && $order->fulfillment === 'local_delivery' && $order->customerFormAsksPin()) {
                 $order->location_url = sprintf('https://www.google.com/maps?q=%.6F,%.6F', ...$pin);
             }
-            // MEMBER-01 (QC review): a number typed on the link is not the one staff entered; the order is then no
-            // longer free automatically, so the link's holder cannot take a member's number.
-            if ($order->created_by !== null && PhoneNumber::normalize($order->getOriginal('customer_phone')) !== PhoneNumber::normalize($order->customer_phone)) {
+            // MEMBER-01 (QC review): a number that counts for the member but was typed on the link proves nothing; the
+            // order is then not free automatically, so the link's holder cannot take a member's number.
+            if ($order->created_by !== null && $memberPhone !== MemberBenefits::memberPhone($order)) {
                 $this->orderEvent($order, null, MemberBenefits::NUMBER_BY_CUSTOMER, 'Nomor HP diisi customer di link pesanan');
             }
             $this->customers->link($order, null);
@@ -164,6 +168,7 @@ class OnlineOrderDetails
 
         return $this->mutateV2($order, $revision, $actor, function (OnlineOrder $order) use ($actor, $data): bool {
             $order->fill(array_intersect_key($data, array_flip(self::ADMIN_FIELDS)));
+            $order->keepBuyerApart();
             // MEMBER-01 step 4: an ongkir typed for a member's order staff made is not charged.
             $benefit = $order->isDirty(['shipping_fee', 'shipping_payer']) ? $this->members->waiveTypedFee($order, ShippingQuotes::orderItems($order)) : null;
             if (! Gate::forUser($actor)->allows('orders.finance')) {
@@ -218,6 +223,59 @@ class OnlineOrderDetails
             if ($order->lifecycle === 'awaiting_customer' && $order->hasCustomerDetails() && $order->customer_phone && $order->packaging) {
                 $order->stage = OnlineOrder::STAGE_DETAILS_RECEIVED;
             }
+
+            return true;
+        });
+    }
+
+    /** MEMBER-03: like the recipient's data, the buyer is a Super Admin correction once the parcel is out or the order is closed. */
+    public static function buyerEditable(OnlineOrder $order, User $actor): bool
+    {
+        return $order->isV2() && ((! $order->isClosed() && $order->handover_status !== 'handed_over') || Gate::forUser($actor)->allows('orders.finance'));
+    }
+
+    /**
+     * MEMBER-03 (Owner 2026-12-24): who ordered (Pemesan), apart from the recipient; no number = the recipient ordered.
+     * Staff read it from the chat, so the number is proven from here on. The order moves to that customer, and Qammaris App
+     * moves its points and stamps when it reads the new number.
+     */
+    public function setBuyer(OnlineOrder $order, int $revision, User $actor, ?string $name, ?string $phone): OnlineOrder
+    {
+        abort_unless($actor->exists && Gate::forUser($actor)->allows('orders.manage'), 403);
+        $buyer = ['buyer_name' => $phone === null ? null : $name, 'buyer_phone' => $phone];
+        // The App is asked before the order is locked; inside, the answer comes from the cache.
+        $this->members->primePaperbag($order, $buyer);
+
+        return $this->mutateV2($order, $revision, $actor, function (OnlineOrder $order) use ($actor, $buyer): bool {
+            if (! self::buyerEditable($order, $actor)) {
+                throw new OrderActionNotAllowed('Pemesan tidak dapat diubah setelah pesanan diserahkan atau ditutup. Hubungi Super Admin.');
+            }
+            $before = MemberBenefits::memberPhone($order);
+            $order->fill($buyer);
+            $order->keepBuyerApart();
+            $after = MemberBenefits::memberPhone($order);
+            if ($after === null) {
+                throw new OrderValidationFailed('Isi nomor WhatsApp pemesan.', ['buyer_phone' => 'Wajib']);
+            }
+            if ($after !== $before && $order->holdsMemberRedemption()) {
+                throw new InvalidOrderTransition(MemberRedemptions::releaseRefusal($order) === null ? MemberRedemptions::LOCKS_BUYER : MemberRedemptions::LOCKS_BUYER_FOR_GOOD);
+            }
+            $order->member_phone_proof = MemberBenefits::phoneHash($after);
+            if ($after !== $before) {
+                // ORD-05: the order belongs to the buyer; the saved address of the previous customer is not theirs.
+                $order->customer_id = null;
+                $order->customer_address_id = null;
+            }
+            $this->customers->link($order, $actor);
+            if (! $order->isDirty()) {
+                return false;
+            }
+            // No name or number in the history: it outlives a deleted customer.
+            $this->orderEvent($order, $actor, 'buyer_updated', match (true) {
+                $after === $before && ! $order->isDirty(['buyer_name', 'buyer_phone']) => 'Nomor pemesan cocok dengan chat',
+                $order->hasOtherBuyer() => 'Pemesan beda dengan penerima',
+                default => 'Pemesan sama dengan penerima',
+            });
 
             return true;
         });

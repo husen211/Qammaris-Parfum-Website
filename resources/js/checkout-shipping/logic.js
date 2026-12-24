@@ -52,6 +52,21 @@ export function completePhone(phone) {
     return typed.replace(/\D/g, '').length >= 8 && typed.length <= 25 ? typed : '';
 }
 
+/**
+ * MEMBER-03: the number member benefits are asked for. With "Kirim ke orang lain" ticked that is the customer's own, which
+ * may still be empty; the order link has no such tick.
+ */
+export function buyerNumber(form) {
+    const own = form.querySelector('[data-other-buyer]')?.checked;
+
+    return form.querySelector(own ? '#buyer_phone' : '#customer_phone')?.value ?? '';
+}
+
+/** Runs the listener when that number may have changed. */
+export function onBuyerNumber(form, listener) {
+    form.querySelectorAll('#customer_phone, #buyer_phone, [data-other-buyer]').forEach((field) => field.addEventListener('change', listener));
+}
+
 /** MEMBER-01: what a member's free ongkir was priced for; a change means the instant couriers are priced again. */
 export function memberState(phone, kode) {
     return `${String(phone ?? '').replace(/\D/g, '')}|${kode ?? ''}`;
