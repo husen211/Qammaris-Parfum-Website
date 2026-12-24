@@ -55,7 +55,7 @@ Owner 2026-12-24 (project thread "Perbaiki bug kasir POS dan Website"): fixes fo
 | Tandai Lunas was silent when the number changed after points were used | a note in the dialog, nothing is refused | `StaffOrderMemberRedemptionTest` |
 | An empty "Opsi lanjutan" on closed orders; "kamu" and "Anda" mixed in checkout; two different J&T estimates | removed; "Anda" everywhere in checkout; only the courier's own estimate | `AdminOrderPageFlowTest`, `CheckoutShippingQuoteTest`, `DeliveryPinGuardTest` |
 
-Kept as is by the Owner: an unpaid order is still cancelled after 48 hours, also when the customer has sent a receipt that staff did not record yet (ORD-15). One migration (nullable column); no data, media or switch change. The App release with `free_paperbag` goes first; until then the paperbag costs what it did. Open: a Website order's paperbag does not lower the paperbag stock in the App (noted in App item QRM-1054, its cost needs a place in Laba rugi first).
+Kept as is by the Owner: an unpaid order is still cancelled after 48 hours, also when the customer has sent a receipt that staff did not record yet (ORD-15). One migration (nullable column); no data, media or switch change. The App release with `free_paperbag` goes first; until then the paperbag costs what it did. Closed the same day in the App: a Website order's paperbag also lowers the paperbag stock there, from the `packaging` the Order API already sends (App item QRM-1065, PR #611, version 1.5.1).
 
 ## MEMBER-03 — Pemesan and Penerima apart; points in the customer's own checkout — IN_PROGRESS
 
