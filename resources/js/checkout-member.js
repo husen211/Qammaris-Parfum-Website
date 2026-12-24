@@ -31,9 +31,11 @@ function setup(form, card) {
     // A tap that waits for its link or for an answer; on a computer with the tab it already opened.
     let busy = null;
     let run = 0;
+    let running = null;
     let asked = 0;
     let startedAt = 0;
     let seenSince = Date.now();
+    let sending = false;
     let timer;
 
     const onStepTwo = () => form.dataset.checkoutStep === '2';
@@ -60,6 +62,7 @@ function setup(form, card) {
     // One question at a time; only the latest one's answer counts. No answer, an error and an unreadable one are the same.
     const ask = async (url, body) => {
         const current = ++run;
+        running = url;
         clearTimeout(timer);
         const limit = new AbortController();
         const stop = setTimeout(() => limit.abort(), ANSWER_LIMIT_MS);
@@ -69,7 +72,9 @@ function setup(form, card) {
             if (response.ok) next = await response.json();
         } catch { /* no answer */ }
         clearTimeout(stop);
-        if (current === run) receive(next?.state ? next : { state: 'unavailable' });
+        if (current !== run) return;
+        running = null;
+        receive(next?.state ? next : { state: 'unavailable' });
     };
     const status = () => ask(card.dataset.status);
     const start = (body) => {
@@ -94,7 +99,7 @@ function setup(form, card) {
         busy = null;
         render();
         if (proven() && onStepTwo()) fillBuyer();
-        if (tap?.opens && usable()) openLink(tap.tab);
+        if (tap?.opens && link) openLink(tap.tab);
         else tap?.tab?.close();
         prepare();
     };
@@ -115,6 +120,7 @@ function setup(form, card) {
 
     // Back on this page or on step 2: ask at once whether the message came in.
     const look = () => {
+        if (busy || sending) return;
         clearTimeout(timer);
         if (document.hidden || !onStepTwo() || answer.state === 'loading') return;
         asked = 0;
@@ -149,7 +155,8 @@ function setup(form, card) {
         if (usable()) return openLink(tab);
         busy = { opens: true, tab };
         render();
-        start();
+        // The code may be on its way already.
+        if (running !== card.dataset.start) start();
     };
     open.addEventListener('click', (event) => {
         if (usable()) return sent();
@@ -278,11 +285,12 @@ function setup(form, card) {
         if (focused && !document.activeElement?.offsetParent) part('title').focus({ preventScroll: true });
     };
 
+    // Why the last try came back is old news once the customer does something on the card.
+    card.addEventListener('click', ({ target }) => { if (target.closest('a, button, input')) part('error').hidden = true; }, true);
     card.addEventListener('change', ({ target }) => {
         if (target === part('use-points')) usesPoints = target.checked;
         else if (target.matches('[data-member-voucher]')) picked = pickVoucher(answer.vouchers, picked, target.value, target.checked);
         else return;
-        part('error').hidden = true;
         render();
         say(`Total ${total.textContent}`);
     });
@@ -291,18 +299,32 @@ function setup(form, card) {
         if (proven() && onStepTwo()) fillBuyer();
         look();
     });
-    // The order is on its way: nothing on the card changes under it. After the page's own limit it asks again.
+    // The order is on its way: nothing on the card changes under it. Without an answer it goes on after the page's own limit.
     form.addEventListener('submit', (event) => {
         if (event.defaultPrevented) return;
         run += 1;
+        running = null;
+        sending = true;
         clearTimeout(timer);
-        timer = setTimeout(look, 20000);
+        timer = setTimeout(() => {
+            sending = false;
+            busy = null;
+            look();
+        }, 20000);
     });
     document.addEventListener('visibilitychange', look);
     window.addEventListener('online', look);
-    window.addEventListener('pageshow', (event) => { if (event.persisted) status(); });
+    window.addEventListener('pageshow', (event) => {
+        if (!event.persisted) return;
+        sending = false;
+        status();
+    });
 
-    card.hidden = false;
-    form.dispatchEvent(new Event('member-points'));
+    card.dataset.running = '';
+    // A try with points that came back says why on the card, which may be below the fold.
+    if (!part('error').hidden && onStepTwo()) {
+        part('error').scrollIntoView({ block: 'center', behavior: 'instant' });
+        part('error').focus({ preventScroll: true });
+    }
     status();
 }

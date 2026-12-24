@@ -1,10 +1,10 @@
 {{--
     MEMBER-03 (Owner 2026-12-24): points and vouchers at the checkout without an account, on step 2. The customer sends a code from their
-    own WhatsApp; checkout-member.js asks the server how far that is and shows the parts of that state (`data-member-when`). Without the
-    script, or when points are not offered, the card stays hidden and the checkout works as before.
+    own WhatsApp; checkout-member.js asks the server how far that is and shows the parts of that state (`data-member-when`). Without
+    scripts, or when points are not offered, there is no card and the checkout works as before.
 --}}
 @php
-    $memberAction = 'min-h-12 shrink-0 items-center justify-center gap-2 border border-brand-black bg-white px-4 text-base font-medium text-brand-black [touch-action:manipulation] [-webkit-tap-highlight-color:transparent] hover:bg-gray-50 active:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black aria-busy:text-gray-500';
+    $memberAction = 'min-h-12 shrink-0 items-center justify-center gap-2 border border-brand-black bg-white px-4 text-base font-medium text-brand-black [touch-action:manipulation] [-webkit-tap-highlight-color:transparent] hover:bg-gray-50 active:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black aria-busy:text-gray-500 motion-safe:aria-busy:animate-pulse';
     $memberRow = 'flex min-h-12 cursor-pointer items-center gap-3 border-t border-gray-200 py-2 text-base text-brand-black [touch-action:manipulation] [-webkit-tap-highlight-color:transparent] has-[:disabled]:cursor-default has-[:disabled]:text-gray-500 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand-black';
     $memberBox = 'h-5 w-5 shrink-0 accent-brand-black';
 @endphp
@@ -14,7 +14,7 @@
             <h3 id="member-title" tabindex="-1" data-member-title class="text-sm font-medium text-brand-black focus:outline-none">Poin &amp; voucher member</h3>
             <p data-member-when="waiting" hidden data-member-say class="mt-1 flex items-start gap-2 text-sm leading-5 text-gray-700">
                 <span aria-hidden="true" class="mt-0.5 h-4 w-4 shrink-0 rounded-full border-2 border-gray-300 border-t-brand-black motion-safe:animate-spin"></span>
-                <span data-member-wait class="text-balance">Kirim pesannya di WhatsApp, lalu kembali ke sini.</span>
+                <span data-member-wait class="text-balance">Kirim pesannya, lalu kembali ke sini.</span>
                 <span data-member-late hidden>Belum masuk. Pastikan pesannya terkirim.</span>
             </p>
             <p data-member-when="hidden" hidden data-member-say class="mt-1 text-balance text-sm leading-5 text-gray-700">Nomor Anda tidak terbaca, jadi poin belum bisa dipakai.</p>
@@ -36,7 +36,8 @@
         </div>
         <button type="button" data-member-change class="flex min-h-11 shrink-0 items-center px-2 text-sm font-semibold text-brand-black underline underline-offset-4 [touch-action:manipulation] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black"><span data-member-when="member" hidden>Ganti nomor</span><span data-member-when="not_member" hidden>Pakai nomor lain</span></button>
     </div>
-    <div data-member-when="member" hidden class="mt-2">
+    <p data-member-error role="alert" tabindex="-1" class="mt-3 text-sm text-red-700 focus:outline-none" @unless ($memberError) hidden @endunless>{{ $memberError }}</p>
+    <div data-member-when="member" hidden class="mt-3">
         {{-- What is posted is the exact number of points; 0 is sent too, so an unticked box stays unticked after a refused submit. --}}
         <input type="hidden" name="points" value="0" data-member-points disabled>
         <label data-member-points-row class="{{ $memberRow }}">
@@ -49,12 +50,11 @@
         <template data-member-voucher-row>
             <label class="{{ $memberRow }}">
                 <input type="checkbox" name="vouchers[]" data-member-voucher class="{{ $memberBox }}">
-                <span class="min-w-0 flex-1"><span data-voucher-label class="block break-words"></span><span data-voucher-note class="block text-sm leading-5 text-gray-600"></span></span>
+                <span class="min-w-0 flex-1"><span data-voucher-label class="block break-words"></span><span data-voucher-note class="block text-balance text-sm leading-5 text-gray-600"></span></span>
                 <span data-voucher-value class="shrink-0 whitespace-nowrap tabular-nums"></span>
             </label>
         </template>
     </div>
-    <p data-member-error role="alert" class="mt-2 text-sm text-red-700" @unless ($memberError) hidden @endunless>{{ $memberError }}</p>
     <p data-member-status role="status" class="sr-only"></p>
 </section>
 @vite('resources/js/checkout-member.js')

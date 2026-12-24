@@ -87,7 +87,7 @@ class CheckoutMemberCardTest extends TestCase
             $page = $this->page([], $old, [$key => $why]);
             $this->assertStringContainsString('data-checkout-step="2"', $page, $key);
             $this->assertSame(1, substr_count($page, $why), $key);
-            $this->assertMatchesRegularExpression('/<p data-member-error role="alert" class="[^"]*" ?>'.preg_quote($why, '/').'<\/p>/', $page);
+            $this->assertMatchesRegularExpression('/<p data-member-error role="alert" tabindex="-1" class="[^"]*" ?>'.preg_quote($why, '/').'<\/p>/', $page);
         }
 
         // With the way to pay missing too, both are said, each in its place.

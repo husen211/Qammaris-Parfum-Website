@@ -376,9 +376,11 @@ const syncOrder = () => {
     // Ongkir confirmed by staff, or a stock check, comes before paying (ORD-13); then a way to pay stays needed at any total.
     const staffFirst = orderSubmit?.dataset.needsCheck === '1' || (deliveryChoice() !== 'pickup' && shippingChoice()?.value === 'manual');
     const nothingToPay = total === 0 && !staffFirst;
+    // Back after the tap on WhatsApp: only the answer tells how much is left to pay, and how much room the card takes.
+    const asking = memberCard?.matches('[data-started][data-state="loading"]:not([hidden])') ?? false;
     const ways = orderForm?.querySelector('[data-payment-methods]');
-    if (ways) ways.hidden = ways.disabled = nothingToPay;
-    syncButton({ staffFirst, nothingToPay });
+    if (ways) ways.hidden = ways.disabled = nothingToPay || asking;
+    syncButton({ staffFirst, nothingToPay, asking });
     // A tap just before this change was meant for what stood there (checkout-steps.js).
     if (shown !== orderShown()) orderForm?.dispatchEvent(new CustomEvent('checkout-total'));
 };
@@ -405,15 +407,24 @@ const syncOngkir = () => {
 
     return choice === 'pickup' ? 0 : charged;
 };
-// MEMBER-03: a member's points and vouchers (checkout-member.js): what they take off the goods, and how far the card is.
+// MEMBER-03: a member's points and vouchers (checkout-member.js): what they take off the goods, and how far the card is. The card
+// has its place from the start, so nothing moves when that script begins; it goes when the script did not come.
 const memberCard = orderForm?.querySelector('[data-member-card]');
+if (memberCard) {
+    memberCard.hidden = false;
+    window.addEventListener('load', () => {
+        if ('running' in memberCard.dataset) return;
+        memberCard.hidden = true;
+        syncOrder();
+    });
+}
 // The one place that decides the button's words and whether it can be pressed. ORD-32: step 1's only moves on.
-const syncButton = ({ staffFirst, nothingToPay }) => {
+const syncButton = ({ staffFirst, nothingToPay, asking }) => {
     if (!orderSubmit) return;
     const { labelPay, labelCheck, labelStep } = orderSubmit.dataset;
     const stepOne = orderForm.dataset.checkoutStep === '1';
-    // Not certain yet: the picked courier is priced again, or a page that came back has not heard about the points.
-    const counting = !stepOne && Boolean(orderForm.querySelector('[data-shipping-group][aria-busy="true"] [data-shipping-choice]:checked, [data-started][data-state="loading"]:not([hidden])'));
+    // Not certain yet: no answer about the points, or the picked courier is priced again.
+    const counting = !stepOne && (asking || Boolean(orderForm.querySelector('[data-shipping-group][aria-busy="true"] [data-shipping-choice]:checked')));
     // WhatsApp is open and no number is proven yet, so this order goes without points.
     const withoutPoints = memberCard?.dataset.state === 'waiting';
     const words = orderSending ? @json($savesOrder ? ($twoSteps ? 'Memproses…' : 'Menyimpan pesanan…') : 'Membuka WhatsApp…')
