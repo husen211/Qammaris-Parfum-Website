@@ -230,7 +230,8 @@ class CartController extends Controller
             try {
                 return $this->placeOrder($request, $create, $member);
             } catch (OnlineOrderRejected $rejected) {
-                return $this->noOrder($request, $rejected);
+                // MEMBER-03: pressed twice, the other request may have made the order meanwhile, with the points this one missed.
+                return $this->madeBefore((string) $request->validated('checkout_key')) ?? $this->noOrder($request, $rejected);
             }
         }
         $items = $this->resolveCartItems(session('cart', []));
@@ -268,14 +269,8 @@ class CartController extends Controller
             return $this->privateResponse(redirect()->route(session('cart') ? 'cart.checkout.show' : 'cart.index')->withInput(self::typed($request))
                 ->with('error', 'Sesi checkout sudah berakhir. Periksa ringkasan pesanan, lalu kirim lagi.'));
         }
-        if ($order = OnlineOrder::where('checkout_key', $key)->first()) {
-            // ORD-34: once staff made a new customer link, a replayed checkout no longer hands it out.
-            if ($order->events()->where('kind', 'link_regenerated')->exists()) {
-                return $this->privateResponse(redirect()->route('cart.index')->with('error', 'Pesanan sudah dibuat. Buka lewat link dari toko.'));
-            }
-            CustomerOrderHistory::remember($order, $order->customer_token_encrypted);
-
-            return $this->placed($order->customer_token_encrypted);
+        if ($made = $this->madeBefore($key)) {
+            return $made;
         }
 
         $items = $this->resolveCartItems(session('cart', []));
@@ -335,6 +330,22 @@ class CartController extends Controller
         CheckoutMember::forget($key);
 
         return $this->placed($token, $memberRefused);
+    }
+
+    /** The order this checkout already made, or null. */
+    private function madeBefore(string $key)
+    {
+        $order = OnlineOrder::where('checkout_key', $key)->first();
+        if ($order === null) {
+            return null;
+        }
+        // ORD-34: once staff made a new customer link, a replayed checkout no longer hands it out.
+        if ($order->events()->where('kind', 'link_regenerated')->exists()) {
+            return $this->privateResponse(redirect()->route('cart.index')->with('error', 'Pesanan sudah dibuat. Buka lewat link dari toko.'));
+        }
+        CustomerOrderHistory::remember($order, $order->customer_token_encrypted);
+
+        return $this->placed($order->customer_token_encrypted);
     }
 
     /**

@@ -210,7 +210,6 @@ class CheckoutMemberProofTest extends TestCase
     {
         $token = $this->token();
         $old = $this->startMember($token)->json('code');
-        $this->travel(20)->seconds();
         $new = $this->startMember($token, ['fresh' => true])->json('code');
         $this->assertNotSame($old, $new);
         $this->assertSame($new, $this->startMember($token, ['fresh' => true])->json('code'));
@@ -222,13 +221,24 @@ class CheckoutMemberProofTest extends TestCase
     {
         $token = $this->token();
         $this->chat($this->startMember($token)->json('code'), self::MEMBER);
-        $this->travel(20)->seconds();
+        $this->travel(2)->seconds();
         $new = null;
         // While the App says "yes, sent by the member", the customer presses "Kirim ulang" in another tab.
         $this->whileAsked = function () use ($token, &$new): void {
             $new = $this->startMember($token, ['fresh' => true])->json('code');
         };
         $this->memberStatus($token)->assertJson(['state' => 'waiting', 'code' => $new]);
+        $this->assertNull(CheckoutMember::proven(session('checkout_key')));
+
+        // The same, and the App cannot make another code just then: the card is there to try again.
+        $this->chat($new, self::MEMBER);
+        $this->travel(11)->seconds();
+        $this->whileAsked = function () use ($token): void {
+            $this->appFails = fn () => throw new ConnectionException('timed out');
+            $this->startMember($token, ['fresh' => true])->assertExactJson(['state' => 'unavailable']);
+            $this->appFails = null;
+        };
+        $this->memberStatus($token)->assertExactJson(['state' => 'ready']);
         $this->assertNull(CheckoutMember::proven(session('checkout_key')));
     }
 

@@ -111,10 +111,16 @@ class CheckoutMemberOrderTest extends TestCase
         $this->assertSame([null, self::MEMBER], [RecordingCreateOnlineOrder::$details[2]['buyer_phone'], RecordingCreateOnlineOrder::$details[2]['member']['phone']]);
         $this->assertSame(0, $this->askedFor('POST /members/wallet'));
 
+        // A longer name than an order can hold is cut, never a failed order.
+        $this->wallets[self::MEMBER]['name'] = str_repeat('Nama ', 24);
+        $this->prove($this->openCheckout([$this->variant => 1])['token'], self::MEMBER);
+        $this->pesan()->assertSessionHasNoErrors();
+        $this->assertSame(100, mb_strlen(RecordingCreateOnlineOrder::$details[3]['member']['name']));
+
         // Somebody who is no member proved a number too.
         $this->prove($this->openCheckout([$this->variant => 1])['token'], '6281299990000');
         $this->pesan()->assertSessionHasNoErrors();
-        $this->assertSame(['6281299990000', null], [RecordingCreateOnlineOrder::$details[3]['buyer_phone'], RecordingCreateOnlineOrder::$details[3]['member']['name']]);
+        $this->assertSame(['6281299990000', null], [RecordingCreateOnlineOrder::$details[4]['buyer_phone'], RecordingCreateOnlineOrder::$details[4]['member']['name']]);
     }
 
     public function test_without_a_proven_number_the_typed_buyer_counts_and_the_app_is_not_asked(): void
@@ -269,6 +275,22 @@ class CheckoutMemberOrderTest extends TestCase
         $this->asked = [];
         $this->post(route('cart.checkout'), $form)->assertRedirect($first);
         $this->assertSame([1, []], [OnlineOrder::count(), $this->asked]);
+    }
+
+    public function test_the_slower_of_two_presses_shows_the_order_that_took_the_points(): void
+    {
+        $this->prove($this->token, self::MEMBER);
+        $form = $this->form(['points' => 149]);
+        // While the second press reads the wallet, the first one makes the order and the App holds its points.
+        $this->appFails = function () use ($form) {
+            $this->appFails = null;
+            $this->post(route('cart.checkout'), $form)->assertSessionHasNoErrors();
+            $this->wallets[self::MEMBER]['points']['balance'] = 0;
+
+            return Http::response(['data' => $this->wallets[self::MEMBER]]);
+        };
+        $second = $this->post(route('cart.checkout'), $form);
+        $second->assertRedirect(route('orders.customer.show', OnlineOrder::sole()->customer_token_encrypted))->assertSessionMissing('error');
     }
 
     public function test_a_second_checkout_starts_without_a_number(): void

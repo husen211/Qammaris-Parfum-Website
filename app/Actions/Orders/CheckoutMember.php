@@ -15,10 +15,10 @@ use Closure;
 use Exception;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Encryption\Encrypter;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -29,9 +29,9 @@ use RuntimeException;
  * in and tells which number sent it; only then the page shows that member's name, points and vouchers. A typed number never
  * does.
  *
- * What is known belongs to one checkout (`checkout_key`, a new one after every order) and stays in the cache, encrypted: the
- * codes with the number that sent one, and what was typed in the form. It is gone once the order is made, or after two hours.
- * The page asks without its session (CheckoutMemberController), so it carries a token: the checkout key, signed.
+ * What is known belongs to one checkout (`checkout_key`, a new one after every order) and stays in the cache: the codes with
+ * the number that sent one, and what was typed in the form. It is gone once the order is made, or after two hours, and only
+ * readable with that key. The page asks without its session (CheckoutMemberController), so it carries a token: the key, signed.
  */
 class CheckoutMember
 {
@@ -125,9 +125,7 @@ class CheckoutMember
             return ['state' => 'off'];
         }
         try {
-            $record = self::stored($key, 'proof');
-
-            return $record === null ? ['state' => $this->offered() ? 'ready' : 'off'] : $this->answer($key, $record);
+            return $this->answer($key, self::stored($key, 'proof'));
         } catch (RuntimeException|LockTimeoutException $failure) {
             return self::unavailable($failure);
         }
@@ -168,7 +166,8 @@ class CheckoutMember
 
             return $uses ? throw new CheckoutMemberRefused('Poin belum bisa dicek. Coba lagi.') : $details;
         }
-        $details['member']['name'] = $wallet['name'] ?: null;
+        // As long as a name on an order can be.
+        $details['member']['name'] = mb_substr(trim((string) $wallet['name']), 0, 100) ?: null;
         $details['member']['discount'] = self::discount($wallet, $goods, $picked)
             ?? throw new CheckoutMemberRefused('Poin atau voucher berubah. Periksa lagi.');
 
@@ -205,8 +204,8 @@ class CheckoutMember
         $now = now()->getTimestamp();
         $newest = Arr::last($record['proofs'] ?? []);
         $usable = $record !== null && ($fresh
-            // Pressed twice: a code made a moment ago is new enough, and both answers name the same one.
-            ? $record['state'] === 'waiting' && $newest['made'] > $now - 10
+            // Pressed twice: what the first press made is new enough, and both answers name the same code.
+            ? $record['state'] === 'waiting' && $newest['pressed'] > $now - 10
             : $record['phone'] !== null || ($record['state'] !== 'expired' && $newest['until'] - $now > self::CODE_LEFT));
         if ($usable) {
             return $record;
@@ -224,17 +223,17 @@ class CheckoutMember
         $running = array_values(array_filter($record['proofs'] ?? [], fn (array $old): bool => $old['until'] > $now));
 
         return self::store($key, 'proof', [
-            'proofs' => [...array_slice($running, -1), $proof + ['made' => $now]],
+            'proofs' => [...array_slice($running, -1), $proof + ['pressed' => $fresh ? $now : 0]],
             'state' => 'waiting', 'phone' => null, 'seen' => now()->getTimestampMs(),
         ]);
     }
 
     /** @return array<string, mixed> */
-    private function answer(string $key, array $record): array
+    private function answer(string $key, ?array $record): array
     {
-        $record = $this->asked($key, $record);
+        $record = $record === null ? null : $this->asked($key, $record);
         if ($record === null) {
-            return ['state' => 'off'];
+            return ['state' => $this->offered() ? 'ready' : 'off'];
         }
         if ($record['phone'] !== null) {
             return $this->member($record['phone']);
@@ -252,7 +251,7 @@ class CheckoutMember
      * Asks the App whether a code came in, and keeps the answer. Tabs and quick repeats share one; what was said about codes
      * that were replaced meanwhile ("Ganti nomor") does not count any more.
      *
-     * @return array<string, mixed>|null null when the order was made meanwhile
+     * @return array<string, mixed>|null null when they were dropped meanwhile and there is no new one
      */
     private function asked(string $key, array $record): ?array
     {
@@ -282,7 +281,7 @@ class CheckoutMember
     }
 
     /**
-     * @param  list<array{id: string, code: string, until: int, made: int}>  $proofs
+     * @param  list<array{id: string, code: string, until: int, pressed: int}>  $proofs
      * @return array{state: string, phone: ?string}
      */
     private function sent(array $proofs): array
@@ -391,7 +390,7 @@ class CheckoutMember
     {
         $sealed = Cache::get(self::name($key, $part));
         try {
-            return is_string($sealed) ? Crypt::decrypt($sealed) : null;
+            return is_string($sealed) ? self::seal($key)->decrypt($sealed) : null;
         } catch (DecryptException) {
             return null;
         }
@@ -399,9 +398,15 @@ class CheckoutMember
 
     private static function store(string $key, string $part, array $value): array
     {
-        Cache::put(self::name($key, $part), Crypt::encrypt($value), now()->addMinutes(self::MINUTES));
+        Cache::put(self::name($key, $part), self::seal($key)->encrypt($value), now()->addMinutes(self::MINUTES));
 
         return $value;
+    }
+
+    /** Sealed with the checkout key as well: the file cache leaves expired files on the disk, and without that key nobody opens them. */
+    private static function seal(string $key): Encrypter
+    {
+        return new Encrypter(hex2bin(self::hash('seal', $key)), 'AES-256-CBC');
     }
 
     private static function locked(string $key, Closure $change): ?array
