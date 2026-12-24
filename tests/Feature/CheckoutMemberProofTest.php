@@ -555,7 +555,8 @@ class CheckoutMemberProofTest extends TestCase
         }
         // A page that is still open in another tab does not bring it back.
         $this->keepForm($token, ['customer_name' => 'UJI Lagi'])->assertExactJson(['kept' => false]);
-        $this->assertNull(CheckoutMember::draft($key));
+        $names = array_keys((fn (): array => $this->storage)->call(Cache::getStore()));
+        $this->assertSame([], preg_grep('/checkout-member:/', $names), 'no code, number, wallet or form stays behind');
 
         // The next cart is a new checkout: nobody is known yet.
         $next = $this->openCheckout([$this->variant => 1]);
