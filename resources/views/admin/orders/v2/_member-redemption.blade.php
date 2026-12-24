@@ -35,9 +35,13 @@
         </form>
     @endif
 
-    {{-- Any request still on the order lacks a clear answer (an in-flight one takes seconds); payment and packing wait for it. --}}
+    {{-- Any request still on the order lacks a clear answer (an in-flight one takes seconds); payment and packing wait for it.
+         MEMBER-03: the customer's own request goes out again by itself; staff may still settle it here. --}}
     @php($pendingLine = match (true) {
         ! $intent || $noticeHere => null,
+        $memberBox['customerAsked'] => ($intent['action'] === 'apply'
+            ? 'Customer minta '.collect([$intent['points'] > 0 ? number_format($intent['points'], 0, ',', '.').' poin' : null, $intent['voucher_ids'] !== [] ? count($intent['voucher_ids']).' voucher' : null])->filter()->join(' · ')
+            : 'Poin & voucher tidak jadi dipakai').'. Qammaris App belum menjawab, dicoba lagi otomatis.',
         $formShown => \App\Actions\Orders\MemberRedemptions::PENDING,
         $memberBox['releasable'] => \App\Actions\Orders\MemberRedemptions::PENDING_RELEASE,
         $memberBox['appMissing'] => \App\Actions\Orders\MemberRedemptions::PENDING_APP_MISSING,

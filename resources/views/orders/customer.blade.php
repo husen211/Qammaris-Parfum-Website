@@ -110,8 +110,13 @@
             </form>
         @endif
 
+        {{-- MEMBER-03: before anything to pay, so the full total does not come as a surprise. --}}
+        @if ($memberRefused && ! $editing)
+            <p role="status" class="mt-6 border border-amber-200 bg-amber-50 p-4 text-base text-amber-900" data-member-refused>{{ $memberRefused }}</p>
+        @endif
+
         {{-- ORD-04: the order exists before WhatsApp opens. Opening WhatsApp is not a confirmation; the store confirms. --}}
-        @if ($order->lifecycle === 'draft' && ! $showPayment)
+        @if ($order->lifecycle === 'draft' && ($waitingFor || ! config('orders.shipping_quotes.enabled')))
             <section class="mt-6 border-l-4 border-brand-gold bg-[#FAF8F3] p-4" aria-labelledby="next-title" data-checkout-next>
                 @if ($waitingFor)
                     {{-- ORD-13: nothing to pay yet; staff check what "Tersedia" cannot promise (quantity) or price the ongkir. --}}
@@ -127,7 +132,7 @@
                                 @else
                                     Ongkir pengiriman dihitung admin.
                                 @endif
-                                Kirim pesanan ke WhatsApp supaya admin segera mengecek. Cara bayar muncul di halaman ini setelah dikonfirmasi.
+                                Kirim pesanan ke WhatsApp supaya admin segera mengecek.@unless ($order->paidWithPoints()) Cara bayar muncul di halaman ini setelah dikonfirmasi.@endunless
                             </p>
                         </div>
                     </div>
@@ -136,7 +141,7 @@
                     <p class="mt-1 text-sm leading-6 text-gray-700">Nomor pesanan Anda <strong class="text-brand-black">{{ $order->code }}</strong>. Kirim pesan ini supaya admin mengonfirmasi stok{{ $order->shipping_quote ? '' : ', ongkir,' }} dan pembayaran. Pesanan belum diproses sebelum dikonfirmasi admin.</p>
                 @endif
                 @if ($checkoutWhatsappUrl)
-                    <a href="{{ $checkoutWhatsappUrl }}" rel="noopener noreferrer" data-checkout-whatsapp @if (session('checkout_placed')) data-auto-open="1" @endif class="mt-3 flex min-h-14 w-full items-center justify-center bg-[#0D3F33] px-4 text-sm font-semibold uppercase tracking-widest text-white [touch-action:manipulation] active:bg-[#0a2f26] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black gap-3" data-whatsapp-button><x-icon name="whatsapp" class="text-[1.2rem]" /> {{ $waitingFor ? 'Kirim pesanan ke WhatsApp' : 'Kirim ke WhatsApp' }}</a>
+                    <a href="{{ $checkoutWhatsappUrl }}" rel="noopener noreferrer" data-checkout-whatsapp @if (session('checkout_placed') && ! $memberPending) data-auto-open="1" @endif class="mt-3 flex min-h-14 w-full items-center justify-center bg-[#0D3F33] px-4 text-sm font-semibold uppercase tracking-widest text-white [touch-action:manipulation] active:bg-[#0a2f26] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black gap-3" data-whatsapp-button><x-icon name="whatsapp" class="text-[1.2rem]" /> {{ $waitingFor ? 'Kirim pesanan ke WhatsApp' : 'Kirim ke WhatsApp' }}</a>
                     <p class="mt-2 text-sm leading-6 text-gray-600">WhatsApp tidak terbuka atau pesan belum terkirim? Tekan Kirim ke WhatsApp lagi. Pesanan Anda tetap tersimpan.</p>
                 @else
                     {{-- ORD-07: no store number here (test environment): never fall back to the real store chat. --}}
@@ -150,6 +155,45 @@
                     <p class="mt-3 text-sm leading-6 text-gray-600">Pengiriman Dalam Kota: kirim juga Sharelok di chat yang sama supaya kurir tepat sampai.</p>
                 @endif
                 <p class="mt-3 text-sm leading-6 text-gray-600">Simpan halaman ini untuk melihat status pesanan.</p>
+            </section>
+        @endif
+
+        {{-- MEMBER-03: Qammaris App has not answered yet, so the total is not certain and nothing can be paid. The page looks for
+             the answer by itself (script below); the buttons are only for the customer's own request. --}}
+        @if ($memberPending && ! $editing)
+            <section class="mt-6 border-l-4 border-brand-gold bg-[#FAF8F3] p-4" aria-labelledby="member-title" data-member-pending>
+                <div class="flex items-center gap-3">
+                    <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-[#8A6A2E]" aria-hidden="true">
+                        <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                    </span>
+                    <div class="min-w-0">
+                        <h2 id="member-title" class="text-base font-semibold text-brand-black">Poin &amp; voucher sedang diproses</h2>
+                        @if (session('member_waiting'))<p role="status" class="mt-0.5 text-sm text-gray-700" data-member-waiting>Belum berhasil. Dicoba lagi otomatis.</p>@endif
+                    </div>
+                </div>
+                @if ($memberAsked)
+                    <div class="mt-4 grid gap-3 sm:grid-cols-2">
+                        @foreach (['retry' => 'Coba lagi', 'release' => 'Lanjut tanpa poin'] as $action => $label)
+                            <form method="POST" action="{{ route('orders.customer.member', $token) }}">
+                                @csrf
+                                <input type="hidden" name="action" value="{{ $action }}">
+                                <button type="submit" @class(['flex min-h-14 w-full items-center justify-center px-4 text-sm font-semibold uppercase tracking-widest [touch-action:manipulation] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black disabled:cursor-wait',
+                                    'bg-brand-black text-white active:bg-gray-700 disabled:bg-gray-500' => $action === 'retry',
+                                    'border border-brand-black bg-white text-brand-black active:bg-gray-100 disabled:border-gray-400 disabled:text-gray-500' => $action === 'release']) {{ $action === 'retry' ? 'data-member-again' : 'data-member-without' }}>{{ $label }}</button>
+                            </form>
+                        @endforeach
+                    </div>
+                @endif
+            </section>
+        @endif
+
+        {{-- MEMBER-03: nothing left to pay; staff still confirm the order. Once confirmed, the steps below say the same. --}}
+        @if ($order->lifecycle === 'draft' && $order->paidWithPoints())
+            <section class="mt-6 flex items-center gap-3 border-l-4 border-brand-gold bg-[#FAF8F3] p-4" aria-labelledby="member-paid-title" data-member-paid>
+                <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-emerald-700" aria-hidden="true">
+                    <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                </span>
+                <h2 id="member-paid-title" class="min-w-0 text-base font-semibold text-brand-black">Lunas dengan poin &amp; voucher</h2>
             </section>
         @endif
 
@@ -323,17 +367,20 @@
             @endif
             @foreach ($order->adjustmentLines() as $line)
                 <div class="mt-1 flex flex-wrap items-center justify-between gap-2 text-sm text-gray-700" data-adjustment-row>
-                    <span>{{ $line['label'] }}</span><span class="tabular-nums">{{ format_rupiah($line['amount']) }}</span>
+                    <span>{{ $line['label'] }}</span><span class="tabular-nums">{{ $line['amount'] === null ? 'Diproses' : format_rupiah($line['amount']) }}</span>
                 </div>
             @endforeach
-            @if (\App\Support\OnlineOrderStepper::totalIsFinal($order))
-                <div class="mt-1 flex flex-wrap items-center justify-between gap-2">
-                    <span class="text-sm text-gray-600">Total pembayaran</span>
-                    <strong class="text-lg tabular-nums">{{ format_rupiah($order->customerTotal()) }}</strong>
-                </div>
-            @else
-                <p class="mt-2 text-sm leading-6 text-gray-600">{{ $picksShipping ? 'Total final setelah memilih pengiriman.' : 'Total final setelah ongkir dikonfirmasi admin.' }}</p>
-            @endif
+            {{-- MEMBER-03: no total until the points are certain. --}}
+            @unless ($memberPending)
+                @if (\App\Support\OnlineOrderStepper::totalIsFinal($order))
+                    <div class="mt-1 flex flex-wrap items-center justify-between gap-2">
+                        <span class="text-sm text-gray-600">Total pembayaran</span>
+                        <strong class="text-lg tabular-nums">{{ format_rupiah($order->customerTotal()) }}</strong>
+                    </div>
+                @else
+                    <p class="mt-2 text-sm leading-6 text-gray-600">{{ $picksShipping ? 'Total final setelah memilih pengiriman.' : 'Total final setelah ongkir dikonfirmasi admin.' }}</p>
+                @endif
+            @endunless
         </section>
 
         @if ($editing)
@@ -552,7 +599,7 @@
                         <div><dt class="text-sm text-gray-600">Cara menerima</dt><dd>{{ ($order->source === 'website' && $order->created_by === null ? (config('orders.checkout_deliveries')[$order->fulfillment]['label'] ?? null) : null) ?? \App\Models\OnlineOrder::FULFILLMENTS[$order->fulfillment] ?? '-' }}</dd></div>
                         @if ($order->address)<div><dt class="text-sm text-gray-600">Alamat</dt><dd class="break-words">{{ implode(', ', array_filter([$order->address, $order->subdistrict, $order->district])) }}{{ $order->postcode ? ' '.$order->postcode : '' }}</dd></div>@endif
                         <div><dt class="text-sm text-gray-600">Paperbag</dt><dd>{{ \App\Models\OnlineOrder::PACKAGING[$order->packaging] ?? '-' }}</dd></div>
-                        @if ($order->payment_preference)<div><dt class="text-sm text-gray-600">Pembayaran</dt><dd>{{ config('orders.payment_preferences')[$order->payment_preference] ?? $order->payment_preference }}</dd></div>@endif
+                        @if ($order->payment_preference && ! $order->paidWithPoints())<div><dt class="text-sm text-gray-600">Pembayaran</dt><dd>{{ config('orders.payment_preferences')[$order->payment_preference] ?? $order->payment_preference }}</dd></div>@endif
                         @if ($order->hasOtherBuyer())<div data-order-buyer><dt class="text-sm text-gray-600">Pemesan</dt><dd class="break-words">{{ implode(' · ', array_filter([$order->buyer_name, \App\Support\PhoneNumber::local($order->buyer_phone)])) }}</dd></div>@endif
                         @if ($order->customer_note)<div><dt class="text-sm text-gray-600">Catatan</dt><dd class="break-words">{{ $order->customer_note }}</dd></div>@endif
                     </dl>
@@ -625,6 +672,38 @@ document.querySelector('[data-copy-checkout]')?.addEventListener('click', async 
         feedback.textContent = document.execCommand('copy') ? 'Pesan disalin.' : 'Teks sudah dipilih. Salin secara manual.';
     }
 });
+@if ($memberPending)
+// MEMBER-03: points without an answer yet: look every 20 seconds, only while this page is in view, and load it again once
+// there is an answer. Looking in the background keeps the page still, and the customer's own tap goes first.
+(() => {
+    const pending = document.querySelector('[data-member-pending]');
+    const buttons = [...pending.querySelectorAll('button')].map((button) => [button, button.textContent]);
+    let looking = false;
+    let sending = false;
+    const free = () => !sending && !document.hidden && !document.querySelector('dialog[open]');
+    const look = async () => {
+        if (looking || !free()) return;
+        looking = true;
+        try {
+            const response = await fetch(window.location.href, { cache: 'no-store' });
+            const page = new DOMParser().parseFromString(response.ok ? await response.text() : '', 'text/html');
+            if (page.querySelector('[data-order-page]') && !page.querySelector('[data-member-pending]') && free()) window.location.reload();
+        } catch { /* offline: the next look tries again */ }
+        looking = false;
+    };
+    window.setInterval(look, 20000);
+    document.addEventListener('visibilitychange', look);
+    pending.addEventListener('submit', (event) => {
+        sending = true;
+        event.target.querySelector('button').textContent = 'Memproses…';
+        buttons.forEach(([button]) => { button.disabled = true; });
+    });
+    window.addEventListener('pageshow', () => {
+        sending = false;
+        buttons.forEach(([button, label]) => { button.disabled = false; button.textContent = label; });
+    });
+})();
+@endif
 document.querySelector('[data-received-form]')?.addEventListener('submit', (event) => {
     const button = event.currentTarget.querySelector('button');
     button.disabled = true;

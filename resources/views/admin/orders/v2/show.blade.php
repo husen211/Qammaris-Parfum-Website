@@ -103,7 +103,7 @@
         $finished = $order->lifecycle === 'completed';
         $doneText = [
             'konfirmasi' => $order->source === 'website' && $order->created_by === null ? 'Pesanan website dikonfirmasi' : 'Data customer lengkap',
-            'pembayaran' => 'Lunas '.$rp($received).($order->payment_method ? ' · '.(OnlineOrder::PAYMENT_METHODS[$order->payment_method] ?? '') : '').(config('orders.majoo_cashier') && $order->recorded_in_majoo ? ' · Majoo' : ''),
+            'pembayaran' => $order->paidWithPoints() ? 'Lunas dengan poin & voucher' : 'Lunas '.$rp($received).($order->payment_method ? ' · '.(OnlineOrder::PAYMENT_METHODS[$order->payment_method] ?? '') : '').(config('orders.majoo_cashier') && $order->recorded_in_majoo ? ' · Majoo' : ''),
             'persiapan' => collect($order->packed_items ?? [])->sum('quantity').' barang dipacking',
             'pengiriman' => 'Diserahkan ke '.(OnlineOrderLabels::HANDED_TO[$order->handed_to] ?? '-').($order->handed_over_at ? ' · '.$time($order->handed_over_at) : ''),
             'selesai' => 'Pesanan selesai',

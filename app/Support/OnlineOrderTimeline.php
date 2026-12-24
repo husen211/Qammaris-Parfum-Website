@@ -62,11 +62,11 @@ final class OnlineOrderTimeline
 
     /**
      * ORD-25: a website checkout the customer may pay before the store confirms it (ORD-13 payment step: automatic
-     * ongkir, final total, one piece per product), whether or not it is confirmed yet.
+     * ongkir, final total, one piece per product), whether or not it is confirmed yet. Not when points paid for it.
      */
     private static function paysFirst(OnlineOrder $order): bool
     {
-        return $order->isV2() && $order->source === 'website' && $order->created_by === null
+        return $order->isV2() && $order->source === 'website' && $order->created_by === null && ! $order->paidWithPoints()
             && (bool) config('orders.shipping_quotes.enabled') && OnlineOrderStepper::totalIsFinal($order)
             && $order->items->every(fn ($item) => ! $item->needsStockCheck());
     }
@@ -74,7 +74,10 @@ final class OnlineOrderTimeline
     /** The latest advance into a stage, ignoring one later reverted by an admin correction. */
     private static function effectiveEvent($events, string $stage): ?OnlineOrderEvent
     {
-        $advance = $events->where('stage', $stage)->whereIn('kind', ['advance', 'created', 'website_confirmed'])->last();
+        // MEMBER-03: a checkout paid with points is already paid when the store confirms it, so its confirmation counts for both steps.
+        $advance = $events->filter(fn (OnlineOrderEvent $event) => $event->stage === $stage
+            || ($event->kind === 'website_confirmed' && $stage === OnlineOrder::STAGE_DETAILS_RECEIVED))
+            ->whereIn('kind', ['advance', 'created', 'website_confirmed'])->last();
         $revert = $events->where('stage', $stage)->where('kind', 'revert')->last();
 
         return $advance && (! $revert || $revert->id < $advance->id) ? $advance : null;
@@ -90,25 +93,32 @@ final class OnlineOrderTimeline
         $websiteCheckout = $order->source === 'website' && $order->created_by === null;
         // ORD-25 (Owner 2026-11-15): the customer reads one next step. A locked ongkir is never "confirmed" again.
         $ongkirOpen = ! OnlineOrderStepper::totalIsFinal($order);
+        // MEMBER-03: nothing to pay yet while the points are not certain; the page says so in its own block.
+        $certain = $order->totalIsCertain();
         if ($websiteCheckout && $stage === OnlineOrder::STAGE_DETAILS_RECEIVED) {
             if ($audience === 'customer' && self::paysFirst($order)) {
-                return match ($status) {
-                    'completed' => 'Pesanan dikonfirmasi toko.',
-                    'active' => 'Bayar lewat transfer atau QRIS, lalu kirim bukti bayar di WhatsApp. Admin mengecek pembayaran dan stok.',
+                return match (true) {
+                    $status === 'completed' => 'Pesanan dikonfirmasi toko.',
+                    $status === 'active' && $certain => 'Bayar lewat transfer atau QRIS, lalu kirim bukti bayar di WhatsApp. Admin mengecek pembayaran dan stok.',
                     default => null,
                 };
             }
 
             return match ($status) {
                 'completed' => $ongkirOpen ? 'Stok dan ongkir sudah dikonfirmasi.' : 'Stok sudah dikonfirmasi.',
-                'active' => 'Admin mengecek stok'.($ongkirOpen ? ' dan ongkir' : '').' lewat WhatsApp. Setelah itu Anda bisa membayar.',
+                'active' => 'Admin mengecek stok'.($ongkirOpen ? ' dan ongkir' : '').match (true) {
+                    $order->paidWithPoints() => '.',
+                    $certain => ' lewat WhatsApp. Setelah itu Anda bisa membayar.',
+                    default => ' lewat WhatsApp.',
+                },
                 default => null,
             };
         }
         if ($status === 'completed') {
             return match ($stage) {
                 OnlineOrder::STAGE_DETAILS_RECEIVED => $audience === 'customer' ? 'Data penerima sudah kami terima.' : null,
-                OnlineOrder::STAGE_PAID => 'Pembayaran sudah dikonfirmasi'.($order->payment_method ? ' ('.OnlineOrder::PAYMENT_METHODS[$order->payment_method].').' : '.'),
+                OnlineOrder::STAGE_PAID => $order->paidWithPoints() ? 'Lunas dengan poin & voucher.'
+                    : 'Pembayaran sudah dikonfirmasi'.($order->payment_method ? ' ('.OnlineOrder::PAYMENT_METHODS[$order->payment_method].').' : '.'),
                 OnlineOrder::STAGE_SHIPPED => $jnt
                     ? 'Paket dikirim lewat J&T'.($order->tracking_number ? '. No. resi: '.$order->tracking_number : '.')
                     : 'Diantar lewat '.$courier.'.',
@@ -121,8 +131,12 @@ final class OnlineOrderTimeline
 
         return match ($stage) {
             OnlineOrder::STAGE_DETAILS_RECEIVED => 'Menunggu data penerima.',
-            OnlineOrder::STAGE_PAID => $audience !== 'customer' ? 'Menunggu pembayaran.'
-                : ($ongkirOpen ? 'Ongkir dan pembayaran dikonfirmasi lewat WhatsApp.' : 'Bayar lewat transfer atau QRIS, lalu kirim bukti bayar di WhatsApp.'),
+            OnlineOrder::STAGE_PAID => match (true) {
+                $audience !== 'customer' => 'Menunggu pembayaran.',
+                $ongkirOpen => 'Ongkir dan pembayaran dikonfirmasi lewat WhatsApp.',
+                $certain => 'Bayar lewat transfer atau QRIS, lalu kirim bukti bayar di WhatsApp.',
+                default => null,
+            },
             OnlineOrder::STAGE_SHIPPED => 'Pesanan sedang disiapkan untuk dikirim.',
             // Paid is not ready yet: the customer only comes once the order is packed (orders before V2 have no packing step).
             OnlineOrder::STAGE_COMPLETED => match (true) {

@@ -667,6 +667,7 @@ class AdminOnlineOrderV2Controller extends Controller
             'releasable' => $openForRelease && $configured,
             // Held points with no App key: nothing can go back until the key is set (QC round 2).
             'appMissing' => $openForRelease && ! $configured,
+            'customerAsked' => $configured && MemberRedemptions::customerAsked($order),
             'wallet' => $editable ? app(MemberRedemptions::class)->wallet($order) : null,
             'goods' => MemberRedemptions::goodsTotal($order),
         ];

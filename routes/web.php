@@ -92,6 +92,8 @@ Route::middleware('throttle:30,1')->group(function () {
 // ORD-26: courier prices on the order link (JSON for the page's own script), bound to the order's lines. Limited like the
 // checkout's, apart from the group below: asking prices never uses up what the customer needs to send the form.
 Route::post('/pesanan/{token}/ongkir', [OnlineOrderController::class, 'shippingQuote'])->middleware('throttle:shipping-quote')->name('orders.customer.shipping');
+// MEMBER-03: "Coba lagi" and "Lanjut tanpa poin", with a counter of their own: the page also looks for the answer by itself.
+Route::post('/pesanan/{token}/poin', [OnlineOrderController::class, 'memberPoints'])->middleware('throttle:10,1,member-points')->name('orders.customer.member');
 Route::middleware('throttle:10,1')->group(function () {
     Route::post('/pesanan-saya/lupakan', [OnlineOrderController::class, 'forgetMine'])->name('orders.customer.forget');
     Route::post('/pesanan/{token}', [OnlineOrderController::class, 'submit'])->name('orders.customer.submit');

@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Actions\Orders\CreateOnlineOrder;
 use App\Actions\Orders\MemberBenefits;
 use App\Actions\Orders\MemberRedemptions;
 use App\Actions\Orders\OnlineOrderFulfillment;
@@ -14,8 +13,6 @@ use App\Exceptions\PaymentMethodMissing;
 use App\Jobs\SendAdminPush;
 use App\Models\OnlineOrder;
 use App\Models\OnlineOrderAdjustment;
-use App\Models\ProductVariant;
-use App\Models\User;
 use App\Support\OrderActor;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -24,8 +21,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use LogicException;
 use RuntimeException;
-use Tests\Concerns\BuildsV2Orders;
-use Tests\Concerns\FakesMemberApp;
+use Tests\Concerns\ChecksOutWithPoints;
 use Tests\TestCase;
 
 /**
@@ -34,22 +30,12 @@ use Tests\TestCase;
  */
 class CheckoutPointsOrderTest extends TestCase
 {
-    use BuildsV2Orders, FakesMemberApp, RefreshDatabase;
-
-    private User $staff;
+    use ChecksOutWithPoints, RefreshDatabase;
 
     protected function setUp(): void
     {
         parent::setUp();
-        $this->withoutVite();
-        Queue::fake();
-        config([
-            'orders.v2_enabled' => true, 'orders.simple_ux' => true, 'orders.website_checkout' => true, 'orders.shipping_quotes.enabled' => true,
-            'admin_push.vapid.public_key' => 'synthetic', 'admin_push.vapid.private_key' => 'synthetic',
-        ]);
-        $this->fakeMemberApp();
-        $this->balance = 2000;
-        $this->staff = User::factory()->create(['role' => User::ROLE_STAFF_ORDER, 'name' => 'UJI Staf Order'])->fresh();
+        $this->setUpPointsCheckout();
     }
 
     public function test_the_buyers_points_and_vouchers_come_off_a_new_order(): void
@@ -144,7 +130,7 @@ class CheckoutPointsOrderTest extends TestCase
         $this->assertSame(['draft', null], [$order->refresh()->lifecycle, $order->payment_due_at]);
 
         // Staff can confirm the order, but not record a payment or pack it yet.
-        $order = app(OnlineOrderFulfillment::class)->confirmWebsiteOrder($order, $order->revision, OrderActor::user($this->staff));
+        $order = $this->confirm($order);
         try {
             app(RecordOnlineOrderMoney::class)->recordPayment($order, $order->revision, $this->staff, '400000', 'transfer', 'proof_in_chat');
             $this->fail('No payment on an uncertain total.');
@@ -278,7 +264,7 @@ class CheckoutPointsOrderTest extends TestCase
         $this->assertSame('Poin & voucher tidak terpakai: poin Anda tidak cukup.', MemberRedemptions::customerNotice($order));
 
         // The customer pays; packing waits until the App took everything back.
-        $order = app(OnlineOrderFulfillment::class)->confirmWebsiteOrder($order, $order->revision, OrderActor::user($this->staff));
+        $order = $this->confirm($order);
         $order = $this->payInFull($order, $this->staff);
         $this->assertSame(['paid', null], [$order->payment_status, MemberRedemptions::customerNotice($order)]);
         $this->assertCannotPack($order);
@@ -393,36 +379,6 @@ class CheckoutPointsOrderTest extends TestCase
             $this->assertSame([null, '320000.00'], [$order->fresh()->member_redemption_pending, $order->fresh()->customerTotal()]);
         }
         $this->assertNotNull($closed->fresh()->member_redemption_pending, 'the App gives back a cancelled order\'s points by itself');
-    }
-
-    /** @return array{0: OnlineOrder, 1: string, 2: bool, 3: ?string} an order whose points the App took without saying so */
-    private function unanswered(): array
-    {
-        $this->fail = 'timeout';
-
-        return $this->checkout($this->member(120, [self::TIER], 80000));
-    }
-
-    /** @param  list<string>  $vouchers */
-    private function member(int $points, array $vouchers, int $discount, ?string $name = 'UJI Member Sintetis'): array
-    {
-        return ['phone' => self::MEMBER, 'name' => $name, 'points' => $points, 'voucher_ids' => $vouchers, 'discount' => $discount];
-    }
-
-    private function checkout(?array $member, array $details = [], ?string $key = null): array
-    {
-        $lines = ProductVariant::findMany(array_keys($this->orderLines()))
-            ->mapWithKeys(fn (ProductVariant $variant) => [$variant->id => ['quantity' => $this->orderLines[$variant->id], 'price' => (string) $variant->price, 'stock_checked' => true]])->all();
-
-        return app(CreateOnlineOrder::class)->fromWebsiteCheckout($lines, $details + [
-            'customer_name' => 'UJI Member Sintetis', 'customer_phone' => self::PHONE, 'buyer_phone' => null, 'fulfillment' => 'pickup',
-            'packaging' => 'no_paperbag', 'payment_preference' => 'transfer', 'member' => $member,
-        ], $key ?? (string) Str::uuid());
-    }
-
-    private function pack(OnlineOrder $order): OnlineOrder
-    {
-        return app(OnlineOrderFulfillment::class)->pack($order, $order->revision, OrderActor::user($this->staff), $order->items->map(fn ($item) => ['line_id' => $item->line_id, 'quantity' => $item->quantity])->all());
     }
 
     private function assertCannotPack(OnlineOrder $order): void
