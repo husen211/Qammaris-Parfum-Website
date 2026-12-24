@@ -234,7 +234,7 @@
                             @endforeach
                         </div>
                         <p id="payment-error" data-payment-error role="alert" class="mt-2 text-sm text-red-700" @unless ($errors->has('payment_preference')) hidden @endunless>{{ $errors->first('payment_preference') ?: 'Pilih metode pembayaran.' }}</p>
-                        <p class="mt-3 text-xs leading-5 text-gray-500">{{ $needsStockCheck ? 'Stok dicek admin dulu. Setelah itu QRIS atau rekening muncul di halaman pesanan.' : 'QRIS atau nomor rekening muncul setelah Anda menekan Bayar.' }}</p>
+                        <p class="mt-3 text-xs leading-5 text-gray-500">{{ $needsStockCheck ? 'Stok dicek admin dulu. Setelah itu QRIS atau rekening muncul di halaman pesanan.' : 'QRIS atau nomor rekening muncul di halaman pesanan.' }}</p>
                     </fieldset>
                 </section>
                 @vite('resources/js/checkout-steps.js')

@@ -124,6 +124,25 @@ class CheckoutMemberProofTest extends TestCase
         $this->startMember($token)->assertExactJson(['state' => 'off']);
     }
 
+    public function test_the_owners_switch_also_stops_a_number_that_is_proven_already(): void
+    {
+        $token = $this->token();
+        $this->prove($token, self::MEMBER);
+        $this->offersCodes = false;
+        $this->travel(61)->seconds();
+        $this->memberStatus($token)->assertExactJson(['state' => 'off']);
+
+        $this->offersCodes = true;
+        $this->travel(61)->seconds();
+        $this->memberStatus($token)->assertJson(['state' => 'member', 'phone' => self::MEMBER]);
+
+        // Only the App itself says off: with no answer about the switch, the number stays proven.
+        $this->travel(61)->seconds();
+        $this->appFails = fn (HttpRequest $request) => str_ends_with($request->url(), '/members/wallet')
+            ? Http::response(['data' => $this->wallets[self::MEMBER]]) : throw new ConnectionException('timed out');
+        $this->memberStatus($token)->assertJson(['state' => 'member', 'phone' => self::MEMBER]);
+    }
+
     public function test_an_app_that_cannot_answer_hides_the_card_until_it_has_offered_points_once(): void
     {
         $token = $this->token();
@@ -182,7 +201,7 @@ class CheckoutMemberProofTest extends TestCase
         $this->travel(6)->minutes();
         $this->asked = [];
         $this->memberStatus($token)->assertJson(['state' => 'waiting']);
-        $this->assertCount(1, $this->asked);
+        $this->assertCount(1, preg_grep('~^GET /members/phone-proofs/~', $this->asked));
     }
 
     public function test_ganti_nomor_forgets_the_number_and_only_the_new_code_counts(): void

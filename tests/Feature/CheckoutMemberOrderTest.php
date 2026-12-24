@@ -253,10 +253,21 @@ class CheckoutMemberOrderTest extends TestCase
             ->assertSessionHas('error', 'Harga produk berubah. Periksa ringkasan terbaru, lalu kirim lagi.');
         $this->assertSame([10, null], [session()->getOldInput('points'), session()->getOldInput('checkout_step')]);
 
-        // The site switched points off after the page showed them: no order at a price the customer did not see.
+        // Points were switched off after the page showed them, at the site or by the Owner at the App: no order at a price the
+        // customer did not see.
+        RecordingCreateOnlineOrder::$instead = null;
+        $off = 'Poin tidak bisa dipakai sekarang. Periksa total, lalu pesan lagi.';
         config(['orders.member_redeem.enabled' => false]);
-        $this->pesan(['points' => 10])->assertSessionHas('error', 'Poin tidak bisa dipakai sekarang. Periksa total, lalu pesan lagi.');
+        $this->pesan(['points' => 10])->assertSessionHas('error', $off);
+        config(['orders.member_redeem.enabled' => true]);
+        $this->offersCodes = false;
+        $this->travel(61)->seconds();
+        $this->pesan(['points' => 10])->assertSessionHas('error', $off);
         $this->assertSame(0, OnlineOrder::count());
+
+        // Without points the order goes on, for the same buyer.
+        $this->pesan(['points' => 0])->assertSessionHasNoErrors()->assertSessionMissing('error');
+        $this->assertSame(self::MEMBER, OnlineOrder::sole()->buyerPhone());
     }
 
     public function test_why_points_were_not_used_reaches_the_order_page(): void

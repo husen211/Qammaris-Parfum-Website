@@ -146,7 +146,7 @@ class CheckoutMember
     public function forOrder(string $key, array $details, int $goods, array $picked): array
     {
         $uses = $picked['points'] > 0 || $picked['vouchers'] !== [];
-        if ($uses && ! self::enabled()) {
+        if ($uses && (! self::enabled() || $this->offered() === false)) {
             throw new OnlineOrderRejected('Poin tidak bisa dipakai sekarang. Periksa total, lalu pesan lagi.');
         }
         $phone = self::proven($key);
@@ -231,9 +231,14 @@ class CheckoutMember
     /** @return array<string, mixed> */
     private function answer(string $key, ?array $record): array
     {
+        // The Owner's switch counts for everybody, also for a number that is proven already.
+        $offered = $this->offered();
+        if ($offered === false) {
+            return ['state' => 'off'];
+        }
         $record = $record === null ? null : $this->asked($key, $record);
         if ($record === null) {
-            return ['state' => $this->offered() ? 'ready' : 'off'];
+            return ['state' => $offered ? 'ready' : 'unavailable'];
         }
         if ($record['phone'] !== null) {
             return $this->member($record['phone']);
@@ -339,10 +344,10 @@ class CheckoutMember
     }
 
     /**
-     * Whether the App makes codes now, asked once a minute for everybody. Without an answer it counts as off until the App has
-     * offered it once, so the card never shows before the Owner turned it on.
+     * Whether the Owner's switch at the App is on, asked once a minute for everybody; null while the App does not answer. It
+     * counts as off until the App has said yes once, so the card never shows before the Owner turned it on.
      */
-    private function offered(): bool
+    private function offered(): ?bool
     {
         $last = Cache::get(self::OFFERED, ['offered' => false, 'until' => 0]);
         if ($last['until'] <= now()->getTimestamp()) {
@@ -354,11 +359,8 @@ class CheckoutMember
             }
             Cache::put(self::OFFERED, $last, now()->addDay());
         }
-        if ($last['offered'] && isset($last['unanswered'])) {
-            throw new RuntimeException('qammaris_app_members_unavailable');
-        }
 
-        return $last['offered'];
+        return $last['offered'] && isset($last['unanswered']) ? null : $last['offered'];
     }
 
     /** The checkout a token belongs to, while it can still use points: signed by this site, feature on, no order yet. */
