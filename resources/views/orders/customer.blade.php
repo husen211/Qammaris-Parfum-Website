@@ -116,7 +116,8 @@
         @endif
 
         {{-- ORD-04: the order exists before WhatsApp opens. Opening WhatsApp is not a confirmation; the store confirms. --}}
-        @if ($order->lifecycle === 'draft' && ($waitingFor || ! config('orders.shipping_quotes.enabled')))
+        @php($sendsOrder = $order->lifecycle === 'draft' && ($waitingFor || ! config('orders.shipping_quotes.enabled')))
+        @if ($sendsOrder)
             <section class="mt-6 border-l-4 border-brand-gold bg-[#FAF8F3] p-4" aria-labelledby="next-title" data-checkout-next>
                 @if ($waitingFor)
                     {{-- ORD-13: nothing to pay yet; staff check what "Tersedia" cannot promise (quantity) or price the ongkir. --}}
@@ -140,17 +141,7 @@
                     <h2 id="next-title" class="text-base font-semibold text-brand-black">Langkah berikutnya: kirim pesan WhatsApp</h2>
                     <p class="mt-1 text-sm leading-6 text-gray-700">Nomor pesanan Anda <strong class="text-brand-black">{{ $order->code }}</strong>. Kirim pesan ini supaya admin mengonfirmasi stok{{ $order->shipping_quote ? '' : ', ongkir,' }} dan pembayaran. Pesanan belum diproses sebelum dikonfirmasi admin.</p>
                 @endif
-                @if ($checkoutWhatsappUrl)
-                    <a href="{{ $checkoutWhatsappUrl }}" rel="noopener noreferrer" data-checkout-whatsapp @if (session('checkout_placed') && ! $memberPending) data-auto-open="1" @endif class="mt-3 flex min-h-14 w-full items-center justify-center bg-[#0D3F33] px-4 text-sm font-semibold uppercase tracking-widest text-white [touch-action:manipulation] active:bg-[#0a2f26] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black gap-3" data-whatsapp-button><x-icon name="whatsapp" class="text-[1.2rem]" /> {{ $waitingFor ? 'Kirim pesanan ke WhatsApp' : 'Kirim ke WhatsApp' }}</a>
-                    <p class="mt-2 text-sm leading-6 text-gray-600">WhatsApp tidak terbuka atau pesan belum terkirim? Tekan Kirim ke WhatsApp lagi. Pesanan Anda tetap tersimpan.</p>
-                @else
-                    {{-- ORD-07: no store number here (test environment): never fall back to the real store chat. --}}
-                    <p class="mt-2 text-sm leading-6 text-gray-700">WhatsApp toko tidak tersedia di sini. Salin pesan berikut dan kirim ke admin Qammaris. Pesanan Anda tetap tersimpan.</p>
-                    <label for="checkout-message" class="mt-3 block text-sm font-medium text-brand-black">Pesan untuk admin</label>
-                    <textarea id="checkout-message" readonly rows="8" class="mt-1 w-full resize-none border border-gray-300 bg-white px-3 py-2 text-base leading-6 text-brand-black" data-checkout-message>{{ $checkoutMessage }}</textarea>
-                    <button type="button" data-copy-checkout class="mt-2 flex min-h-12 w-full items-center justify-center border border-brand-black bg-white px-4 text-sm font-semibold uppercase tracking-widest text-brand-black [touch-action:manipulation] active:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black">Salin pesan</button>
-                    <p data-copy-feedback role="status" aria-live="polite" class="mt-1 min-h-5 text-sm text-gray-600"></p>
-                @endif
+                @include('orders._send-order')
                 @if ($order->fulfillment === 'local_delivery' && ! $order->location_url)
                     <p class="mt-3 text-sm leading-6 text-gray-600">Pengiriman Dalam Kota: kirim juga Sharelok di chat yang sama supaya kurir tepat sampai.</p>
                 @endif
@@ -187,13 +178,17 @@
             </section>
         @endif
 
-        {{-- MEMBER-03: nothing left to pay; staff still confirm the order. Once confirmed, the steps below say the same. --}}
+        {{-- MEMBER-03: nothing left to pay, so no proof of payment tells the store about this order: the order itself is sent.
+             Staff still confirm it; once they did, the steps below say the same. --}}
         @if ($order->lifecycle === 'draft' && $order->paidWithPoints())
-            <section class="mt-6 flex items-center gap-3 border-l-4 border-brand-gold bg-[#FAF8F3] p-4" aria-labelledby="member-paid-title" data-member-paid>
-                <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-emerald-700" aria-hidden="true">
-                    <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
-                </span>
-                <h2 id="member-paid-title" class="min-w-0 text-base font-semibold text-brand-black">Lunas dengan poin &amp; voucher</h2>
+            <section class="mt-6 border-l-4 border-brand-gold bg-[#FAF8F3] p-4" aria-labelledby="member-paid-title" data-member-paid>
+                <div class="flex items-center gap-3">
+                    <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-emerald-700" aria-hidden="true">
+                        <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                    </span>
+                    <h2 id="member-paid-title" class="min-w-0 text-base font-semibold text-brand-black">Lunas dengan poin &amp; voucher</h2>
+                </div>
+                @unless ($sendsOrder) @include('orders._send-order') @endunless
             </section>
         @endif
 

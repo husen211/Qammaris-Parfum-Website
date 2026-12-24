@@ -85,7 +85,7 @@ Pakai satu nomor yang di App sudah Gold atau lebih, dan satu nomor yang bukan me
 
 Ubah baris menjadi `ORDERS_MEMBER_BENEFITS=false` (atau hapus barisnya), lalu `php artisan config:cache`. Ongkir kembali seperti biasa untuk pesanan baru. Pesanan yang ongkirnya sudah tersimpan gratis tetap gratis; ongkir yang dihitung ulang sesudah saklar mati dihitung seperti biasa. Tidak ada data yang perlu dipulihkan.
 
-## 7. Poin & voucher member di pesanan buatan staf (MEMBER-02 langkah 4)
+## 7. Poin & voucher member di pesanan (MEMBER-02 langkah 4)
 
 Keputusan Owner 2026-12-13: pesanan yang dibuat staf dari chat WhatsApp bisa memakai poin dan voucher member App. Kodenya rilis dengan saklar `ORDERS_MEMBER_REDEEM` mati (PR #259); Owner yang menyalakan. Tidak ada rilis, migrasi, atau perubahan data saat menyalakan.
 
@@ -100,11 +100,15 @@ Sama seperti bagian 6, dengan baris `ORDERS_MEMBER_REDEEM=true`, lalu `php artis
 
 ### Cek (tanpa menekan Pakai)
 
-Buka pesanan buatan staf yang masih berjalan dengan nomor member App: kotak **Poin & voucher member** di bawah total menampilkan nama, tier, saldo, dan voucher. Jangan menekan **Pakai** di pesanan sungguhan hanya untuk mencoba: poinnya langsung terpegang di App. Pesanan checkout customer tidak menampilkan kotak itu.
+Buka pesanan buatan staf yang masih berjalan dengan nomor member App: kotak **Poin & voucher member** di bawah total menampilkan nama, tier, saldo, dan voucher. Jangan menekan **Pakai** di pesanan sungguhan hanya untuk mencoba: poinnya langsung terpegang di App. Di pesanan checkout customer kotaknya bertanya dulu "Customer chat dari 08…?", kecuali customer sudah membuktikan nomornya di checkout.
 
 ### Batal / kembali
 
 Baris jadi `ORDERS_MEMBER_REDEEM=false`, lalu `php artisan config:cache`. Pemakaian baru hilang; poin dan voucher yang sudah terpasang tetap tampil dan tetap bisa **Lepas**, jadi tidak ada data yang perlu dipulihkan.
+
+### Pakai poin sendiri di checkout (MEMBER-03)
+
+Saklarnya di Qammaris App: Pengaturan tier → **Pakai poin di Website** (Owner). Memasang webhook dan tes kirim kode: panduan App `docs/guides/pakai-poin-website-fonnte.md`. Mematikannya menghentikan pemakaian baru di checkout paling lama semenit kemudian, tanpa menyentuh server; kotak poin staf tidak terpengaruh. `ORDERS_MEMBER_REDEEM=false` mematikan keduanya. Permintaan yang belum dijawab App: `php artisan qammaris:orders:settle-member-points` (jalan sendiri tiap menit).
 
 ## 8. Salin pelanggan Website lama ke App (MEMBER-02 langkah 5)
 

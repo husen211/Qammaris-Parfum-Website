@@ -1,6 +1,6 @@
 # ADR-067 — One member identity with Qammaris App, known by the WhatsApp number
 
-Status: accepted (MEMBER-01, Owner 2026-12-09, card #230, relayed by the project coordinator). Released 2026-12-09 (PR #231 to #234) behind `ORDERS_MEMBER_BENEFITS`, turned on in production on the POS cutover night (2026-12-12 18:54 UTC). Part of the new member tier system (App plan 0038). Since 2026-12-24 "the order's number" below means the **buyer's** number, which can differ from the recipient's: [ADR-073](ADR-073-buyer-and-recipient-are-two-people.md).
+Status: accepted (MEMBER-01, Owner 2026-12-09, card #230, relayed by the project coordinator). Released 2026-12-09 (PR #231 to #234) behind `ORDERS_MEMBER_BENEFITS`, turned on in production on the POS cutover night (2026-12-12 18:54 UTC). Part of the new member tier system (App plan 0038). Since 2026-12-24 "the order's number" below means the **buyer's** number, which can differ from the recipient's: [ADR-073](ADR-073-buyer-and-recipient-are-two-people.md). Since then a number can also be proven, by a code the customer sends: [ADR-074](ADR-074-customers-prove-their-number-with-a-code.md).
 
 ## Context
 
@@ -18,7 +18,7 @@ The store's new member tiers (Silver, Gold, Platinum, Diamond) live in Qammaris 
 
 ## Consequences
 
-- Someone can type a member's number to get that member's free ongkir. The loss is one local ongkir; the order's spend then counts for the real member, and staff see every order before it ships. Accepted by design; a proof by code would need automatic WhatsApp.
+- Someone can type a member's number to get that member's free ongkir. The loss is one local ongkir; the order's spend then counts for the real member, and staff see every order before it ships. Accepted by design. *Since [ADR-074](ADR-074-customers-prove-their-number-with-a-code.md) there is a proof that needs no message from the store; these two benefits still do not ask for it.*
 - A typed number reveals whether it has free ongkir (not the name or anything else). The price endpoint is rate limited per IP as before (30/minute, 300/hour). Since the Owner's decision of 2026-12-12 (pre-release audit WEB-05) one checkout asks the benefit for at most 3 different numbers; later numbers are priced like any number, with no tier and no reason. A new checkout or a new session starts again from zero, so the per-IP limit stays the only bound across sessions. No extra number check for staff.
 - The store pays the instant courier in full for these orders; the existing courier cost and reimbursement flow is unchanged.
 - The benefit is fixed when the courier is priced. Later staff changes (Ubah pesanan, a points deduction) do not take it back, following "ongkir is never raised for the customer" (ADR-057). `OnlineOrder::shippingBenefitLabel()` stops naming the benefit once staff set another ongkir.

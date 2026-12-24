@@ -6,6 +6,7 @@ use App\Actions\Orders\MemberRedemptions;
 use App\Actions\Orders\OnlineOrderDetails;
 use App\Actions\Orders\OnlineOrderFulfillment;
 use App\Models\OnlineOrder;
+use App\Models\StoreInfo;
 use App\Support\CustomerOrderHistory;
 use App\Support\InquiryWhatsApp;
 use App\Support\OnlineOrderMessages;
@@ -66,6 +67,29 @@ class OrderPaidWithPointsTest extends TestCase
         $order = app(OnlineOrderFulfillment::class)->handover($order, $order->revision, OrderActor::user($this->staff), 'customer');
         $this->assertSame(['completed', 'paid', 0], [$order->lifecycle, $order->payment_status, $order->payments()->count()]);
         $this->page($order)->assertSee('Lunas dengan poin &amp; voucher.', false);
+    }
+
+    public function test_the_order_itself_is_sent_to_the_store_because_no_proof_of_payment_follows(): void
+    {
+        StoreInfo::create(['store_name' => 'Qammaris', 'whatsapp_number' => '6281200000999']);
+        $order = $this->paidWithPoints();
+        $this->page($order)->assertSeeInOrder(['data-member-paid', 'Kirim pesanan ke WhatsApp', 'Produk yang dipesan'], false);
+        $this->assertStringContainsString('Sudah lunas dengan poin & voucher. Mohon konfirmasi stoknya.', rawurldecode($this->sendButton($order)));
+        $this->assertStringNotContainsString('data-auto-open', $this->sendButton($order));
+
+        // Another block that asks for the same message has the only button then.
+        $order->items()->first()->forceFill(['stock_checked' => false])->save();
+        $this->assertStringContainsString('Kirim pesanan ke WhatsApp', $this->sendButton($order));
+        config(['orders.shipping_quotes.enabled' => false]);
+        $this->sendButton($order);
+        config(['orders.shipping_quotes.enabled' => true]);
+        $order->items()->first()->forceFill(['stock_checked' => true])->save();
+
+        // WhatsApp opens by itself right after the checkout, and the button is gone once the store confirmed.
+        $this->withSession(['checkout_placed' => true]);
+        $this->assertStringContainsString('data-auto-open="1"', $this->sendButton($order));
+        $this->confirm($order->fresh());
+        $this->page($order)->assertDontSee('noreferrer" data-checkout-whatsapp', false);
     }
 
     public function test_it_is_cancelled_without_a_refund_decision(): void
@@ -138,6 +162,14 @@ class OrderPaidWithPointsTest extends TestCase
     private function page(OnlineOrder $order): TestResponse
     {
         return $this->get(route('orders.customer.show', $order->customer_token_encrypted))->assertOk();
+    }
+
+    /** The one button on the page that sends the order to the store. */
+    private function sendButton(OnlineOrder $order): string
+    {
+        $this->assertSame(1, preg_match_all('/<a href="[^"]+" rel="noopener noreferrer" data-checkout-whatsapp.*?<\/a>/s', $this->page($order)->getContent(), $buttons));
+
+        return $buttons[0][0];
     }
 
     private function staffPage(OnlineOrder $order): TestResponse
