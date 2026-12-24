@@ -88,7 +88,7 @@ class CustomerOrderDetailsRequest extends FormRequest
             // MEMBER-03: a free option belongs to the order's buyer, whoever is typed here as the recipient. With a corrected
             // number the buyer has another one, which is not known to be a member's: the option is not kept.
             if (isset($this->quote['benefit']) && ! MemberBenefits::sameNumber($this->quote['benefit'],
-                MemberBenefits::memberPhoneAfter($order, $this->only(['customer_name', 'customer_phone']), true))) {
+                MemberBenefits::memberPhoneAfter($order, $this->only(['customer_name', 'customer_phone'])))) {
                 $validator->errors()->add('shipping_option', 'Gratis ongkir hanya untuk nomor HP member di pesanan ini.');
 
                 return;

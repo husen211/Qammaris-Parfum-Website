@@ -184,11 +184,10 @@ Buyer and recipient (MEMBER-03, [ADR-073](decisions/ADR-073-buyer-and-recipient-
 POST /checkout {other_buyer, buyer_phone} -> CheckoutRequest -> CreateOnlineOrder::fromWebsiteCheckout
 POST admin/orders/{order}/v2/buyer -> OnlineOrderDetails::setBuyer ("Ya" in the points box, the Pemesan card, "Sama dengan penerima")
   -> sets the proof, relinks the customer record, refused while the order holds another member's points
-Every save -> OnlineOrder::keepBuyerApart: the same number = no separate buyer; a proven number, or the member whose
-  points are on the order (MemberBenefits::holdsBuyersPoints), stays the buyer's when only the recipient changes
-Order link, approved change request -> MemberBenefits::namesAnotherRecipient: another recipient (a known number stays the
-  buyer's) or a corrected number (it replaces the wrong one and is unproven)
-Buat pesanan with a chosen customer -> CreateOnlineOrder fills the buyer from the customer record
+Order link, change request, Data penerima, Buat pesanan -> MemberBenefits::changeRecipient fills the recipient: somebody
+  else (the number before it stays the buyer's) or a correction (the new number replaces it)
+Buat pesanan with a chosen customer -> CreateOnlineOrder fills the buyer from the customer record first
+Every save -> OnlineOrder::keepBuyerApart: the same number = no separate buyer; a number matched with the chat stays the buyer's
 Read through OnlineOrder::buyerPhone()/buyerName() (chats, greetings, RememberCustomer) and MemberBenefits::numberProven
 ```
 

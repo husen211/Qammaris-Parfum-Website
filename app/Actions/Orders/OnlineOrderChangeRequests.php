@@ -57,7 +57,7 @@ class OnlineOrderChangeRequests
     {
         abort_unless($actor->exists && Gate::forUser($actor)->allows('orders.manage'), 403);
         // PAPERBAG-01: the App is asked before the order is locked; inside, the answer comes from the cache.
-        app(MemberBenefits::class)->primePaperbag($order, $order->changeRequests()->find($requestId)->changes ?? [], approved: true);
+        app(MemberBenefits::class)->primePaperbag($order, $order->changeRequests()->find($requestId)->changes ?? []);
 
         return $this->mutateV2($order, $revision, $actor, function (OnlineOrder $order) use ($actor, $requestId, $note): bool {
             $request = $this->pending($order, $requestId);
@@ -76,11 +76,9 @@ class OnlineOrderChangeRequests
                     throw new InvalidOrderTransition('Kurir/J&T sudah diminta. Batalkan permintaannya dulu sebelum mengganti cara pengiriman.');
                 }
             }
-            // MEMBER-03: another recipient never takes the place of a known buyer; a number the customer corrected is not proven.
+            // MEMBER-03: another recipient never takes the buyer's place; a number the customer corrected is not proven.
             $memberPhone = MemberBenefits::memberPhone($order);
-            $buyerKnown = MemberBenefits::namesAnotherRecipient($order, $changes);
-            $order->fill($changes);
-            $order->keepBuyerApart($buyerKnown);
+            MemberBenefits::changeRecipient($order, $changes);
             if ($order->created_by !== null && $request->source === 'customer' && $memberPhone !== MemberBenefits::memberPhone($order)) {
                 $this->orderEvent($order, null, MemberBenefits::NUMBER_BY_CUSTOMER, 'Nomor HP diisi customer di link pesanan');
             }

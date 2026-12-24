@@ -58,11 +58,9 @@ class OnlineOrderDetails
         $this->mutateV2($order, null, null, function (OnlineOrder $order) use ($details, $pin): bool {
             // ORD-10: decided on the stored order, before the form changes the delivery choice.
             $setsShippingPayment = $order->customerSetsShippingPayment();
-            // MEMBER-03: the form asks for the recipient; a number staff took from the chat stays the buyer's when it is someone else.
+            // MEMBER-03: the form asks for the recipient; the number before it stays the buyer's when that is someone else.
             $memberPhone = MemberBenefits::memberPhone($order);
-            $buyerKnown = MemberBenefits::namesAnotherRecipient($order, $details);
-            $order->fill(array_intersect_key($details, array_flip(self::CUSTOMER_FIELDS)));
-            $order->keepBuyerApart($buyerKnown);
+            MemberBenefits::changeRecipient($order, array_intersect_key($details, array_flip(self::CUSTOMER_FIELDS)));
             if ($shipping = $details['shipping'] ?? null) {
                 // ORD-33: the kelurahan the link resolved, or none (a Biteship row, or Ambil di toko).
                 $order->wilayah_kode = $order->fulfillment !== 'pickup' ? ($shipping['place']['kode'] ?? null) : null;
@@ -162,17 +160,15 @@ class OnlineOrderDetails
         abort_unless($actor->exists && Gate::forUser($actor)->allows('orders.manage'), 403);
         // MEMBER-01: the App is asked before the order is locked; inside, the answer comes from the cache.
         if (array_key_exists('shipping_fee', $data) && $order->created_by !== null) {
-            $this->members->lookup(MemberBenefits::memberPhone($order));
+            $this->members->lookup(MemberBenefits::memberPhoneAfter($order, $data));
         }
         if (isset($data['packaging']) || isset($data['customer_phone'])) {
             $this->members->primePaperbag($order, $data);
         }
 
         return $this->mutateV2($order, $revision, $actor, function (OnlineOrder $order) use ($actor, $data): bool {
-            // MEMBER-03: points on the order stay with the member who gave them, also when the parcel now goes to someone else.
-            $buyerKnown = MemberBenefits::holdsBuyersPoints($order);
-            $order->fill(array_intersect_key($data, array_flip(self::ADMIN_FIELDS)));
-            $order->keepBuyerApart($buyerKnown);
+            // MEMBER-03: whoever ordered stays the buyer when the parcel now goes to someone else.
+            MemberBenefits::changeRecipient($order, array_intersect_key($data, array_flip(self::ADMIN_FIELDS)));
             // MEMBER-01 step 4: an ongkir typed for a member's order staff made is not charged.
             $benefit = $order->isDirty(['shipping_fee', 'shipping_payer']) ? $this->members->waiveTypedFee($order, ShippingQuotes::orderItems($order)) : null;
             if (! Gate::forUser($actor)->allows('orders.finance')) {

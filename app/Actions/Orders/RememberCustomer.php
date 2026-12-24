@@ -16,6 +16,9 @@ use Illuminate\Support\Str;
  */
 final class RememberCustomer
 {
+    /** History note; none names the customer, because the history outlives a customer whose data is removed. */
+    public const CREATED = 'Pelanggan baru tersimpan';
+
     /**
      * Links a V2 order with a name and a valid number to its customer, creating the customer when new. A buyer known only
      * by number is linked to a customer who already has it; a new one waits for a name.
@@ -40,7 +43,7 @@ final class RememberCustomer
         $order->events()->create([
             'kind' => 'customer_linked', 'stage' => $order->stage, 'actor_type' => $actorType ?? ($actor ? 'admin' : 'customer'), 'actor_user_id' => $actor?->id,
             // MEMBER-03: without the name. When the buyer is recorded later, the first one linked here was only the recipient.
-            'note' => $created ? 'Pelanggan baru tersimpan' : 'Pelanggan lama, nomornya sama',
+            'note' => $created ? self::CREATED : 'Pelanggan lama, nomornya sama',
         ]);
 
         return $customer;

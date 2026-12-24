@@ -33,11 +33,15 @@ final class AnonymizeCustomer
                 return;
             }
             $bought = OnlineOrder::where('customer_id', $customer->id)->lockForUpdate()->get();
+            // Another saved customer can have the same number; an order linked to that one is theirs.
+            $sameNumber = Customer::where('phone', $customer->phone)->whereKeyNot($customer->id)->pluck('id')->all();
+            $ordered = fn (OnlineOrder $order): bool => $order->customer_id === $customer->id
+                || ($order->buyer_phone === $customer->phone && ! in_array($order->customer_id, $sameNumber, true));
             // MEMBER-03: orders with two people can hold this customer without being linked to them: as the recipient, or as a
             // buyer known only by number. Found first and then locked, so the other orders stay free.
             $others = OnlineOrder::whereNotNull('buyer_phone')->where(fn ($query) => $query->whereNull('customer_id')->orWhere('customer_id', '!=', $customer->id))
-                ->get(['id', 'customer_phone', 'buyer_phone'])
-                ->filter(fn (OnlineOrder $order) => in_array($customer->phone, [$order->buyer_phone, PhoneNumber::normalize($order->customer_phone)], true));
+                ->get(['id', 'customer_id', 'customer_phone', 'buyer_phone'])
+                ->filter(fn (OnlineOrder $order) => PhoneNumber::normalize($order->customer_phone) === $customer->phone || $ordered($order));
             $orders = $bought->concat(OnlineOrder::whereKey($others->modelKeys())->lockForUpdate()->get());
             if ($orders->contains(fn (OnlineOrder $order) => ! in_array($order->lifecycle, ['completed', 'cancelled'], true))) {
                 throw new OrderActionNotAllowed('Pelanggan ini masih punya pesanan yang berjalan. Selesaikan atau batalkan dulu, lalu hapus datanya.');
@@ -53,7 +57,7 @@ final class AnonymizeCustomer
                     'subdistrict' => null, 'wilayah_kode' => null, 'location_url' => null, 'customer_note' => null, 'customer_address_id' => null,
                 ]);
                 $linked = $order->events()->where('kind', 'customer_linked');
-                if ($order->customer_id === $customer->id || $order->buyer_phone === $customer->phone) {
+                if ($ordered($order)) {
                     $order->forceFill(['buyer_name' => null, 'buyer_phone' => null, 'member_phone_proof' => null]);
                 } else {
                     // The buyer's own note stays; an older one can name the recipient, from before the buyer was recorded.

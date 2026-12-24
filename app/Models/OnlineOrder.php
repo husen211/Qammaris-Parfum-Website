@@ -332,20 +332,21 @@ class OnlineOrder extends Model
     }
 
     /**
-     * MEMBER-03: one rule for every form that changes the two numbers. A number known to be the buyer's stays the buyer when
-     * only the recipient changes (their points may already be on the order), and a buyer who is the recipient is not stored.
-     * Every save applies it; a change that needs the member number before the save calls it right after filling the order.
+     * MEMBER-03: the number before a change stays the buyer's when someone else becomes the recipient, and a buyer who is the
+     * recipient is not stored. Every save applies it; a change that needs the member number before the save calls it right
+     * after filling the order.
      *
-     * @param  bool  $known  the number before the change is known to be the buyer's, also without `member_phone_proof`
+     * @param  bool  $another  someone else is the recipient now (`MemberBenefits::changeRecipient`); without it only a number
+     *                         that was matched with the chat stays
      */
-    public function keepBuyerApart(bool $known = false): void
+    public function keepBuyerApart(bool $another = false): void
     {
         if (! $this->isDirty(['customer_phone', 'buyer_name', 'buyer_phone'])) {
             return;
         }
         $before = PhoneNumber::normalize($this->getOriginal('customer_phone'));
         if ($before !== null && $this->customer_phone !== null && ! $this->hasOtherBuyer() && ! $this->isDirty(['buyer_phone', 'member_phone_proof'])
-            && ($known || $this->member_phone_proof === MemberBenefits::phoneHash($before))) {
+            && ($another || $this->member_phone_proof === MemberBenefits::phoneHash($before))) {
             $this->buyer_name = $this->getOriginal('customer_name');
             $this->buyer_phone = $before;
         }

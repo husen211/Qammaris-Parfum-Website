@@ -7,6 +7,7 @@ use App\Actions\Orders\CreateOnlineOrder;
 use App\Actions\Orders\MemberBenefits;
 use App\Actions\Orders\MemberRedemptions;
 use App\Actions\Orders\OnlineOrderChangeRequests;
+use App\Actions\Orders\OnlineOrderCustomers;
 use App\Actions\Orders\OnlineOrderDetails;
 use App\Actions\Orders\OnlineOrderFulfillment;
 use App\Actions\Orders\RememberCustomer;
@@ -26,6 +27,7 @@ use App\Support\OrderActor;
 use App\Support\PhoneNumber;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -293,6 +295,29 @@ class OrderBuyerTest extends TestCase
         $this->post($this->url($order), $this->buyer($order, ['buyer_name' => 'UJI Nama Baru']))->assertSessionHas('order_notice.message', 'Pemesan disimpan.');
     }
 
+    public function test_points_given_back_can_make_the_paperbag_free(): void
+    {
+        // Goods Rp400.000, free from Rp300.000: with 500 points on the order the paperbag is paid.
+        $order = $this->v2Order('pickup', ['customer_name' => 'UJI Pemesan Sintetis', 'customer_phone' => self::BUYER]);
+        $order = app(MemberRedemptions::class)->apply($order, $order->revision, $this->staff, 500, []);
+        $order = app(OnlineOrderDetails::class)->updateByAdmin($order, $order->revision, $this->staff, ['packaging' => 'paperbag']);
+        $this->assertSame([null, '-125000.00'], [$order->packaging_benefit, $order->memberRedemption()->amount]);
+
+        // `app()` checks for every question that no order is locked, also when the answer is no longer remembered.
+        Cache::flush();
+        $order = app(MemberRedemptions::class)->release($order, $order->revision, $this->staff);
+        $this->assertSame(['gold', null], [$order->packaging_benefit, $order->memberRedemption()]);
+    }
+
+    public function test_a_corrected_number_says_when_it_made_the_paperbag_free(): void
+    {
+        $order = $this->v2Order('pickup', ['customer_name' => 'UJI Pemesan Sintetis', 'customer_phone' => '080000000109', 'packaging' => 'paperbag']);
+        $form = fn (array $data): array => $data + ['revision' => $order->refresh()->revision, '_section' => 'detail', 'customer_name' => $order->customer_name, 'fulfillment' => 'pickup', 'packaging' => 'paperbag'];
+        $this->actingAs($this->staff)->patch(route('admin.orders.v2.details', $order), $form(['customer_phone' => self::BUYER]))
+            ->assertSessionHas('order_notice.message', 'Detail pesanan disimpan. Paperbag gratis.');
+        $this->patch(route('admin.orders.v2.details', $order), $form(['customer_phone' => self::BUYER, 'customer_note' => 'Sintetis']))->assertSessionHas('order_notice.message', 'Detail pesanan disimpan.');
+    }
+
     public function test_points_on_an_unconfirmed_checkout_stay_in_its_total(): void
     {
         $order = $this->checkoutOrder(self::BUYER);
@@ -398,6 +423,58 @@ class OrderBuyerTest extends TestCase
         $this->assertSame(['UJI Budi', '6281200550403', true], [$gift->buyer_name, $gift->buyer_phone, MemberBenefits::numberProven($gift)]);
     }
 
+    public function test_another_recipient_does_not_replace_a_buyer_whose_number_is_not_matched_yet(): void
+    {
+        $other = ['customer_name' => 'UJI Ibu Siti', 'customer_phone' => '081277990812'];
+        $checkout = function (): OnlineOrder {
+            $order = $this->checkoutOrder('081200550403');
+
+            return app(OnlineOrderFulfillment::class)->confirmWebsiteOrder($order, $order->revision, OrderActor::user($this->staff));
+        };
+        $check = function (OnlineOrder $order, bool $proven = false): void {
+            $order->refresh();
+            $this->assertSame(['UJI Penerima Sintetis', '6281200550403', '081277990812', $proven], [$order->buyer_name, $order->buyer_phone, $order->customer_phone, MemberBenefits::numberProven($order)]);
+            $this->assertSame(['6281200550403', '6281200550403'], [$this->served($order)->member->phone, $order->customer->phone]);
+        };
+        $link = fn (OnlineOrder $order, array $recipient) => $this->post(route('orders.customer.submit', $order->customer_token_encrypted),
+            $recipient + ['fulfillment' => 'pickup', 'packaging' => 'no_paperbag', 'payment_preference' => 'transfer'])->assertSessionHasNoErrors();
+
+        // The customer on the order link, and after the payment as a request that staff approve.
+        $link($order = $checkout(), $other);
+        $check($order);
+        $requests = app(OnlineOrderChangeRequests::class);
+        $order = $requests->submit($this->payInFull($checkout()), $other);
+        $check($requests->approve($order, $order->revision, $this->staff, $order->changeRequests()->sole()->id));
+        // Staff in Data penerima, also on an order they made: there the number is from the chat.
+        $order = $checkout();
+        $check(app(OnlineOrderDetails::class)->updateByAdmin($order, $order->revision, $this->staff, $other));
+        $order = $this->v2Order('pickup', ['customer_name' => 'UJI Penerima Sintetis', 'customer_phone' => '081200550403']);
+        $check(app(OnlineOrderDetails::class)->updateByAdmin($order, $order->revision, $this->staff, $other), proven: true);
+        // A number the customer typed on the link first, and then somebody else.
+        $order = $this->v2Order(null);
+        $link($order, ['customer_name' => 'UJI Penerima Sintetis', 'customer_phone' => '081200550403']);
+        $link($order, $other);
+        $check($order);
+
+        // Staff correct a mistyped number: one person, as on the link.
+        foreach ([['customer_phone' => '081277990812'], ['customer_name' => 'UJI Nama Benar', 'customer_phone' => '081200550430']] as $corrected) {
+            $order = $checkout();
+            $order = app(OnlineOrderDetails::class)->updateByAdmin($order, $order->revision, $this->staff, $corrected);
+            $this->assertSame([null, $corrected['customer_phone']], [$order->buyer_phone, $order->buyerPhone()]);
+        }
+    }
+
+    public function test_a_number_matched_with_the_chat_stays_the_buyers_also_under_the_same_name(): void
+    {
+        $order = $this->v2Order('pickup', ['customer_name' => 'UJI Budi', 'customer_phone' => '081200550403']);
+        $order = app(OnlineOrderDetails::class)->setBuyer($order, $order->revision, $this->staff, null, '081200550403');
+        $this->post(route('orders.customer.submit', $order->customer_token_encrypted), ['customer_name' => 'UJI Budi', 'customer_phone' => '081277990812',
+            'fulfillment' => 'pickup', 'packaging' => 'no_paperbag', 'payment_preference' => 'transfer'])->assertSessionHasNoErrors();
+        $this->assertSame(['6281200550403', '081277990812', true], [$order->refresh()->buyer_phone, $order->customer_phone, MemberBenefits::numberProven($order)]);
+        // One name, so the title does not call them two people.
+        $this->assertNull($order->otherBuyerLabel());
+    }
+
     public function test_an_approved_change_asks_the_app_before_the_order_is_locked(): void
     {
         // The order link has used up its few numbers; that limit is the customer's, not of the staff who approve.
@@ -436,6 +513,49 @@ class OrderBuyerTest extends TestCase
         $own = $create(null);
         $link($own, ['customer_name' => 'UJI Pemesan Sintetis', 'customer_phone' => self::BUYER]);
         $this->assertSame([false, true], [$own->refresh()->hasOtherBuyer(), MemberBenefits::numberProven($own)]);
+    }
+
+    public function test_a_chosen_customer_with_a_new_number_is_reached_on_that_one(): void
+    {
+        $this->v2Order(null);
+        $siti = Customer::create(['name' => 'UJI Siti', 'phone' => '6281200550403']);
+        $create = fn (?array $recipient): OnlineOrder => app(CreateOnlineOrder::class)->handle($this->staff, $this->orderLines, $recipient, null, ['customer_id' => $siti->id])[0];
+        $link = function (OnlineOrder $order, string $name, string $phone): OnlineOrder {
+            $this->post(route('orders.customer.submit', $order->customer_token_encrypted), ['customer_name' => $name, 'customer_phone' => $phone,
+                'fulfillment' => 'pickup', 'packaging' => 'no_paperbag', 'payment_preference' => 'transfer'])->assertSessionHasNoErrors();
+
+            return $order->refresh();
+        };
+        $check = function (OnlineOrder $order, bool $proven) use ($siti): void {
+            $this->assertSame([null, '081277990812', $siti->id, $proven], [$order->buyer_phone, $order->buyerPhone(), $order->customer_id, MemberBenefits::numberProven($order)]);
+        };
+
+        // Staff type it with her own name: only the new number is asked about at the App.
+        $check($create(['customer_name' => 'uji siti', 'customer_phone' => '081277990812', 'fulfillment' => 'pickup', 'packaging' => 'paperbag']), true);
+        $this->assertSame(['6281277990812'], $this->asked);
+        // She types it on the link, where a number proves nothing; or staff do in Data penerima.
+        $check($link($create(null), 'UJI Siti Aminah', '081277990812'), false);
+        $order = $create(null);
+        $check(app(OnlineOrderDetails::class)->updateByAdmin($order, $order->revision, $this->staff, ['customer_name' => 'UJI Siti', 'customer_phone' => '081277990812']), true);
+
+        // Another name is another person, also with a number that looks like hers.
+        foreach (['081277990812', '081200550404'] as $phone) {
+            $gift = $link($create(null), 'UJI Orang Lain', $phone);
+            $this->assertSame(['6281200550403', $phone, true], [$gift->buyer_phone, $gift->customer_phone, MemberBenefits::numberProven($gift)]);
+        }
+        // Matched with the chat, or with her points on the order: the number stays hers.
+        $order = $create(null);
+        $matched = app(OnlineOrderDetails::class)->setBuyer($order, $order->revision, $this->staff, 'UJI Siti', '081200550403');
+        $this->assertSame('6281200550403', $link($matched, 'UJI Siti', '081277990812')->buyer_phone);
+        $member = Customer::create(['name' => 'UJI Pemesan Sintetis', 'phone' => self::BUYER_DIGITS]);
+        $order = app(CreateOnlineOrder::class)->handle($this->staff, $this->orderLines, null, null, ['customer_id' => $member->id])[0];
+        $this->actingAs($this->staff)->post(route('admin.orders.v2.member-redemption', $order), ['revision' => $order->revision, 'points' => 40])->assertSessionHas('order_notice.type', 'success');
+        $this->assertSame(self::BUYER_DIGITS, $link($order->refresh(), 'UJI Pemesan Sintetis', '081277990812')->buyer_phone);
+
+        // The first order model knows one person only.
+        config(['orders.v2_enabled' => false]);
+        $first = $create(['customer_name' => 'UJI Orang Lain', 'customer_phone' => '081277990812', 'fulfillment' => 'pickup', 'packaging' => 'no_paperbag']);
+        $this->assertSame([false, null, $siti->id], [$first->isV2(), $first->buyer_phone, $first->customer_id]);
     }
 
     public function test_the_order_belongs_to_the_buyers_customer_record(): void
@@ -501,6 +621,34 @@ class OrderBuyerTest extends TestCase
         app(AnonymizeCustomer::class)->handle($recipient, $this->orderOwner);
         $this->assertSame([AnonymizeCustomer::NAME, 'Pelanggan baru tersimpan'], $order->events()->where('kind', 'customer_linked')->pluck('note')->all());
         $this->assertSame([self::BUYER_DIGITS, 'UJI Pemesan Sintetis'], [$order->refresh()->buyer_phone, $order->customer->name]);
+    }
+
+    public function test_removing_one_of_two_customers_with_the_same_number_leaves_the_others_order(): void
+    {
+        $this->v2Order(null);
+        [$father, $mother, $moved] = array_map(fn (array $row) => Customer::create($row), [
+            ['name' => 'UJI Bapak', 'phone' => self::BUYER_DIGITS], ['name' => 'UJI Ibu', 'phone' => self::BUYER_DIGITS], ['name' => 'UJI Zaki', 'phone' => '6281277990812'],
+        ]);
+        $gift = function (Customer $chosen): OnlineOrder {
+            $order = app(CreateOnlineOrder::class)->handle($this->staff, $this->orderLines, ['customer_name' => 'UJI Penerima Sintetis', 'customer_phone' => self::RECIPIENT,
+                'fulfillment' => 'pickup', 'packaging' => 'no_paperbag'], null, ['customer_id' => $chosen->id])[0];
+            $this->assertSame(self::BUYER_DIGITS, $order->buyer_phone);
+            $order->forceFill(['lifecycle' => 'completed', 'stage' => OnlineOrder::STAGE_COMPLETED, 'closed_at' => now()])->save();
+
+            return $order;
+        };
+        $hers = $gift($mother);
+        $his = $gift($father);
+        // Staff moved this one to a customer with another number: the number on it is still the father's.
+        $elsewhere = $gift($father);
+        $elsewhere = app(OnlineOrderCustomers::class)->link($elsewhere, $elsewhere->revision, $this->staff, $moved->id);
+
+        app(AnonymizeCustomer::class)->handle($father, $this->orderOwner);
+        $this->assertSame([self::BUYER_DIGITS, 'UJI Ibu', self::RECIPIENT], [$hers->refresh()->buyer_phone, $hers->buyer_name, $hers->customer_phone]);
+        $this->assertSame([null, null], [$his->refresh()->buyer_phone, $elsewhere->refresh()->buyer_phone]);
+        // The history never named who was chosen.
+        $this->assertSame([OnlineOrderCustomers::CHOSEN], $hers->events()->where('kind', 'customer_linked')->pluck('note')->all());
+        $this->assertSame([], $elsewhere->events()->where('note', 'like', '%Zaki%')->orWhere('note', 'like', '%Bapak%')->pluck('note')->all());
     }
 
     /** An order staff made for the buyer from the chat, sent to somebody else. */
@@ -579,6 +727,12 @@ class OrderBuyerTest extends TestCase
 
             return Http::response(['data' => ['points' => $body['points'], 'points_discount' => $body['points'] * 250, 'vouchers' => [], 'voucher_discount' => 0,
                 'discount' => $body['points'] * 250, 'balance_after' => 200 - $body['points']]]);
+        }
+
+        if (str_ends_with($request->url(), '/member-redemption') && $request->method() === 'DELETE') {
+            $this->held = 0;
+
+            return Http::response(['data' => ['released' => true, 'balance_after' => 200]]);
         }
 
         return Http::response('', 503);

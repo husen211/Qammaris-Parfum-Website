@@ -25,6 +25,9 @@ use Illuminate\Support\Str;
  */
 class OnlineOrderCustomers
 {
+    /** History note when staff pick a saved customer, without the name (`RememberCustomer::CREATED`). */
+    public const CHOSEN = 'Dipilih dari pelanggan tersimpan';
+
     /** @return Collection<int, Customer> existing customers with this WhatsApp number (may be several) */
     public function matches(?string $phone): Collection
     {
@@ -52,7 +55,7 @@ class OnlineOrderCustomers
             // A saved address belongs to the previous customer; the order keeps its own copied address.
             $order->customer_address_id = null;
             $order->customer_id = $customer->id;
-            $this->event($order, $actor, 'customer_linked', $customer->name);
+            $this->event($order, $actor, 'customer_linked', $customerId === null ? RememberCustomer::CREATED : self::CHOSEN);
         });
     }
 

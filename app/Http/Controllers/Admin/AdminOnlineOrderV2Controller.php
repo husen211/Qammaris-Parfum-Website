@@ -191,7 +191,7 @@ class AdminOnlineOrderV2Controller extends Controller
 
     public function updateDetails(OnlineOrderV2DetailsRequest $request, OnlineOrder $order): RedirectResponse
     {
-        return $this->attempt($order, 'detail', fn () => $this->details->updateByAdmin($order, (int) $request->validated('revision'), $request->user(), $request->safe()->except('revision')), 'Detail pesanan disimpan.');
+        return $this->attempt($order, 'detail', fn () => $this->details->updateByAdmin($order, (int) $request->validated('revision'), $request->user(), $request->safe()->except('revision')), $this->saved($order, 'Detail pesanan disimpan.'));
     }
 
     /**
@@ -215,9 +215,7 @@ class AdminOnlineOrderV2Controller extends Controller
 
         return $this->attempt($order, $matched ? 'poin-member' : 'pemesan',
             fn () => $this->details->setBuyer($order, (int) $data['revision'], $request->user(), $data['buyer_name'] ?? null, $data['buyer_phone'] ?? null),
-            // PAPERBAG-01: a member as the buyer can make the paperbag free, so the total moves with them.
-            fn (OnlineOrder $saved) => ($matched ? 'Nomor pemesan cocok.' : 'Pemesan disimpan.')
-                .($order->packaging_benefit === null && $saved->packaging_benefit !== null ? ' Paperbag gratis.' : ''));
+            $this->saved($order, $matched ? 'Nomor pemesan cocok.' : 'Pemesan disimpan.'));
     }
 
     public function regenerateCustomerLink(Request $request, OnlineOrder $order): RedirectResponse
@@ -702,7 +700,7 @@ class AdminOnlineOrderV2Controller extends Controller
         return $this->attempt($order, 'perubahan', fn () => $decision === 'approve'
             ? $this->changeRequests->approve($order, (int) $data['revision'], $request->user(), $changeRequest, $data['note'] ?? null)
             : $this->changeRequests->reject($order, (int) $data['revision'], $request->user(), $changeRequest, (string) ($data['note'] ?? '')),
-            $decision === 'approve' ? 'Perubahan diterapkan ke pesanan.' : 'Permintaan perubahan ditolak.');
+            $decision === 'approve' ? $this->saved($order, 'Perubahan diterapkan ke pesanan.') : 'Permintaan perubahan ditolak.');
     }
 
     /** Super Admin money panel (also used for legacy orders that need reconciliation). */
@@ -755,6 +753,12 @@ class AdminOnlineOrderV2Controller extends Controller
         }
 
         return redirect()->to($target)->with('order_notice', $notice('success', is_string($success) ? $success : $success($result)));
+    }
+
+    /** PAPERBAG-01: a member as the buyer can make the paperbag free. The total then drops, so the notice says it. */
+    private function saved(OnlineOrder $before, string $message): Closure
+    {
+        return fn (OnlineOrder $saved): string => $message.($before->packaging_benefit === null && $saved->packaging_benefit !== null ? ' Paperbag gratis.' : '');
     }
 
     private const COST_RULES = ['cost_amount' => ['nullable', 'string', 'max:15'], 'cost_payer' => ['nullable', 'string', 'max:70']];

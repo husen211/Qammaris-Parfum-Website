@@ -235,6 +235,9 @@ class MemberRedemptions
      */
     private function intend(OnlineOrder $order, int $revision, User $actor, array $intent, \Closure $refusal): OnlineOrder
     {
+        // PAPERBAG-01: other goods after discounts can make the paperbag free. The App is asked before the order is locked.
+        app(MemberBenefits::class)->primePaperbag($order);
+
         return $this->mutateV2($order, $revision, $actor, function (OnlineOrder $order) use ($intent, $refusal, $actor): bool {
             if (($reason = $refusal($order)) !== null) {
                 throw new InvalidOrderTransition($reason);

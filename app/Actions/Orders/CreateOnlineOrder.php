@@ -44,7 +44,8 @@ class CreateOnlineOrder
         }
         $this->rejectRepeatedSubmission($actor, $submissionToken);
         // PAPERBAG-01: the App is asked before the order is written; inside, the answer comes from the cache.
-        app(MemberBenefits::class)->primePaperbag(new OnlineOrder, ($customer ?? []) + ['buyer_phone' => Customer::whereKey($options['customer_id'] ?? null)->value('phone')]);
+        $buyer = Customer::find($options['customer_id'] ?? null);
+        app(MemberBenefits::class)->primePaperbag(new OnlineOrder($buyer ? self::buyer($buyer) : []), $customer ?? []);
 
         try {
             return $this->create($actor, $lines, $customer, $submissionToken, $options);
@@ -116,15 +117,17 @@ class CreateOnlineOrder
             if ($repeatCustomer !== null) {
                 $order->customer_id = $repeatCustomer->id;
                 // MEMBER-03: the chosen customer ordered. The recipient, typed now or on the link, can be someone else.
-                $order->fill(['buyer_name' => $repeatCustomer->name, 'buyer_phone' => $repeatCustomer->phone]);
+                if ($order->isV2()) {
+                    $order->fill(self::buyer($repeatCustomer));
+                }
                 $order->customer_address_id = $address?->id;
                 $address?->forceFill(['last_used_at' => now()])->save();
                 $order->save();
-                $order->events()->create(['kind' => 'customer_linked', 'stage' => $order->stage, 'actor_type' => 'admin', 'actor_user_id' => $actor->id, 'note' => Str::limit($repeatCustomer->name, 197)]);
+                $order->events()->create(['kind' => 'customer_linked', 'stage' => $order->stage, 'actor_type' => 'admin', 'actor_user_id' => $actor->id, 'note' => OnlineOrderCustomers::CHOSEN]);
             }
 
             if ($customer !== null) {
-                $order->fill($customer);
+                MemberBenefits::changeRecipient($order, $customer);
                 app(MemberBenefits::class)->pricePaperbag($order);
                 $order->save();
                 // Complete details from the admin mean the customer never has to open the form.
@@ -267,6 +270,12 @@ class CreateOnlineOrder
             'weight_grams' => $variant->weight_grams,
             'stock_checked' => $stockChecked,
         ]);
+    }
+
+    /** @return array{buyer_name: string, buyer_phone: string} */
+    private static function buyer(Customer $customer): array
+    {
+        return ['buyer_name' => $customer->name, 'buyer_phone' => $customer->phone];
     }
 
     /** @return array{0: ?Customer, 1: ?CustomerAddress} */
