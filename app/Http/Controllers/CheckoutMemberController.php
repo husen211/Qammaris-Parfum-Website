@@ -13,7 +13,7 @@ class CheckoutMemberController extends Controller
 
     public function start(Request $request): JsonResponse
     {
-        return $this->answer($this->member->start($request->input('token'), $request->boolean('fresh'), $request->input('draft')));
+        return $this->answer($this->member->start($request->input('token'), $request->boolean('fresh')));
     }
 
     public function status(Request $request): JsonResponse
@@ -21,8 +21,14 @@ class CheckoutMemberController extends Controller
         return $this->answer($this->member->status($request->input('token')));
     }
 
-    private function answer(array $state): JsonResponse
+    /** The form as it is now, for a page that is loaded again. */
+    public function keep(Request $request): JsonResponse
     {
-        return response()->json($state)->header('Cache-Control', 'no-store, private');
+        return $this->answer(['kept' => CheckoutMember::keep($request->input('token'), $request->input('draft'))]);
+    }
+
+    private function answer(array $data): JsonResponse
+    {
+        return response()->json($data)->header('Cache-Control', 'no-store, private');
     }
 }

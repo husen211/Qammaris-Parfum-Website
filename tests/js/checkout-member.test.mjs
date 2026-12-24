@@ -52,12 +52,13 @@ test('a second stamp voucher replaces the first; tier vouchers go together', () 
     assert.deepEqual(pickVoucher(vouchers, ['tier-1'], 'tier-1', true), ['tier-1']);
 });
 
-test('a voucher the goods do not reach says from what amount, together with the ones picked', () => {
+test('a voucher the goods do not reach says from what amount, its own or together with the ones picked', () => {
     const vouchers = [stampA, stampB, tier(1, 250000)];
     assert.equal(blockedBy(250000, vouchers, [], stampA), '');
     assert.equal(blockedBy(250000, vouchers, [], stampB), `Min. belanja ${rp(300000)}`);
     assert.equal(blockedBy(300000, vouchers, ['stamp-a'], stampB), '', 'the first stamp voucher makes room');
-    assert.equal(blockedBy(400000, vouchers, ['stamp-b'], vouchers[2]), `Min. belanja ${rp(550000)}`);
+    assert.equal(blockedBy(249999, vouchers, ['stamp-a'], vouchers[2]), `Min. belanja ${rp(250000)}`, 'its own first: unticking the other would not help');
+    assert.equal(blockedBy(400000, vouchers, ['stamp-b'], vouchers[2]), `Kalau digabung, min. belanja ${rp(550000)}`);
     assert.equal(blockedBy(550000, vouchers, ['stamp-b'], vouchers[2]), '');
     assert.equal(blockedBy(100000, vouchers, ['stamp-b'], stampB), '', 'a picked one can always be unticked');
 });
@@ -88,7 +89,8 @@ test('the proven number is the recipient\'s own, however it was typed, or anothe
     for (const same of ['812 3450 0004', '0812-3450-0004', '+6281234500004', '6281234500004']) assert.equal(ordersForAnother('6281234500004', same), false);
     assert.equal(ordersForAnother('6281234500004', '812 0000 0202'), true);
     assert.equal(ordersForAnother('6281234500004', ''), true);
-    assert.equal(withoutPrefix('0812-3450-0004'), '812-3450-0004');
+    assert.equal(withoutPrefix('+6281234500004'), '812 3450 0004', 'the field shows +62 in front');
+    assert.equal(withoutPrefix('+14155550100'), '+14155550100');
 });
 
 test('the draft holds what was typed, without the keys of this page', () => {

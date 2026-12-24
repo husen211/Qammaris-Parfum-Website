@@ -1,6 +1,7 @@
 {{--
     ORD-30: recipient name and phone of the checkout. The phone field shows "+62" in front; 812…, 08…, 62… and +62…
-    are all accepted, and the server turns 812… into +62812… (CheckoutRequest::phone) before its usual check.
+    are all accepted, and the server turns 812… into +62812… (CheckoutRequest::phone) before its usual check. Filled in
+    again, that "+62" is not repeated in the field.
     MEMBER-03 (Owner 2026-12-24): one form for the recipient. "Kirim ke orang lain" adds the customer's own number, the only
     thing asked twice; without the tick the recipient is the customer.
 --}}
@@ -8,6 +9,7 @@
     $recipientField = 'mt-2 min-h-12 w-full border border-gray-300 bg-white px-3 py-3 text-base text-brand-black placeholder:text-gray-400 focus:border-brand-black focus:outline-none focus:ring-1 focus:ring-brand-black aria-[invalid=true]:border-red-700';
     // Owner 2026-12-07: one small icon per field, inside the input on the left.
     $fieldIcon = 'pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-500';
+    $afterPrefix = fn (string $field): string => \Illuminate\Support\Str::chopStart((string) old($field), '+62');
 @endphp
 <div>
     <label for="customer_name" class="block text-sm font-medium text-brand-black">Nama penerima <span aria-hidden="true">*</span></label>
@@ -21,7 +23,7 @@
     <label for="customer_phone" class="block text-sm font-medium text-brand-black">Nomor HP penerima <span aria-hidden="true">*</span></label>
     <div class="mt-2 flex">
         <span aria-hidden="true" class="flex min-h-12 shrink-0 items-center gap-2 border border-r-0 border-gray-300 bg-[#FAF8F3] px-3 text-base text-gray-700"><x-icon name="phone" class="h-5 w-5 text-gray-500" />+62</span>
-        <input id="customer_phone" name="customer_phone" type="tel" inputmode="tel" value="{{ old('customer_phone') }}" required maxlength="25" autocomplete="tel" placeholder="812 xxxx xxxx"
+        <input id="customer_phone" name="customer_phone" type="tel" inputmode="tel" value="{{ $afterPrefix('customer_phone') }}" required maxlength="25" autocomplete="tel" placeholder="812 xxxx xxxx"
             aria-describedby="phone-help{{ $errors->has('customer_phone') ? ' customer_phone-error' : '' }}" aria-invalid="{{ $errors->has('customer_phone') ? 'true' : 'false' }}"
             class="{{ str_replace('mt-2 ', '', $recipientField) }} min-w-0 flex-1 focus:relative">
     </div>
@@ -39,7 +41,7 @@
         <label for="buyer_phone" class="block text-sm font-medium text-brand-black">Nomor WhatsApp Anda <span aria-hidden="true">*</span></label>
         <div class="mt-2 flex">
             <span aria-hidden="true" class="flex min-h-12 shrink-0 items-center gap-2 border border-r-0 border-gray-300 bg-[#FAF8F3] px-3 text-base text-gray-700"><x-icon name="whatsapp" class="h-5 w-5 text-gray-500" />+62</span>
-            <input id="buyer_phone" name="buyer_phone" type="tel" inputmode="tel" value="{{ old('buyer_phone') }}" @required(old('other_buyer')) maxlength="25" autocomplete="section-buyer tel" placeholder="812 xxxx xxxx"
+            <input id="buyer_phone" name="buyer_phone" type="tel" inputmode="tel" value="{{ $afterPrefix('buyer_phone') }}" @required(old('other_buyer')) maxlength="25" autocomplete="section-buyer tel" placeholder="812 xxxx xxxx"
                 @error('buyer_phone') aria-describedby="buyer_phone-error" @enderror aria-invalid="{{ $errors->has('buyer_phone') ? 'true' : 'false' }}"
                 class="{{ str_replace('mt-2 ', '', $recipientField) }} min-w-0 flex-1 read-only:bg-gray-100 read-only:text-gray-600 focus:relative">
         </div>

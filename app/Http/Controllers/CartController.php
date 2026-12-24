@@ -191,9 +191,9 @@ class CartController extends Controller
                 $checkoutKey = (string) Str::uuid();
                 session(['checkout_key' => $checkoutKey]);
             }
-            // MEMBER-03: the phone dropped this page while WhatsApp was open: it comes back as it was, on step 2.
+            // MEMBER-03: the phone dropped this page while WhatsApp was open: it comes back as it was.
             if (! session()->hasOldInput() && ($draft = CheckoutMember::draft($checkoutKey))) {
-                session()->now('_old_input', $draft + ['checkout_step' => 2]);
+                session()->now('_old_input', $draft);
             }
         }
         $subtotal = Rupiah::sum(array_column($items, 'line_total'));

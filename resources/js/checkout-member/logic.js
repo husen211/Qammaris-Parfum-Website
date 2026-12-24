@@ -1,6 +1,6 @@
 // MEMBER-03: the pure parts of "Pakai poin" on the checkout's step 2 (tests/js/checkout-member.test.mjs).
 import { formatRupiah } from '../checkout-shipping/logic.js';
-import { numberKey } from '../checkout-steps/logic.js';
+import { numberKey, phoneText } from '../checkout-steps/logic.js';
 
 /**
  * What the card shows for the server's answer. `tapped` is the code this tab opened WhatsApp with: that code still waits for its
@@ -59,8 +59,9 @@ export function blockedBy(goods, vouchers, picked, voucher) {
     const together = chosen(vouchers, pickVoucher(vouchers, picked, voucher.id, true));
     const most = MAX_VOUCHERS[voucher.kind] ?? 0;
     if (together.filter((one) => one.kind === voucher.kind).length > most) return `Maks. ${most} voucher`;
+    if (!reaches(goods, [voucher])) return `Min. belanja ${formatRupiah(voucher.min_spend)}`;
 
-    return reaches(goods, together) ? '' : `Min. belanja ${formatRupiah(sum(together.map((one) => one.min_spend)))}`;
+    return reaches(goods, together) ? '' : `Kalau digabung, min. belanja ${formatRupiah(sum(together.map((one) => one.min_spend)))}`;
 }
 
 /** The picks of an earlier try that this wallet and these goods still allow. */
@@ -81,10 +82,10 @@ export function savings(goods, { points, vouchers }, picked, usesPoints) {
 /** A proven number that is not the recipient's: the customer orders for someone else ("Kirim ke orang lain"). */
 export const ordersForAnother = (proven, recipient) => numberKey(proven) !== numberKey(recipient);
 
-/** 0812-3456-7890 for a field that already shows "+62" in front. */
-export const withoutPrefix = (phoneText) => String(phoneText).replace(/^0/, '');
+/** The number for a field that already shows "+62" in front. */
+export const withoutPrefix = (number) => phoneText(number).replace(/^\+62 /, '');
 
-/** Everything typed in the form, for the page a phone dropped while WhatsApp was open; `vouchers[]` becomes a list. */
+/** Everything typed in the form, for a page that is loaded again; `vouchers[]` becomes a list. */
 export function draftOf(entries) {
     const draft = {};
     for (const [name, value] of entries) {

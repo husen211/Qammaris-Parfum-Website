@@ -81,8 +81,7 @@ class CheckoutMemberOrderTest extends TestCase
         foreach (['0800 0000 0501', '+62 800-0000-0501', '6280000000501', '8000 0000 501'] as $index => $typed) {
             $token = $index === 0 ? $this->token : $this->openCheckout([$this->variant => 1])['token'];
             $this->prove($token, self::MEMBER);
-            // "Kirim ke orang lain" with a third number changes nothing: the proven one ordered.
-            $this->pesan(['customer_phone' => $typed, 'points' => 10, 'other_buyer' => '1', 'buyer_phone' => '0800 0000 0999'])->assertSessionHasNoErrors();
+            $this->pesan(['customer_phone' => $typed, 'points' => 10] + ($index === 3 ? ['other_buyer' => '1', 'buyer_phone' => '0800 0000 0501'] : []))->assertSessionHasNoErrors();
             $given = RecordingCreateOnlineOrder::$details[$index];
             $this->assertSame([null, 10, 2500], [$given['buyer_phone'], $given['member']['points'], $given['member']['discount']], $typed);
         }
@@ -121,6 +120,22 @@ class CheckoutMemberOrderTest extends TestCase
         $this->prove($this->openCheckout([$this->variant => 1])['token'], '6281299990000');
         $this->pesan()->assertSessionHasNoErrors();
         $this->assertSame(['6281299990000', null], [RecordingCreateOnlineOrder::$details[4]['buyer_phone'], RecordingCreateOnlineOrder::$details[4]['member']['name']]);
+    }
+
+    public function test_an_order_for_another_buyer_goes_without_the_proven_number(): void
+    {
+        // "Ganti nomor" whose request was lost, or another tab: the page names who was typed, the server still has the old number.
+        $this->prove($this->token, self::MEMBER);
+        $this->asked = [];
+        $other = ['other_buyer' => '1', 'buyer_phone' => '0800 0000 0202'];
+        foreach ([['points' => 10], ['vouchers' => [self::STAMP]]] as $picked) {
+            $this->assertRefusedOnStepTwo($this->pesan($picked + $other), 'Poin atau voucher berubah. Periksa lagi.', $picked);
+        }
+        $this->assertRefusedOnStepTwo($this->pesan(['points' => 10, 'other_buyer' => null]), 'Poin atau voucher berubah. Periksa lagi.', ['points' => 10]);
+        $this->pesan(['points' => 0] + $other)->assertSessionHasNoErrors();
+        $given = RecordingCreateOnlineOrder::$details[0];
+        $this->assertSame(['080000000202', null, 0], [$given['buyer_phone'], $given['member'], $this->askedFor('POST /members/wallet')]);
+        $this->assertNull(OnlineOrder::sole()->member_phone_proof);
     }
 
     public function test_without_a_proven_number_the_typed_buyer_counts_and_the_app_is_not_asked(): void
@@ -191,6 +206,17 @@ class CheckoutMemberOrderTest extends TestCase
         $this->assertRefusedOnStepTwo($this->pesan($picked), 'Poin atau voucher berubah. Periksa lagi.', $picked);
     }
 
+    public function test_after_a_refusal_the_card_shows_the_wallet_that_was_read_for_the_order(): void
+    {
+        $this->prove($this->token, self::MEMBER);
+        $this->wallets[self::MEMBER]['points']['balance'] = 120;
+        $this->memberStatus($this->token)->assertJson(['points' => ['balance' => 149]]);
+        $this->assertRefusedOnStepTwo($this->pesan(['points' => 149]), 'Poin atau voucher berubah. Periksa lagi.', ['points' => 149]);
+        $this->memberStatus($this->token)->assertJson(['points' => ['balance' => 120]]);
+        $this->pesan(['points' => 120])->assertSessionHasNoErrors();
+        $this->assertSame(120, RecordingCreateOnlineOrder::$details[0]['member']['points']);
+    }
+
     public function test_as_many_points_as_the_goods_leave_are_accepted(): void
     {
         $this->wallets[self::MEMBER]['points']['balance'] = 5000;
@@ -253,17 +279,18 @@ class CheckoutMemberOrderTest extends TestCase
             ->assertSessionHas('error', 'Harga produk berubah. Periksa ringkasan terbaru, lalu kirim lagi.');
         $this->assertSame([10, null], [session()->getOldInput('points'), session()->getOldInput('checkout_step')]);
 
-        // Points were switched off after the page showed them, at the site or by the Owner at the App: no order at a price the
-        // customer did not see.
-        RecordingCreateOnlineOrder::$instead = null;
+    }
+
+    public function test_points_that_were_switched_off_meanwhile_make_no_order_at_a_price_nobody_saw(): void
+    {
+        $this->prove($this->token, self::MEMBER);
         $off = 'Poin tidak bisa dipakai sekarang. Periksa total, lalu pesan lagi.';
         config(['orders.member_redeem.enabled' => false]);
-        $this->pesan(['points' => 10])->assertSessionHas('error', $off);
+        $this->assertRefusedOnStepTwo($this->pesan(['points' => 10]), $off, ['points' => 10]);
         config(['orders.member_redeem.enabled' => true]);
         $this->offersCodes = false;
         $this->travel(61)->seconds();
-        $this->pesan(['points' => 10])->assertSessionHas('error', $off);
-        $this->assertSame(0, OnlineOrder::count());
+        $this->assertRefusedOnStepTwo($this->pesan(['points' => 10]), $off, ['points' => 10]);
 
         // Without points the order goes on, for the same buyer.
         $this->pesan(['points' => 0])->assertSessionHasNoErrors()->assertSessionMissing('error');
@@ -331,11 +358,11 @@ class CheckoutMemberOrderTest extends TestCase
         $this->pesan(['customer_phone' => '0800 0000 0501', 'shipping_option' => $gold['id']] + $delivery)->assertSessionHas('error', 'Nomor HP atau daerah berubah. Pilih kurir lagi.');
         $this->assertSame(0, OnlineOrder::count());
 
-        // Ganti nomor: the Gold member buys for somebody else, whatever number was typed for the buyer.
-        $this->chat($this->startMember($this->token, ['fresh' => true])->json('code'), self::MEMBER);
+        // Ganti nomor: the Gold member buys for somebody else.
+        $this->chat($this->startMember($this->token, fresh: true)->json('code'), self::MEMBER);
         $this->travel(2)->seconds();
         $this->memberStatus($this->token)->assertJson(['state' => 'member']);
-        $this->pesan(['shipping_option' => $gold['id'], 'other_buyer' => '1', 'buyer_phone' => '0800 0000 0999'] + $delivery)->assertSessionHasNoErrors()->assertSessionMissing('error');
+        $this->pesan(['shipping_option' => $gold['id']] + $delivery)->assertSessionHasNoErrors()->assertSessionMissing('error');
         $order = OnlineOrder::sole();
         $this->assertSame(['0.00', self::MEMBER, 'gold'], [$order->shipping_fee, $order->buyerPhone(), $order->shipping_quote['benefit']['tier']]);
     }
@@ -354,7 +381,7 @@ class CheckoutMemberOrderTest extends TestCase
         $this->assertSame('Benefit Gold', $this->postJson(route('cart.checkout.paperbag'), ['phone' => '0800 0000 0501'])->json('benefit'));
 
         // Dropped again, it is a typed number like any other.
-        $this->startMember($this->token, ['fresh' => true]);
+        $this->startMember($this->token, fresh: true);
         $this->assertFalse($benefits->checkoutMayAsk('0800 0000 0501', $key));
     }
 

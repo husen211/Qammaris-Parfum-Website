@@ -82,6 +82,7 @@ Route::prefix('cart')->name('cart.')->group(function () {
     Route::withoutMiddleware('web')->group(function () {
         Route::post('/checkout/poin', [CheckoutMemberController::class, 'start'])->middleware('throttle:checkout-member')->name('checkout.member');
         Route::post('/checkout/poin/status', [CheckoutMemberController::class, 'status'])->middleware('throttle:checkout-member-status')->name('checkout.member.status');
+        Route::post('/checkout/poin/isian', [CheckoutMemberController::class, 'keep'])->middleware('throttle:checkout-member-keep')->name('checkout.member.keep');
     });
     // cart data for drawer
     Route::get('/data', [CartController::class, 'getCartData'])->name('data');

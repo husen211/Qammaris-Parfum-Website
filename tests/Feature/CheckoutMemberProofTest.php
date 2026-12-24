@@ -208,7 +208,7 @@ class CheckoutMemberProofTest extends TestCase
     {
         $token = $this->token();
         $this->assertSame('member', $this->prove($token, self::MEMBER)['state']);
-        $new = $this->startMember($token, ['fresh' => true])->assertJson(['state' => 'waiting'])->json('code');
+        $new = $this->startMember($token, fresh: true)->assertJson(['state' => 'waiting'])->json('code');
         $this->travel(2)->seconds();
         $this->memberStatus($token)->assertJson(['state' => 'waiting', 'code' => $new]);
         $this->assertNull(CheckoutMember::proven(session('checkout_key')));
@@ -219,7 +219,7 @@ class CheckoutMemberProofTest extends TestCase
 
         // Also when the App cannot make another code: the customer did not want that number any more.
         $this->appFails = fn () => throw new ConnectionException('timed out');
-        $this->startMember($token, ['fresh' => true])->assertExactJson(['state' => 'unavailable']);
+        $this->startMember($token, fresh: true)->assertExactJson(['state' => 'unavailable']);
         $this->assertNull(CheckoutMember::proven(session('checkout_key')));
         $this->appFails = null;
         $this->memberStatus($token)->assertExactJson(['state' => 'ready']);
@@ -229,11 +229,11 @@ class CheckoutMemberProofTest extends TestCase
     {
         $token = $this->token();
         $old = $this->startMember($token)->json('code');
-        $new = $this->startMember($token, ['fresh' => true])->json('code');
+        $new = $this->startMember($token, fresh: true)->json('code');
         $this->assertNotSame($old, $new);
-        $this->assertSame($new, $this->startMember($token, ['fresh' => true])->json('code'));
+        $this->assertSame($new, $this->startMember($token, fresh: true)->json('code'));
         $this->travel(11)->seconds();
-        $this->assertNotSame($new, $this->startMember($token, ['fresh' => true])->json('code'));
+        $this->assertNotSame($new, $this->startMember($token, fresh: true)->json('code'));
     }
 
     public function test_a_question_that_was_under_way_does_not_bring_back_the_old_number(): void
@@ -244,7 +244,7 @@ class CheckoutMemberProofTest extends TestCase
         $new = null;
         // While the App says "yes, sent by the member", the customer presses "Kirim ulang" in another tab.
         $this->whileAsked = function () use ($token, &$new): void {
-            $new = $this->startMember($token, ['fresh' => true])->json('code');
+            $new = $this->startMember($token, fresh: true)->json('code');
         };
         $this->memberStatus($token)->assertJson(['state' => 'waiting', 'code' => $new]);
         $this->assertNull(CheckoutMember::proven(session('checkout_key')));
@@ -254,7 +254,7 @@ class CheckoutMemberProofTest extends TestCase
         $this->travel(11)->seconds();
         $this->whileAsked = function () use ($token): void {
             $this->appFails = fn () => throw new ConnectionException('timed out');
-            $this->startMember($token, ['fresh' => true])->assertExactJson(['state' => 'unavailable']);
+            $this->startMember($token, fresh: true)->assertExactJson(['state' => 'unavailable']);
             $this->appFails = null;
         };
         $this->memberStatus($token)->assertExactJson(['state' => 'ready']);
@@ -364,7 +364,7 @@ class CheckoutMemberProofTest extends TestCase
     {
         $token = $this->token();
         $this->assertSame(['state' => 'not_member', 'phone' => '6281299990000', 'phone_text' => '0812-9999-0000'], $this->prove($token, '6281299990000'));
-        $this->chat($this->startMember($token, ['fresh' => true])->json('code'), '14155550100');
+        $this->chat($this->startMember($token, fresh: true)->json('code'), '14155550100');
         $this->travel(2)->seconds();
         $this->memberStatus($token)->assertExactJson(['state' => 'not_member', 'phone' => '14155550100', 'phone_text' => '+14155550100']);
         // Debt from a returned order is nothing to use, not a negative number.

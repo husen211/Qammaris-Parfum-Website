@@ -3,7 +3,6 @@
 namespace App\Actions\Orders;
 
 use App\Exceptions\CheckoutMemberRefused;
-use App\Exceptions\OnlineOrderRejected;
 use App\Http\Requests\Cart\CheckoutRequest;
 use App\Models\OnlineOrder;
 use App\Models\StoreInfo;
@@ -30,17 +29,23 @@ use RuntimeException;
  * does.
  *
  * What is known belongs to one checkout (`checkout_key`, a new one after every order) and stays in the cache: the codes with
- * the number that sent one, and what was typed in the form. It is gone once the order is made, or after two hours, and only
- * readable with that key. The page asks without its session (CheckoutMemberController), so it carries a token: the key, signed.
+ * the number that sent one, that number's wallet for a moment, and what is typed in the form. It is gone once the order is made,
+ * or after two hours, and only readable with that key. The page asks without its session (CheckoutMemberController), so it
+ * carries a token: the key, signed.
  */
 class CheckoutMember
 {
-    private const MINUTES = 120;
+    private const SECONDS = 7200;
+
+    /** The card shows one answer of the App about a wallet this long, however often it asks. */
+    private const WALLET_SECONDS = 15;
 
     /** A running code is given again while it is good for more seconds than this. */
     private const CODE_LEFT = 300;
 
     private const OFFERED = 'checkout-member-offered';
+
+    private const CHANGED = 'Poin atau voucher berubah. Periksa lagi.';
 
     public function __construct(private readonly QammarisAppClient $app, private readonly InquiryWhatsApp $whatsapp) {}
 
@@ -55,7 +60,8 @@ class CheckoutMember
      * What the checkout page needs to ask on its own. The App is not asked here, so the page never waits for it.
      *
      * @param  array<string, mixed>  $typed  the old input the page is filled with
-     * @return array{token: string, start: string, status: string, started: bool, picked: array{points: bool, vouchers: list<string>}}|null
+     * @return array{token: string, start: string, status: string, keep: string, offered: bool, started: bool, kept: bool,
+     *                                                                                             picked: array{points: bool, vouchers: list<string>}}|null
      */
     public static function forPage(string $key, array $typed): ?array
     {
@@ -66,14 +72,16 @@ class CheckoutMember
 
         return [
             'token' => self::token($key),
-            'start' => route('cart.checkout.member'), 'status' => route('cart.checkout.member.status'),
-            'started' => self::stored($key, 'proof') !== null,
+            'start' => route('cart.checkout.member'), 'status' => route('cart.checkout.member.status'), 'keep' => route('cart.checkout.member.keep'),
+            // As the App last said: while the Owner's switch is off the page shows nothing of this, whatever happens to its questions.
+            'offered' => Cache::get(self::OFFERED)['offered'] ?? false,
+            'started' => self::stored($key, 'proof') !== null, 'kept' => self::draft($key) !== null,
             // Points are used unless the customer said no (0 was posted).
             'picked' => ['points' => ! is_numeric($points) || $points > 0, 'vouchers' => self::voucherIds($typed['vouchers'] ?? null)],
         ];
     }
 
-    /** @return array<string, string|list<string>>|null what was typed when WhatsApp was opened, for a phone that dropped the page meanwhile */
+    /** @return array<string, string|int|list<string>>|null the form as it was last, for a page that is loaded again */
     public static function draft(string $key): ?array
     {
         return self::stored($key, 'draft');
@@ -87,25 +95,39 @@ class CheckoutMember
 
     public static function forget(string $key): void
     {
-        Cache::forget(self::name($key, 'proof'));
-        Cache::forget(self::name($key, 'draft'));
+        foreach (['proof', 'wallet', 'draft'] as $part) {
+            Cache::forget(self::name($key, $part));
+        }
+    }
+
+    /**
+     * Keeps the form as it is now. A phone may drop the page while WhatsApp is open, and the page sends what changes after that too,
+     * so an older address or choice never comes back.
+     *
+     * @return bool false when nothing is kept for this checkout (any more)
+     */
+    public static function keep(mixed $token, mixed $typed): bool
+    {
+        $key = self::openCheckout($token);
+        if ($key === null || ! is_array($typed)) {
+            return false;
+        }
+        self::store($key, 'draft', self::typed($typed));
+
+        return true;
     }
 
     /**
      * The code to send: the running one, or a new one when it ends within five minutes. `$fresh` ("Ganti nomor", "Kirim ulang")
      * always means a new one, and the number proven so far is forgotten.
      *
-     * @param  mixed  $typed  the form as it is now, kept for a phone that drops the page while WhatsApp is open
      * @return array<string, mixed> the `state` for the card on the page, with what it shows
      */
-    public function start(mixed $token, bool $fresh = false, mixed $typed = null): array
+    public function start(mixed $token, bool $fresh = false): array
     {
         $key = self::openCheckout($token);
         if ($key === null) {
             return ['state' => 'off'];
-        }
-        if (is_array($typed)) {
-            self::store($key, 'draft', self::typed($typed));
         }
         try {
             // One at a time: two starts of one checkout end with the same code.
@@ -132,26 +154,26 @@ class CheckoutMember
     }
 
     /**
-     * Whose order it is and what it uses of the wallet, read again at the moment it is made. The proven number is the buyer,
-     * whatever was typed.
+     * Whose order it is and what it uses of the wallet, read again at the moment it is made. The page names the proven number as
+     * the buyer; an order for another buyer goes without it ("Ganti nomor" whose request was lost, or done in another tab).
      *
      * @param  array<string, mixed>  $details  CheckoutRequest::orderDetails()
      * @param  int  $goods  whole rupiah, without ongkir and paperbag
      * @param  array{points: int, vouchers: list<string>}  $picked
-     * @return array<string, mixed> `$details` with the final `buyer_phone` and `member`: null without a proven number, else
+     * @return array<string, mixed> `$details` with the final `buyer_phone` and `member`: null when that buyer is not proven, else
      *                              array{phone: string, name: ?string, points: int, voucher_ids: list<string>, discount: int}
      *
-     * @throws OnlineOrderRejected when what was picked cannot be used; an order at another price than shown is never made
+     * @throws CheckoutMemberRefused when what was picked cannot be used; an order at another price than shown is never made
      */
     public function forOrder(string $key, array $details, int $goods, array $picked): array
     {
         $uses = $picked['points'] > 0 || $picked['vouchers'] !== [];
         if ($uses && (! self::enabled() || $this->offered() === false)) {
-            throw new OnlineOrderRejected('Poin tidak bisa dipakai sekarang. Periksa total, lalu pesan lagi.');
+            throw new CheckoutMemberRefused('Poin tidak bisa dipakai sekarang. Periksa total, lalu pesan lagi.');
         }
         $phone = self::proven($key);
-        if ($phone === null) {
-            return $uses ? throw new CheckoutMemberRefused('Kirim kode WhatsApp lagi untuk pakai poin.') : ['member' => null] + $details;
+        if ($phone === null || $phone !== PhoneNumber::normalize($details['buyer_phone'] ?? $details['customer_phone'])) {
+            return $uses ? throw new CheckoutMemberRefused($phone === null ? 'Kirim kode WhatsApp lagi untuk pakai poin.' : self::CHANGED) : ['member' => null] + $details;
         }
         $details['buyer_phone'] = PhoneNumber::normalize($details['customer_phone']) === $phone ? null : $phone;
         $details['member'] = ['phone' => $phone, 'name' => null, 'points' => $picked['points'], 'voucher_ids' => $picked['vouchers'], 'discount' => 0];
@@ -160,7 +182,7 @@ class CheckoutMember
             return $details;
         }
         try {
-            $wallet = $this->app->memberWallet($phone);
+            $wallet = $this->wallet($key, $phone, fresh: true);
         } catch (RuntimeException $failure) {
             self::log($failure);
 
@@ -169,7 +191,7 @@ class CheckoutMember
         // As long as a name on an order can be.
         $details['member']['name'] = mb_substr(trim((string) $wallet['name']), 0, 100) ?: null;
         $details['member']['discount'] = self::discount($wallet, $goods, $picked)
-            ?? throw new CheckoutMemberRefused('Poin atau voucher berubah. Periksa lagi.');
+            ?? throw new CheckoutMemberRefused(self::CHANGED);
 
         return $details;
     }
@@ -241,7 +263,7 @@ class CheckoutMember
             return ['state' => $offered ? 'ready' : 'unavailable'];
         }
         if ($record['phone'] !== null) {
-            return $this->member($record['phone']);
+            return $this->member($key, $record['phone']);
         }
         if ($record['state'] === 'expired') {
             return ['state' => 'expired'];
@@ -313,20 +335,30 @@ class CheckoutMember
     }
 
     /** @return array<string, mixed> the wallet of a proven number, as the card shows it */
-    private function member(string $phone): array
+    private function member(string $key, string $phone): array
     {
-        $wallet = $this->app->memberWallet($phone);
-        $number = ['phone' => $phone, 'phone_text' => str_starts_with($phone, '62') ? PhoneNumber::grouped($phone) : '+'.$phone];
+        $wallet = $this->wallet($key, $phone);
         if (! $wallet['member']) {
-            return ['state' => 'not_member'] + $number;
+            return ['state' => 'not_member', 'phone' => $phone];
         }
 
-        return ['state' => 'member'] + $number + [
-            'name' => $wallet['name'],
+        return [
+            'state' => 'member', 'phone' => $phone, 'name' => $wallet['name'],
             'tier' => config('orders.member_benefits.tiers')[$wallet['tier']] ?? null,
             'points' => ['balance' => max(0, $wallet['points']['balance']), 'rupiah' => QammarisAppClient::RUPIAH_PER_POINT],
             'vouchers' => self::vouchers($wallet['vouchers']),
         ];
+    }
+
+    /** @return array<string, mixed> QammarisAppClient::memberWallet(); `$fresh` asks again, and is what the card shows next */
+    private function wallet(string $key, string $phone, bool $fresh = false): array
+    {
+        $known = self::stored($key, 'wallet');
+        if ($fresh || ($known['phone'] ?? null) !== $phone) {
+            $known = self::store($key, 'wallet', ['phone' => $phone, 'wallet' => $this->app->memberWallet($phone)], self::WALLET_SECONDS);
+        }
+
+        return $known['wallet'];
     }
 
     /** Ends first, comes first. Stamp vouchers that are the same are one choice with a count: only one of them can be used. */
@@ -398,9 +430,9 @@ class CheckoutMember
         }
     }
 
-    private static function store(string $key, string $part, array $value): array
+    private static function store(string $key, string $part, array $value, int $seconds = self::SECONDS): array
     {
-        Cache::put(self::name($key, $part), self::seal($key)->encrypt($value), now()->addMinutes(self::MINUTES));
+        Cache::put(self::name($key, $part), self::seal($key)->encrypt($value), $seconds);
 
         return $value;
     }
@@ -416,10 +448,10 @@ class CheckoutMember
         return Cache::lock(self::name($key, 'lock'), 10)->block(8, $change);
     }
 
-    /** Only the form's own fields, as the browser would have posted them (a box without its tick posts nothing). */
+    /** Only the form's own fields, as the browser would have posted them (a box without its tick posts nothing), and the step it was on. */
     private static function typed(array $draft): array
     {
-        $typed = [];
+        $typed = ['checkout_step' => in_array($draft['checkout_step'] ?? null, [1, '1'], true) ? 1 : 2];
         foreach (Arr::only($draft, CheckoutRequest::typedFields()) as $field => $value) {
             $value = match (true) {
                 $field === 'vouchers' => self::voucherIds($value),

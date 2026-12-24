@@ -50,6 +50,8 @@ class CheckoutRequest extends FormRequest
             // MEMBER-03: "Kirim ke orang lain" asks for the customer's own number next to the recipient's.
             'other_buyer' => ['nullable', 'boolean'],
             'buyer_phone' => ['exclude_unless:other_buyer,1', 'required', 'string', 'regex:'.PhoneNumber::TYPED_PATTERN],
+            // What stood there before a proven number took its place ("0": no tick), for the page's "Ganti nomor" after a reload.
+            'buyer_typed' => $priced ? ['nullable', 'string', 'max:25'] : ['exclude'],
             'delivery' => ['required', 'string', 'in:'.implode(',', array_keys(config('orders.checkout_deliveries')))],
             // Pickup needs no address; delivery addresses are checked like before.
             'customer_address' => ['exclude_if:delivery,pickup', 'required', 'string', 'min:10', 'max:500'],

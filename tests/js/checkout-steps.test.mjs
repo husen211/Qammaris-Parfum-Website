@@ -2,10 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { phoneText, recap } from '../../resources/js/checkout-steps/logic.js';
 
-test('the phone reads with +62 when typed without it', () => {
-    assert.equal(phoneText('812 3456 7890'), '+62 812 3456 7890');
-    assert.equal(phoneText('0812 3456 7890'), '0812 3456 7890');
-    assert.equal(phoneText(' +62812 '), '+62812');
+test('one phone number reads one way, however it was typed', () => {
+    for (const typed of ['812 3456 7890', '0812 3456 7890', ' 0812-3456-7890 ', '6281234567890', '+62 (812) 34567890']) assert.equal(phoneText(typed), '+62 812 3456 7890', typed);
+    assert.equal(phoneText('0812 345 678'), '+62 812 3456 78');
+    assert.equal(phoneText('0812345678901'), '+62 812 3456 78901', 'no last digit alone');
+    // Not (yet) a mobile number from here: as typed.
+    for (const typed of ['+62812', '0451 421 234', '+81 90 1234 5678', '+14155550100']) assert.equal(phoneText(` ${typed} `), typed);
     assert.equal(phoneText(undefined), '');
 });
 

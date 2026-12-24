@@ -2,11 +2,14 @@
 
 namespace Tests\Concerns;
 
+use App\Actions\Orders\CheckoutMember;
+use App\Http\Requests\Cart\CheckoutRequest;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\QammarisAppClient;
+use App\Support\PhoneNumber;
 use Closure;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
@@ -53,7 +56,7 @@ trait ChecksOutWithMember
     {
         $this->withoutVite();
         Queue::fake();
-        foreach (['checkout-min', 'checkout-hour', 'shipping-quote-min', 'shipping-area-min', 'checkout-member-min', 'checkout-member-hour', 'checkout-member-status-min'] as $limit) {
+        foreach (['checkout-min', 'checkout-hour', 'shipping-quote-min', 'shipping-area-min', 'checkout-member-min', 'checkout-member-hour', 'checkout-member-status-min', 'checkout-member-keep-min'] as $limit) {
             RateLimiter::clear($limit.'|127.0.0.1');
         }
         config([
@@ -105,14 +108,19 @@ trait ChecksOutWithMember
         return $this->withSession(['cart' => $entries])->get(route('cart.checkout.show'))->assertOk()->viewData('memberPoints');
     }
 
-    protected function startMember(string $token, array $body = []): TestResponse
+    protected function startMember(string $token, bool $fresh = false): TestResponse
     {
-        return $this->postJson(route('cart.checkout.member'), ['token' => $token] + $body);
+        return $this->postJson(route('cart.checkout.member'), ['token' => $token, 'fresh' => $fresh]);
     }
 
     protected function memberStatus(string $token): TestResponse
     {
         return $this->postJson(route('cart.checkout.member.status'), ['token' => $token]);
+    }
+
+    protected function keepForm(string $token, array $draft): TestResponse
+    {
+        return $this->postJson(route('cart.checkout.member.keep'), ['token' => $token, 'draft' => $draft]);
     }
 
     /** The whole way: a code, the chat from this number, and the page that asks again. */
@@ -129,13 +137,18 @@ trait ChecksOutWithMember
         return count(array_keys($this->asked, $call, true));
     }
 
+    /** The form as the page posts it: a proven number that is not the recipient's stands there as the buyer's (checkout-member.js). */
     protected function form(array $overrides = []): array
     {
-        return array_replace([
+        $form = array_replace([
             'customer_name' => 'UJI Penerima Sintetis', 'customer_phone' => '0800 0000 0101', 'delivery' => 'pickup',
             'packaging' => 'no_paperbag', 'payment_preference' => 'transfer',
             'checkout_quote' => session('checkout_quote'), 'checkout_key' => session('checkout_key'),
         ], $overrides);
+        $proven = CheckoutMember::proven((string) session('checkout_key'));
+
+        return $proven === null || $proven === PhoneNumber::normalize(CheckoutRequest::phone($form['customer_phone']))
+            ? $form : $form + ['other_buyer' => '1', 'buyer_phone' => '+'.$proven];
     }
 
     protected function variant(string $name, int $price): ProductVariant

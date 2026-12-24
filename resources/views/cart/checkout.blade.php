@@ -408,11 +408,12 @@ const syncOngkir = () => {
 
     return choice === 'pickup' ? 0 : charged;
 };
-// MEMBER-03: a member's points and vouchers (checkout-member.js): what they take off the goods, and how far the card is. The card
-// has its place from the start, so nothing moves when that script begins; it goes when the script did not come.
+// MEMBER-03: a member's points and vouchers (checkout-member.js): what they take off the goods, and how far the card is. While
+// points are on offer the card has its place from the start, so nothing moves when that script begins; it goes when the script
+// did not come.
 const memberCard = orderForm?.querySelector('[data-member-card]');
 if (memberCard) {
-    memberCard.hidden = false;
+    memberCard.hidden = !('offered' in memberCard.dataset);
     window.addEventListener('load', () => {
         if ('running' in memberCard.dataset) return;
         memberCard.hidden = true;

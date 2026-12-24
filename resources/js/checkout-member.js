@@ -3,6 +3,7 @@
 // far that is, shows it on the card and keeps the picks; the server reads the wallet again when the order is made.
 import { formatRupiah } from './checkout-shipping/logic.js';
 import { blockedBy, cardState, draftOf, keptPicks, linkOf, ordersForAnother, pickVoucher, pollDelay, savings, withoutPrefix } from './checkout-member/logic.js';
+import { phoneText, STEP_SETTLE_MS } from './checkout-steps/logic.js';
 
 const TAPPED = 'qammaris-member-code';
 const LATE_MS = 30000;
@@ -36,6 +37,7 @@ function setup(form, card) {
     let startedAt = 0;
     let seenSince = Date.now();
     let sending = false;
+    let movedAt = -Infinity;
     let timer;
 
     const onStepTwo = () => form.dataset.checkoutStep === '2';
@@ -55,25 +57,33 @@ function setup(form, card) {
 
     // --- What the server says ---
 
-    const post = (url, body, options) => fetch(url, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ token: card.dataset.token, ...body }), ...options,
-    });
-    // One question at a time; only the latest one's answer counts. No answer, an error and an unreadable one are the same.
+    // No answer, an error and an unreadable one are the same: null.
+    const post = async (url, body, options) => {
+        const limit = new AbortController();
+        const stop = setTimeout(() => limit.abort(), ANSWER_LIMIT_MS);
+        try {
+            const response = await fetch(url, {
+                method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                body: JSON.stringify({ token: card.dataset.token, ...body }), signal: limit.signal, ...options,
+            });
+
+            return response.ok ? await response.json() : null;
+        } catch {
+            return null;
+        } finally {
+            clearTimeout(stop);
+        }
+    };
+    // One question at a time; only the latest one's answer counts.
     const ask = async (url, body) => {
         const current = ++run;
         running = url;
         clearTimeout(timer);
-        const limit = new AbortController();
-        const stop = setTimeout(() => limit.abort(), ANSWER_LIMIT_MS);
-        let next = null;
-        try {
-            const response = await post(url, body, { signal: limit.signal });
-            if (response.ok) next = await response.json();
-        } catch { /* no answer */ }
-        clearTimeout(stop);
+        const next = await post(url, body);
         if (current !== run) return;
         running = null;
+        // Points may not be on offer at all, so nothing shows before the server has said so; step 2 asks again.
+        if (!next?.state && answer.state === 'loading' && !('offered' in card.dataset)) return;
         receive(next?.state ? next : { state: 'unavailable' });
     };
     const status = () => ask(card.dataset.status);
@@ -97,7 +107,9 @@ function setup(form, card) {
         }
         const tap = busy;
         busy = null;
+        const height = card.offsetHeight;
         render();
+        if (card.offsetHeight !== height) movedAt = performance.now();
         if (proven() && onStepTwo()) fillBuyer();
         if (tap?.opens && link) openLink(tap.tab);
         else tap?.tab?.close();
@@ -122,20 +134,45 @@ function setup(form, card) {
     const look = () => {
         if (busy || sending) return;
         clearTimeout(timer);
-        if (document.hidden || !onStepTwo() || answer.state === 'loading') return;
+        // The first question may still be on its way.
+        if (document.hidden || !onStepTwo() || (answer.state === 'loading' && running)) return;
         asked = 0;
         seenSince = Date.now();
-        if (link || tapped() || view() === 'unavailable') status();
+        if (link || tapped() || ['loading', 'unavailable'].includes(view())) status();
         else prepare();
     };
 
+    // --- What is typed ---
+
+    // A phone may drop this page while WhatsApp is open. From the first tap on, the server has the form as it is now, at most a
+    // second old, and fills it in when the page is loaded again (CartController::showCheckout).
+    let keeps = 'kept' in card.dataset;
+    let kept = null;
+    let keepTimer = null;
+    const keep = async () => {
+        clearTimeout(keepTimer);
+        keepTimer = null;
+        const draft = { ...draftOf(new FormData(form)), checkout_step: form.dataset.checkoutStep };
+        const now = JSON.stringify(draft);
+        if (!keeps || sending || now === kept) return;
+        kept = now;
+        const answered = await post(card.dataset.keep, { draft }, { keepalive: true });
+        if (answered) keeps = answered.kept;
+        else if (kept === now) {
+            kept = null;
+            keepSoon(5000);
+        }
+    };
+    const keepSoon = (wait = 1000) => { if (keeps) keepTimer ??= setTimeout(keep, wait); };
+    ['input', 'change', 'shipping-options', 'checkout-step', 'checkout-total'].forEach((name) => form.addEventListener(name, () => keepSoon()));
+
     // --- WhatsApp ---
 
-    // A phone may drop this page while WhatsApp is open: what is typed goes to the server, which fills the form with it again.
     const sent = () => {
         resent = view() === 'hidden';
         remember(link.code);
-        post(card.dataset.start, { draft: draftOf(new FormData(form)) }, { keepalive: true }).catch(() => {});
+        keeps = true;
+        keep();
         asked = 0;
         seenSince = Date.now();
         render();
@@ -184,8 +221,16 @@ function setup(form, card) {
 
     const other = form.querySelector('[data-other-buyer]');
     const buyerPhone = form.querySelector('#buyer_phone');
-    // What was typed there before the proven number took its place; "Ganti nomor" brings it back.
-    let typed = null;
+    const provenNumber = () => `+${answer.phone}`;
+    // What was typed there before the proven number took its place; "Ganti nomor" brings it back. It goes with the form ("0": no
+    // tick), so a page that is loaded again knows it too.
+    const typedField = part('typed');
+    let typed = typedField.disabled ? null : { other: typedField.value !== '0', number: typedField.value === '0' ? '' : typedField.value };
+    const setTyped = (value) => {
+        typed = value;
+        typedField.disabled = value === null;
+        typedField.value = (value?.other && value.number) || '0';
+    };
     let filling = false;
     const setBuyer = (isOther, number, locked) => {
         const same = other.checked === isOther && buyerPhone.value === number;
@@ -199,19 +244,21 @@ function setup(form, card) {
         filling = false;
     };
     const fillBuyer = () => {
-        typed ??= { other: other.checked, number: buyerPhone.value };
-        if (ordersForAnother(answer.phone, form.querySelector('#customer_phone').value)) setBuyer(true, withoutPrefix(answer.phone_text), true);
+        if (!typed) setTyped({ other: other.checked, number: buyerPhone.value });
+        if (ordersForAnother(answer.phone, form.querySelector('#customer_phone').value)) setBuyer(true, withoutPrefix(provenNumber()), true);
         else setBuyer(false, typed.number, false);
     };
     const releaseBuyer = () => {
-        if (typed) setBuyer(typed.other, typed.number, false);
-        typed = null;
+        const before = typed;
+        setTyped(null);
+        if (before) setBuyer(before.other, before.number, false);
     };
     // Ticked by the customer on step 1: whose number goes there is known already.
     other.addEventListener('change', () => {
         if (filling || !typed) return;
-        typed.other = other.checked;
-        if (other.checked) setBuyer(true, withoutPrefix(answer.phone_text), true);
+        if (!proven()) return setTyped(null);
+        setTyped({ ...typed, other: other.checked });
+        if (other.checked) setBuyer(true, withoutPrefix(provenNumber()), true);
     });
 
     // --- The card ---
@@ -240,15 +287,15 @@ function setup(form, card) {
             input.checked = picked.includes(voucher.id);
             input.disabled = blocked !== '';
             rows.get(voucher.id).querySelector('[data-voucher-note]').textContent = blocked
-                || [voucher.count > 1 ? `${voucher.count} voucher` : '', `s.d. ${voucher.until}`].filter(Boolean).join(' · ');
+                || [voucher.count > 1 ? `1 dari ${voucher.count} voucher` : '', `s.d. ${voucher.until}`].filter(Boolean).join(' · ');
         }
         const { most, used, discount } = savings(goods, answer, picked, usesPoints);
         // Vouchers can cover the goods alone. The row stays in its place then, with nothing left to use points on.
         part('points-row').hidden = points.balance < 1;
         part('use-points').checked = used > 0;
         part('use-points').disabled = most < 1;
-        part('points-count').textContent = new Intl.NumberFormat('id-ID').format(most);
-        part('points-value').textContent = `-${formatRupiah(most * points.rupiah)}`;
+        part('points-count').textContent = most ? new Intl.NumberFormat('id-ID').format(most) : '';
+        part('points-value').textContent = most ? `-${formatRupiah(most * points.rupiah)}` : '';
         part('points').value = used;
         part('empty').hidden = points.balance > 0 || vouchers.length > 0;
 
@@ -271,7 +318,7 @@ function setup(form, card) {
         if (proven()) {
             part('name').textContent = answer.name ?? '';
             part('tier').textContent = answer.tier ?? '';
-            part('phone').textContent = answer.phone_text;
+            part('phone').textContent = phoneText(provenNumber());
         }
         // Only what is shown is posted.
         part('points').disabled = state !== 'member';
@@ -285,6 +332,12 @@ function setup(form, card) {
         if (focused && !document.activeElement?.offsetParent) part('title').focus({ preventScroll: true });
     };
 
+    // The answer can change the card's size under the finger: a tap just after that was meant for what stood there before.
+    card.closest('[data-step-panel]').addEventListener('click', (event) => {
+        if (performance.now() - movedAt >= STEP_SETTLE_MS || !event.target.closest('[data-member-card], [data-payment-methods]')) return;
+        event.preventDefault();
+        event.stopPropagation();
+    }, true);
     // Why the last try came back is old news once the customer does something on the card.
     card.addEventListener('click', ({ target }) => { if (target.closest('a, button, input')) part('error').hidden = true; }, true);
     card.addEventListener('change', ({ target }) => {
@@ -312,7 +365,10 @@ function setup(form, card) {
             look();
         }, 20000);
     });
-    document.addEventListener('visibilitychange', look);
+    document.addEventListener('visibilitychange', () => {
+        keep();
+        look();
+    });
     window.addEventListener('online', look);
     window.addEventListener('pageshow', (event) => {
         if (!event.persisted) return;
@@ -320,6 +376,8 @@ function setup(form, card) {
         status();
     });
 
+    // The form can be newer than what the server has: a refused try fills it in with what was sent.
+    keepSoon();
     card.dataset.running = '';
     // A try with points that came back says why on the card, which may be below the fold.
     if (!part('error').hidden && onStepTwo()) {
