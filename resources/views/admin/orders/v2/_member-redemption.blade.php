@@ -40,7 +40,7 @@
     @php($pendingLine = match (true) {
         ! $intent || $noticeHere => null,
         $memberBox['customerAsked'] => ($intent['action'] === 'apply'
-            ? 'Customer minta '.collect([$intent['points'] > 0 ? number_format($intent['points'], 0, ',', '.').' poin' : null, $intent['voucher_ids'] !== [] ? count($intent['voucher_ids']).' voucher' : null])->filter()->join(' · ')
+            ? 'Customer minta '.collect([\App\Actions\Orders\MemberRedemptions::pointsLabel($intent['points']), $intent['voucher_ids'] !== [] ? count($intent['voucher_ids']).' voucher' : null])->filter()->join(' · ')
             : 'Poin & voucher tidak jadi dipakai').'. Qammaris App belum menjawab, dicoba lagi otomatis.',
         $formShown => \App\Actions\Orders\MemberRedemptions::PENDING,
         $memberBox['releasable'] => \App\Actions\Orders\MemberRedemptions::PENDING_RELEASE,
@@ -53,7 +53,7 @@
         <p class="mt-2 text-amber-800" data-member-app-missing>{{ \App\Actions\Orders\MemberRedemptions::APP_MISSING }}</p>
     @endif
     @if ($row && ! $formShown)
-        <p class="mt-2 break-words text-gray-700" data-member-applied>Dipakai: {{ collect([($details['points'] ?? 0) > 0 ? $details['points'].' poin' : null])->merge(collect($details['vouchers'] ?? [])->pluck('label'))->filter()->join(' · ') }}</p>
+        <p class="mt-2 break-words text-gray-700" data-member-applied>Dipakai: {{ collect([\App\Actions\Orders\MemberRedemptions::pointsLabel($details['points'] ?? 0)])->merge(collect($details['vouchers'] ?? [])->pluck('label'))->filter()->join(' · ') }}</p>
     @endif
     @if ($memberBox['numberChanged'])
         <p class="mt-1 text-xs text-amber-800" data-member-number-changed>Nomor berubah. Lepas dulu.</p>

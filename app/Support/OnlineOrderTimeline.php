@@ -21,10 +21,17 @@ final class OnlineOrderTimeline
             $order->isV2() && $order->stage === OnlineOrder::STAGE_COMPLETED && $order->fulfillment !== 'pickup' && $order->delivery_status !== 'delivered' => OnlineOrder::STAGE_SHIPPED,
             default => $order->stage,
         });
+        $steps = $order->steps();
+        $points = $order->paidWithPoints() ? $events->where('kind', 'member_redeem_applied')->last() : null;
+        // MEMBER-03: points and vouchers that paid for a checkout did so before the store confirmed it.
+        if ($points && ($order->lifecycle === 'draft' || $events->where('kind', 'website_confirmed')->last()?->id > $points->id)) {
+            [$steps[1], $steps[2]] = [$steps[2], $steps[1]];
+            $current = max($current, 1);
+        }
         $items = [];
 
-        foreach ($order->steps() as $index => $stage) {
-            $event = self::effectiveEvent($events, $stage);
+        foreach ($steps as $index => $stage) {
+            $event = $points && $stage === OnlineOrder::STAGE_PAID ? $points : self::effectiveEvent($events, $stage);
             $status = match (true) {
                 $index <= $current => 'completed',
                 $index === $current + 1 && $order->stage !== OnlineOrder::STAGE_CANCELLED => 'active',
@@ -74,10 +81,10 @@ final class OnlineOrderTimeline
     /** The latest advance into a stage, ignoring one later reverted by an admin correction. */
     private static function effectiveEvent($events, string $stage): ?OnlineOrderEvent
     {
-        // MEMBER-03: a checkout paid with points is already paid when the store confirms it, so its confirmation counts for both steps.
-        $advance = $events->filter(fn (OnlineOrderEvent $event) => $event->stage === $stage
-            || ($event->kind === 'website_confirmed' && $stage === OnlineOrder::STAGE_DETAILS_RECEIVED))
-            ->whereIn('kind', ['advance', 'created', 'website_confirmed'])->last();
+        // MEMBER-03: the store's confirmation is its own step, also of a checkout that points had already paid for (stage `paid`).
+        $advance = $events->filter(fn (OnlineOrderEvent $event) => $event->kind === 'website_confirmed'
+            ? $stage === OnlineOrder::STAGE_DETAILS_RECEIVED
+            : $event->stage === $stage && in_array($event->kind, ['advance', 'created'], true))->last();
         $revert = $events->where('stage', $stage)->where('kind', 'revert')->last();
 
         return $advance && (! $revert || $revert->id < $advance->id) ? $advance : null;
@@ -117,8 +124,12 @@ final class OnlineOrderTimeline
         if ($status === 'completed') {
             return match ($stage) {
                 OnlineOrder::STAGE_DETAILS_RECEIVED => $audience === 'customer' ? 'Data penerima sudah kami terima.' : null,
-                OnlineOrder::STAGE_PAID => $order->paidWithPoints() ? 'Lunas dengan poin & voucher.'
-                    : 'Pembayaran sudah dikonfirmasi'.($order->payment_method ? ' ('.OnlineOrder::PAYMENT_METHODS[$order->payment_method].').' : '.'),
+                OnlineOrder::STAGE_PAID => match (true) {
+                    ! $order->paidWithPoints() => 'Pembayaran sudah dikonfirmasi'.($order->payment_method ? ' ('.OnlineOrder::PAYMENT_METHODS[$order->payment_method].').' : '.'),
+                    // Until the store confirms the order, the page says this in its own block.
+                    $order->lifecycle === 'draft' => null,
+                    default => 'Lunas dengan poin & voucher.',
+                },
                 OnlineOrder::STAGE_SHIPPED => $jnt
                     ? 'Paket dikirim lewat J&T'.($order->tracking_number ? '. No. resi: '.$order->tracking_number : '.')
                     : 'Diantar lewat '.$courier.'.',

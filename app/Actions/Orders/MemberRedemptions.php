@@ -523,17 +523,23 @@ class MemberRedemptions
         return true;
     }
 
+    /** "1.700 poin"; null without points, so a list of what was used leaves it out. */
+    public static function pointsLabel(int $points): ?string
+    {
+        return $points > 0 ? number_format($points, 0, ',', '.').' poin' : null;
+    }
+
     /** "120 poin · Voucher Platinum (Rp 80.000)": what went back to the member, for the order history. */
     private static function returnedSummary(array $details): string
     {
-        return collect([($details['points'] ?? 0) > 0 ? $details['points'].' poin' : null])->merge(collect($details['vouchers'] ?? [])->pluck('label'))
+        return collect([self::pointsLabel($details['points'] ?? 0)])->merge(collect($details['vouchers'] ?? [])->pluck('label'))
             ->filter()->join(' · ').' ('.Rupiah::format(Rupiah::decimal(($details['discount'] ?? 0) * 100)).')';
     }
 
     /** "-Rp 80.000 · 120 poin · Voucher Platinum" for the order history (amounts written like other adjustments). */
     public static function summary(array $details): string
     {
-        return collect([Rupiah::format(Rupiah::decimal(-$details['discount'] * 100)), $details['points'] > 0 ? $details['points'].' poin' : null])
+        return collect([Rupiah::format(Rupiah::decimal(-$details['discount'] * 100)), self::pointsLabel($details['points'])])
             ->merge(collect($details['vouchers'] ?? [])->pluck('label'))->filter()->join(' · ');
     }
 }

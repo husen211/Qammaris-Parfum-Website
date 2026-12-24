@@ -252,7 +252,8 @@ class AdminOnlineOrderV2Controller extends Controller
     /** ORD-04: Staff Order accepts a website checkout after the WhatsApp chat. */
     public function confirmWebsite(Request $request, OnlineOrder $order): RedirectResponse
     {
-        return $this->attempt($order, 'konfirmasi', fn () => $this->fulfillment->confirmWebsiteOrder($order, $this->revision($request), $this->actor($request)), 'Pesanan dikonfirmasi. Lanjutkan ke pembayaran.');
+        return $this->attempt($order, 'konfirmasi', fn () => $this->fulfillment->confirmWebsiteOrder($order, $this->revision($request), $this->actor($request)),
+            fn (OnlineOrder $confirmed): string => 'Pesanan dikonfirmasi. Lanjutkan ke '.($confirmed->payment_status === 'paid' ? 'packing' : 'pembayaran').'.');
     }
 
     public function startPreparation(Request $request, OnlineOrder $order): RedirectResponse

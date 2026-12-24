@@ -33,7 +33,7 @@ class OrderPaidWithPointsTest extends TestCase
         $order = $this->paidWithPoints();
         $this->assertSame(['draft', 'paid', '0.00', null], [$order->lifecycle, $order->payment_status, $order->customerTotal(), $order->payment_method]);
 
-        $page = $this->page($order)->assertSee('data-member-paid', false)->assertSeeInOrder(['Lunas dengan poin &amp; voucher', 'Poin &amp; voucher member', '-Rp 400.000', 'Total pembayaran', 'Rp 0', 'Dikonfirmasi toko', 'Admin mengecek stok.'], false)
+        $page = $this->page($order)->assertSee('data-member-paid', false)->assertSeeInOrder(['Lunas dengan poin &amp; voucher', 'Poin &amp; voucher member', '-Rp 400.000', 'Total pembayaran', 'Rp 0', 'Pesanan dibuat', 'Dibayar', 'Dikonfirmasi toko', 'Admin mengecek stok.'], false)->assertDontSee('Lunas dengan poin &amp; voucher.', false)
             ->assertDontSee('data-customer-payment', false)->assertDontSee('data-checkout-next', false)->assertDontSee('Bayar')->assertDontSee('data-payment-deadline', false);
         $this->withCookie(CustomerOrderHistory::COOKIE, $page->getCookie(CustomerOrderHistory::COOKIE)->getValue())
             ->get(route('orders.customer.mine'))->assertSee('Menunggu konfirmasi admin')->assertSee('Rp 0');
@@ -47,9 +47,10 @@ class OrderPaidWithPointsTest extends TestCase
 
         // Staff still confirm it; nothing about a payment is asked or offered.
         $this->actingAs($this->staff);
-        $this->staffPage($order)->assertSee('· Lunas dengan poin &amp; voucher', false)->assertDontSee('belum dipilih')->assertDontSee('Customer sudah bisa bayar langsung');
-        $order = $this->confirm($order);
-        $this->assertSame(['active', 'paid', OnlineOrder::STAGE_PAID], [$order->lifecycle, $order->payment_status, $order->stage]);
+        $this->staffPage($order)->assertSee('· Lunas dengan poin &amp; voucher', false)->assertSee('Cek stok 3 barang di Produk dipesan (ambil di toko: tanpa ongkir).')->assertSee('Pesanan masuk ke alur packing.')
+            ->assertDontSee('Cocokkan dengan chat WhatsApp customer')->assertDontSee('belum dipilih')->assertDontSee('Customer sudah bisa bayar langsung');
+        $this->post(route('admin.orders.v2.confirm-website', $order), ['revision' => $order->revision])->assertSessionHas('order_notice.message', 'Pesanan dikonfirmasi. Lanjutkan ke packing.');
+        $this->assertSame(['active', 'paid', OnlineOrder::STAGE_PAID], [$order->refresh()->lifecycle, $order->payment_status, $order->stage]);
         $this->staffPage($order)->assertSee('data-step="persiapan" data-state="current"', false)->assertSee('· Lunas dengan poin &amp; voucher', false)->assertDontSee('Tandai Lunas');
         $this->assertStringContainsString('Note: sudah lunas (poin & voucher)', app(OnlineOrderMessages::class)->staffGroupV2($order, 'https://admin.test'));
 
@@ -57,9 +58,9 @@ class OrderPaidWithPointsTest extends TestCase
         $read = $this->assertMatchesApiSchema($this->orderApi('GET', '/orders/'.$order->public_id)->assertOk(), 'Order');
         $this->assertSame(['active', 'needs_handling', 'paid', null], [$read->lifecycle, $read->queue, $read->payment->status, $read->payment->method]);
 
-        // Both steps carry the time of the confirmation.
-        $page = $this->page($order)->assertSeeInOrder(['Dikonfirmasi toko', 'Stok sudah dikonfirmasi.', 'Dibayar', 'Lunas dengan poin &amp; voucher.', 'Pesanan sedang disiapkan.'], false)->assertDontSee('data-member-paid', false);
-        $this->assertSame(2, substr_count($page->getContent(), $order->events()->where('kind', 'website_confirmed')->sole()->created_at->timezone('Asia/Makassar')->format('H.i')));
+        // Paid when the points were used, confirmed days later.
+        $time = fn (string $kind): string => $order->events()->where('kind', $kind)->sole()->created_at->timezone('Asia/Makassar')->locale('id')->translatedFormat('j M, H.i');
+        $this->page($order)->assertSeeInOrder(['Dibayar', $time('member_redeem_applied'), 'Lunas dengan poin &amp; voucher.', 'Dikonfirmasi toko', $time('website_confirmed'), 'Stok sudah dikonfirmasi.', 'Pesanan sedang disiapkan.'], false)->assertDontSee('data-member-paid', false);
 
         $order = $this->pack($order);
         $order = app(OnlineOrderFulfillment::class)->handover($order, $order->revision, OrderActor::user($this->staff), 'customer');
