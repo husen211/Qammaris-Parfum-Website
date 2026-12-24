@@ -132,7 +132,7 @@
             <p data-shipping-status role="status" aria-live="polite" class="text-sm leading-6 text-gray-600"></p>
         </div>
         <div data-shipping-group="jnt" @if ($selectedKind !== 'jnt') hidden @endif class="space-y-2">
-            <p class="text-sm font-semibold text-brand-black">Reguler <span class="font-normal text-gray-600">· tiba 2–3 hari</span></p>
+            <p class="text-sm font-semibold text-brand-black">Reguler</p>
             <div data-shipping-options role="radiogroup" aria-label="Kurir reguler" class="space-y-2">
                 @if ($selectedKind === 'jnt')@include('cart._shipping_option', ['option' => $shippingSelected, 'checked' => true])@endif
             </div>
@@ -173,8 +173,8 @@
         <span class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#FAF8F3]">
             <svg aria-hidden="true" class="h-7 w-7 text-[#8A6A2E]" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a8 8 0 0 0-8 8c0 6 8 12 8 12s8-6 8-12a8 8 0 0 0-8-8Zm0 11a3 3 0 1 1 0-6 3 3 0 0 1 0 6Z"/></svg>
         </span>
-        <h2 id="location-title" class="mt-4 font-mayluxa text-2xl leading-tight">Antar ke lokasimu sekarang?</h2>
-        <p class="mt-2 text-sm leading-6 text-gray-700">Izinkan lokasi supaya ongkir GoSend dan GrabExpress langsung dihitung dari titikmu. Lokasi hanya dipakai untuk pesanan ini.</p>
+        <h2 id="location-title" class="mt-4 font-mayluxa text-2xl leading-tight">Antar ke lokasi Anda sekarang?</h2>
+        <p class="mt-2 text-sm leading-6 text-gray-700">Izinkan lokasi supaya ongkir GoSend dan GrabExpress langsung dihitung. Lokasi hanya dipakai untuk pesanan ini.</p>
         <button type="button" data-allow-location class="mt-5 flex min-h-14 w-full items-center justify-center gap-2 bg-brand-black px-4 text-base font-semibold text-white [touch-action:manipulation] active:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-black">
             <svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7"/></svg>
             Izinkan lokasi

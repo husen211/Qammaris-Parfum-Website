@@ -48,7 +48,7 @@ class OrderShippingPaymentChoiceTest extends TestCase
         $driver = OnlineOrder::sole();
         $this->assertSame('cash_to_driver', $driver->shipping_payer);
         $this->get(route('orders.customer.show', $driver->customer_token_encrypted))->assertSee('Dibayar langsung ke driver')
-            ->assertSee('Metode pembayaran ongkir')->assertSee('Bayar langsung ke driver');
+            ->assertDontSee('Metode pembayaran ongkir');
         $this->assertStringContainsString('Ongkir: bayar langsung ke driver', app(InquiryWhatsApp::class)->websiteOrderMessage($driver));
 
         // J&T has no driver to pay, so its ongkir is part of the payment; pickup has none and is not asked.
@@ -106,7 +106,7 @@ class OrderShippingPaymentChoiceTest extends TestCase
         $this->get(route('orders.customer.show', $free->customer_token_encrypted))->assertDontSee('name="shipping_payment"', false);
         $this->post(route('orders.customer.submit', $free->customer_token_encrypted), $this->linkForm('local_delivery', ['shipping_payment' => 'cash_to_driver']))->assertSessionHasNoErrors();
         $this->assertSame('store_free', $free->fresh()->shipping_payer);
-        $this->get(route('orders.customer.show', $free->customer_token_encrypted))->assertSee('Gratis ongkir');
+        $this->get(route('orders.customer.show', $free->customer_token_encrypted))->assertSeeInOrder(['data-ongkir-free', 'Ongkir', 'Gratis', 'Total pembayaran'], false);
 
         // After money came in, the total is fixed: the link no longer asks or changes how the ongkir is paid.
         $paid = $this->v2Order();

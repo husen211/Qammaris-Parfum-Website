@@ -56,7 +56,7 @@ class OnlineOrderController extends Controller
             && OnlineOrderChangeRequests::customerMustRequest($order);
         $canEdit = $order->customerCanEdit() || $requestsChange;
         $editing = $canEdit && ($order->stage === OnlineOrder::STAGE_AWAITING_CUSTOMER
-            || $request->boolean('ubah') || session()->has('errors'));
+            || $request->boolean('ubah') || session('errors')?->hasBag());
         // ORD-13: a delivery pin from checkout (or one staff saved) is already the location; no Sharelok is asked again.
         $locationUrl = $order->fulfillment === 'local_delivery' && ! $order->location_url
             ? $whatsApp->textUrl($this->storeNumber(), $messages->customerLocation($order))
@@ -131,13 +131,16 @@ class OnlineOrderController extends Controller
             ? PaymentMethods::transferLabel(StorePaymentAccount::query()->usable()->get()) : PaymentMethods::label($method)).'.'));
     }
 
-    /** ORD-32 review: a refused way to pay always returns to the order page, with the error by the method block. */
+    /**
+     * ORD-32 review: a refused way to pay always returns to the order page, with the error by the method block. Its own
+     * error bag keeps it out of the "Ubah data" form, and that form's errors out of the payment card.
+     */
     private function chosenMethod(Request $request, string $token): string
     {
         $validator = Validator::make($request->only('payment_preference'), ['payment_preference' => ['required', 'in:'.implode(',', PaymentMethods::available())]],
             ['payment_preference.required' => 'Pilih cara bayar dulu.', 'payment_preference.in' => 'Pilih cara bayar yang tersedia.']);
         if ($validator->fails()) {
-            throw (new ValidationException($validator))->redirectTo(route('orders.customer.show', $token));
+            throw (new ValidationException($validator))->errorBag('payment')->redirectTo(route('orders.customer.show', $token));
         }
 
         return $validator->validated()['payment_preference'];

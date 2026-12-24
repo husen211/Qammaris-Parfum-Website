@@ -324,7 +324,7 @@ function setup(root) {
 
     // Every outcome leaves the map usable: found, refused (now or earlier, "allow once" included), or no GPS.
     const goToMyLocation = async () => {
-        mapMessage.textContent = 'Mencari lokasimu…';
+        mapMessage.textContent = 'Mencari lokasi Anda…';
         const found = await locate();
         if (found.point) {
             map?.setView(found.point, 17);
@@ -348,7 +348,7 @@ function setup(root) {
 
     locationDialog.querySelector('[data-allow-location]').addEventListener('click', async () => {
         closeDialog(locationDialog);
-        await openMap('Mencari lokasimu…');
+        await openMap('Mencari lokasi Anda…');
         await goToMyLocation();
     });
     locationDialog.querySelector('[data-pick-manually]').addEventListener('click', async () => {

@@ -191,7 +191,8 @@
                 @endforeach
             </ul>
             <dl class="mt-3 space-y-1 text-sm">
-                @if (Rupiah::minorUnits($order->packagingFee()) > 0)<div class="flex justify-between"><dt class="text-gray-600">Paperbag</dt><dd class="tabular-nums">{{ format_rupiah($order->packagingFee()) }}</dd></div>@endif
+                @php($paperbagBenefit = $order->packagingBenefitLabel())
+                @if ($paperbagBenefit || Rupiah::minorUnits($order->packagingFee()) > 0)<div class="flex justify-between"><dt class="text-gray-600">Paperbag</dt><dd class="tabular-nums">{{ $paperbagBenefit ? 'Gratis ('.$paperbagBenefit.')' : format_rupiah($order->packagingFee()) }}</dd></div>@endif
                 @if ($order->shipping_payer === 'added_to_transfer' && $order->shipping_fee !== null)<div class="flex justify-between"><dt class="text-gray-600">Ongkir</dt><dd class="tabular-nums">{{ ($benefit = $order->shippingBenefitLabel()) ? 'Gratis ('.$benefit.')' : format_rupiah($order->shipping_fee) }}</dd></div>@endif
                 {{-- MEMBER-02 step 4: the App's points and vouchers are their own line; Penyesuaian is what staff typed. --}}
                 @php($memberDiscount = $order->memberRedemption())

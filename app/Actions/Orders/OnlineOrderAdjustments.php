@@ -26,6 +26,7 @@ class OnlineOrderAdjustments
     public function request(OnlineOrder $order, int $revision, User $actor, string $amount, string $reason): OnlineOrder
     {
         abort_unless($actor->exists && Gate::forUser($actor)->allows('orders.manage'), 403);
+        app(MemberBenefits::class)->primePaperbag($order);
 
         return $this->mutateV2($order, $revision, $actor, function (OnlineOrder $order) use ($actor, $amount, $reason): bool {
             $this->assertOpen($order);
@@ -85,6 +86,7 @@ class OnlineOrderAdjustments
     private function decide(OnlineOrder $order, int $revision, User $actor, int $adjustmentId, string $status, ?string $note): OnlineOrder
     {
         abort_unless($actor->exists && Gate::forUser($actor)->allows('orders.approve-adjustment'), 403);
+        app(MemberBenefits::class)->primePaperbag($order);
 
         return $this->mutateV2($order, $revision, $actor, function (OnlineOrder $order) use ($actor, $adjustmentId, $status, $note): bool {
             $this->assertOpen($order);

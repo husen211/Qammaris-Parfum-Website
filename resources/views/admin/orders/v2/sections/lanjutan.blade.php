@@ -1,17 +1,20 @@
 {{-- ORD-03 "Opsi lanjutan": price adjustments (applied directly since ADM-01; older pending ones wait for Super Admin) and cancelling. --}}
 @php($surchargeLocked = $order->chargesLocked())
 @php($pendingAdjustments = $order->adjustments->where('status', 'pending')->count())
-<details id="lanjutan" class="{{ $card }}" @if ($isOpen('harga') || $isOpen('batal') || ($pendingAdjustments > 0 && auth()->user()->can('orders.approve-adjustment'))) open @endif>
+{{-- MEMBER-02 step 4: the member's points and vouchers are shown and changed in their own box, not here. --}}
+@php($staffAdjustments = $order->adjustments->reject(fn ($adjustment) => $adjustment->isMemberRedemption()))
+{{-- A closed order keeps only the adjustments that were made; without any there is nothing left to do or read here. --}}
+@if ($open || $staffAdjustments->isNotEmpty() || $isOpen('harga'))
+<details id="lanjutan" class="{{ $card }}" @if ($isOpen('harga') || ($open && $isOpen('batal')) || ($pendingAdjustments > 0 && auth()->user()->can('orders.approve-adjustment'))) open @endif>
     <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2">
-        <span><span class="block text-base font-semibold text-gray-900">Opsi lanjutan</span><span class="block text-sm text-gray-600">{{ $pendingAdjustments > 0 ? $pendingAdjustments.' penyesuaian harga menunggu persetujuan' : 'Penyesuaian harga, batalkan pesanan' }}</span></span>
+        <span><span class="block text-base font-semibold text-gray-900">Opsi lanjutan</span><span class="block text-sm text-gray-600">{{ $pendingAdjustments > 0 ? $pendingAdjustments.' penyesuaian harga menunggu persetujuan' : ($open ? 'Penyesuaian harga, batalkan pesanan' : 'Penyesuaian harga') }}</span></span>
         @include('admin.orders.v2._chevron')
     </summary>
 
     <section id="harga" class="mt-3 scroll-mt-20" aria-labelledby="harga-title">
         <h3 id="harga-title" class="text-sm font-semibold text-gray-900">Penyesuaian harga</h3>
         @include('admin.orders.v2._notice', ['section' => 'harga'])
-        {{-- MEMBER-02 step 4: the member's points and vouchers are shown and changed in their own box, not here. --}}
-        @foreach ($order->adjustments->reject(fn ($adjustment) => $adjustment->isMemberRedemption()) as $adjustment)
+        @foreach ($staffAdjustments as $adjustment)
             <div class="mt-2 rounded-lg border border-gray-200 p-3 text-sm">
                 <p class="flex justify-between gap-2"><span class="font-medium">{{ $adjustment->reason }}</span><span class="shrink-0 font-semibold tabular-nums">{{ format_rupiah($adjustment->amount) }}</span></p>
                 <p class="mt-1 text-xs text-gray-500">{{ ['pending' => 'Menunggu persetujuan Super Admin', 'approved' => 'Diterapkan', 'rejected' => 'Ditolak'][$adjustment->status] }}{{ $adjustment->decision_note ? ' · '.$adjustment->decision_note : '' }}</p>
@@ -67,3 +70,4 @@
         </section>
     @endif
 </details>
+@endif

@@ -38,11 +38,18 @@ export function chargedText(option) {
 export function instantRequest(pin, { memberBenefits = false, phone = '', kode = null } = {}) {
     const body = { mode: 'instant', latitude: pin[0], longitude: pin[1] };
     if (!memberBenefits) return body;
-    const typed = String(phone ?? '').trim();
-    if (typed.replace(/\D/g, '').length >= 8 && typed.length <= 25) body.phone = typed;
+    const typed = completePhone(phone);
+    if (typed) body.phone = typed;
     if (kode) body.area_kode = kode;
 
     return body;
+}
+
+/** The typed number once it is long enough to ask a member benefit for (the server's limits), or ''. */
+export function completePhone(phone) {
+    const typed = String(phone ?? '').trim();
+
+    return typed.replace(/\D/g, '').length >= 8 && typed.length <= 25 ? typed : '';
 }
 
 /** MEMBER-01: what a member's free ongkir was priced for; a change means the instant couriers are priced again. */
@@ -88,7 +95,7 @@ export function locationText(outcome, { search = false } = {}) {
     const instead = search ? 'Cari alamat di atas, atau geser peta ke titik antar.' : 'Geser peta ke titik antar.';
 
     return {
-        found: 'Lokasimu ditemukan. Geser peta bila pin belum tepat di titik antar.',
+        found: 'Lokasi Anda ditemukan. Geser peta bila pin belum tepat di titik antar.',
         denied: `Izin lokasi untuk situs ini sedang ditolak browser. ${instead} Untuk mengizinkan lagi: ketuk ikon di samping alamat situs, lalu izinkan Lokasi.`,
         unavailable: `Lokasi HP belum terbaca. Pastikan lokasi/GPS HP menyala. ${instead}`,
         unsupported: `Browser ini tidak bisa membaca lokasi. ${instead}`,

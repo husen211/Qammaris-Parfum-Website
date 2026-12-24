@@ -13,14 +13,11 @@
     $delivery = old('delivery');
     $isDelivery = in_array($delivery, ['local_delivery', 'intercity'], true);
     $canSubmit = $whatsappAvailable || $savesOrder;
-    // ORD-13: with checkout pricing the courier options describe what the customer now gets.
+    // PAPERBAG-01: a member's paperbag can be free; the page asks for the typed number.
+    $asksPaperbagBenefit = $savesOrder && \App\Actions\Orders\MemberBenefits::enabled();
+    // Only shown without checkout pricing; with it the courier options come from cart._shipping.
     $deliveries = config('orders.checkout_deliveries');
-    if ($autoShipping) {
-        $deliveries['local_delivery'] = ['label' => 'Kurir instan', 'help' => 'GoSend atau GrabExpress, Kota Palu. Ongkir langsung dihitung dari titik lokasimu.', 'logos' => ['gosend', 'grab']];
-        $deliveries['intercity'] = ['label' => 'J&T', 'help' => 'Dalam dan luar kota, tiba 2–3 hari. Ongkir langsung dihitung.', 'logos' => ['jnt']];
-    } else {
-        $deliveries['intercity']['logos'] = ['jnt'];
-    }
+    $deliveries['intercity']['logos'] = ['jnt'];
     // ORD-13: more than one piece of a product needs a stock check before paying (Owner 2026-11-11), unless the cart
     // already checked it against App stock (STOCK-02, Owner 2026-12-18).
     $needsStockCheck = collect($items)->contains(fn ($item) => $item['quantity'] > 1 && ! ($item['stock_checked'] ?? false));
@@ -145,7 +142,14 @@
                                 @foreach (\App\Models\OnlineOrder::PACKAGING as $value => $title)
                                     <label class="{{ $choiceClass }} items-center">
                                         <input type="radio" name="packaging" value="{{ $value }}" @checked(old('packaging') === $value) required class="h-5 w-5 shrink-0 accent-brand-black" data-packaging>
-                                        <span class="text-base text-brand-black">{{ $title }}<span class="block text-sm text-gray-600">{{ $value === 'paperbag' ? '+ '.format_rupiah($paperbagFee) : 'Rp 0' }}</span></span>
+                                        <span class="text-base text-brand-black">{{ $title }}
+                                            @if ($value === 'paperbag')
+                                                <span class="block text-sm text-gray-600" data-paperbag-price>+ {{ format_rupiah($paperbagFee) }}</span>
+                                                <span class="mt-1 block text-xs font-semibold text-[#8A6A2E]" data-paperbag-benefit hidden></span>
+                                            @else
+                                                <span class="block text-sm text-gray-600">Rp 0</span>
+                                            @endif
+                                        </span>
                                     </label>
                                 @endforeach
                             </div>
@@ -241,9 +245,10 @@
                     <span class="text-sm text-gray-600">Subtotal produk</span><strong class="text-xl tabular-nums">{{ format_rupiah($subtotal) }}</strong>
                 </div>
                 @if ($savesOrder)
-                    {{-- ORD-04: paperbag Rp4.000 per order; the server snapshots the same amount on the order. --}}
-                    <div class="mt-2 flex flex-wrap items-center justify-between gap-3 text-sm text-gray-700" data-paperbag-summary data-fee="{{ (int) $paperbagFee }}" data-subtotal="{{ (int) \App\Support\Rupiah::minorUnits($subtotal) / 100 }}">
-                        <span>Paperbag</span><span class="tabular-nums" data-paperbag-amount>{{ old('packaging') === 'paperbag' ? format_rupiah($paperbagFee) : 'Pilih di atas' }}</span>
+                    {{-- ORD-04: paperbag Rp4.000 per order; the server snapshots the same amount on the order. PAPERBAG-01:
+                         checkout-paperbag.js asks whether the typed number's member tier makes it free. --}}
+                    <div class="mt-2 flex flex-wrap items-center justify-between gap-3 text-sm text-gray-700" data-paperbag-summary data-fee="{{ (int) $paperbagFee }}" data-subtotal="{{ (int) \App\Support\Rupiah::minorUnits($subtotal) / 100 }}" @if ($asksPaperbagBenefit) data-benefit-url="{{ route('cart.checkout.paperbag') }}" @endif>
+                        <span>Paperbag</span><span class="tabular-nums" data-paperbag-amount>{{ old('packaging') === 'paperbag' ? format_rupiah($paperbagFee) : 'Belum dipilih' }}</span>
                     </div>
                     <div class="mt-2 flex items-start justify-between gap-3 text-sm text-gray-700">
                         <span class="min-w-0">Ongkir<span class="block text-xs font-semibold text-[#8A6A2E]" data-ongkir-discount hidden></span></span><span class="shrink-0 text-right tabular-nums"><s class="mr-1 text-xs text-gray-400" data-ongkir-price hidden></s><span data-ongkir-summary>{{ $delivery === 'local_delivery' && old('shipping_payment') === 'cash_to_driver' ? 'Dibayar langsung ke driver' : 'Menunggu konfirmasi staf' }}</span></span>
@@ -260,7 +265,7 @@
                     @if ($savesOrder)
                         <dl id="checkout-breakdown" data-bar-breakdown hidden class="mx-auto mb-3 max-w-5xl space-y-1.5 border-b border-gray-100 pb-3 text-sm text-gray-700 lg:hidden">
                             <div class="flex justify-between gap-3"><dt>Subtotal produk</dt><dd class="tabular-nums">{{ format_rupiah($subtotal) }}</dd></div>
-                            <div class="flex justify-between gap-3"><dt>Paperbag</dt><dd class="tabular-nums" data-bar-paperbag>{{ old('packaging') === 'paperbag' ? format_rupiah($paperbagFee) : 'Pilih di atas' }}</dd></div>
+                            <div class="flex justify-between gap-3"><dt>Paperbag</dt><dd class="tabular-nums" data-bar-paperbag>{{ old('packaging') === 'paperbag' ? format_rupiah($paperbagFee) : 'Belum dipilih' }}</dd></div>
                             <div class="flex justify-between gap-3"><dt>Ongkir</dt><dd class="text-right tabular-nums" data-bar-ongkir></dd></div>
                         </dl>
                     @endif
@@ -291,6 +296,7 @@
 </section>
 @endsection
 @push('scripts')
+@if ($asksPaperbagBenefit) @vite('resources/js/checkout-paperbag.js') @endif
 <script>
 const orderForm = document.querySelector('[data-order-checkout]');
 const orderSubmit = orderForm?.querySelector('button[type="submit"]');
@@ -365,8 +371,10 @@ const paperbagSummary = document.querySelector('[data-paperbag-summary]');
 const syncTotal = (ongkir = undefined) => {
     if (!paperbagSummary) return;
     const choice = orderForm.querySelector('[data-packaging]:checked')?.value;
-    const fee = choice === 'paperbag' ? Number(paperbagSummary.dataset.fee) : 0;
-    paperbagSummary.querySelector('[data-paperbag-amount]').textContent = choice ? rupiah(fee) : 'Pilih di atas';
+    // PAPERBAG-01: a member's benefit makes it free (checkout-paperbag.js).
+    const free = choice === 'paperbag' && Boolean(paperbagSummary.dataset.benefit);
+    const fee = choice === 'paperbag' && !free ? Number(paperbagSummary.dataset.fee) : 0;
+    paperbagSummary.querySelector('[data-paperbag-amount]').textContent = choice ? (free ? 'Gratis' : rupiah(fee)) : 'Belum dipilih';
     const known = ongkir !== null && ongkir !== undefined;
     document.querySelector('[data-running-total]').textContent = rupiah(Number(paperbagSummary.dataset.subtotal) + fee + (known ? ongkir : 0));
     syncBar();
@@ -394,6 +402,7 @@ orderForm?.querySelectorAll('[data-packaging]').forEach((input) => input.addEven
 // Courier options are added by the shipping script; it announces each change on the form.
 orderForm?.addEventListener('change', (event) => { if (event.target.matches?.('[data-shipping-choice]')) syncDelivery(); });
 orderForm?.addEventListener('shipping-options', syncDelivery);
+orderForm?.addEventListener('paperbag-price', syncOngkir);
 orderForm?.addEventListener('checkout-step', syncOngkir);
 // ORD-32 review: Forward to step 2 asks whether step 1 is still complete (a courier for a delivery).
 orderForm?.addEventListener('checkout-step-check', (event) => { if (autoShipping && wantsDelivery() && !shippingChoice()) event.preventDefault(); });

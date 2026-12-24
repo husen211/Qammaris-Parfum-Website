@@ -24,6 +24,7 @@ use App\Support\CustomerOrderHistory;
 use App\Support\DeliveryPin;
 use App\Support\InquiryWhatsApp;
 use App\Support\PaymentMethods;
+use App\Support\RefusedStock;
 use App\Support\Rupiah;
 use App\Support\Wilayah;
 use Illuminate\Http\JsonResponse;
@@ -35,6 +36,8 @@ use RuntimeException;
 class CartController extends Controller
 {
     private const STOCK_SHORT_MESSAGE = 'Stok tidak cukup. Kurangi jumlah di keranjang.';
+
+    private const UNAVAILABLE_MESSAGE = 'Tinjau keranjang: hanya produk Tersedia yang dapat dipesan.';
 
     /** ORD-13: Biteship areas this session searched (id => label), so a J&T quote uses Biteship's own label. */
     public function __construct(private readonly InquiryWhatsApp $inquiryWhatsApp, private readonly CheckoutStock $stock) {}
@@ -159,11 +162,16 @@ class CartController extends Controller
     {
         $items = $this->resolveCartItems(session('cart', []));
         if (! $items || ! $this->canOrder($items)) {
-            return redirect()->route('cart.index')->with('error', 'Tinjau keranjang: hanya produk Tersedia yang dapat dipesan.');
+            return redirect()->route('cart.index')->with('error', self::UNAVAILABLE_MESSAGE);
         }
         $stock = $this->stock->review($items);
         if ($stock['short'] !== []) {
             return redirect()->route('cart.index')->with('error', self::STOCK_SHORT_MESSAGE);
+        }
+        // What the customer typed before the cart had to be fixed (sendBackToCart) is filled in again, once.
+        $typed = session()->pull('checkout_typed');
+        if (is_array($typed) && ! session()->hasOldInput()) {
+            session()->now('_old_input', $typed);
         }
         // STOCK-02: lines the App just confirmed need no admin stock check, at any quantity (only for the button label;
         // the order itself is checked again when it is made).
@@ -217,10 +225,10 @@ class CartController extends Controller
         }
         $items = $this->resolveCartItems(session('cart', []));
         if (! $items || ! $this->canOrder($items)) {
-            return redirect()->route('cart.index')->with('error', 'Tinjau keranjang: hanya produk Tersedia yang dapat dipesan.');
+            return $this->sendBackToCart($request, self::UNAVAILABLE_MESSAGE);
         }
         if ($this->stock->shortages($items) !== []) {
-            return redirect()->route('cart.index')->with('error', self::STOCK_SHORT_MESSAGE);
+            return $this->sendBackToCart($request, self::STOCK_SHORT_MESSAGE);
         }
         $quote = $request->validated('checkout_quote');
         if (! hash_equals((string) session('checkout_quote', ''), $quote) || ! hash_equals($this->quote($items), $quote)) {
@@ -261,12 +269,12 @@ class CartController extends Controller
 
         $items = $this->resolveCartItems(session('cart', []));
         if (! $items || ! $this->canOrder($items)) {
-            return redirect()->route('cart.index')->with('error', 'Tinjau keranjang: hanya produk Tersedia yang dapat dipesan.');
+            return $this->sendBackToCart($request, self::UNAVAILABLE_MESSAGE);
         }
         // STOCK-01: checked again at the moment the order is made; the review page may be minutes old.
         $stock = $this->stock->review($items);
         if ($stock['short'] !== []) {
-            return $this->privateResponse(redirect()->route('cart.index')->with('error', self::STOCK_SHORT_MESSAGE));
+            return $this->sendBackToCart($request, self::STOCK_SHORT_MESSAGE);
         }
         $quote = $request->validated('checkout_quote');
         if (! hash_equals((string) session('checkout_quote', ''), $quote) || ! hash_equals($this->quote($items), $quote)) {
@@ -317,7 +325,7 @@ class CartController extends Controller
         } catch (OnlineOrderRejected $rejected) {
             return $this->privateResponse(redirect()->route('cart.checkout.show')->withInput($form())->with('error', $rejected->getMessage()));
         }
-        session()->forget(['cart', 'checkout_quote']);
+        session()->forget(['cart', 'checkout_quote', 'checkout_typed']);
 
         return $this->placed($token);
     }
@@ -339,12 +347,25 @@ class CartController extends Controller
         $members = app(MemberBenefits::class);
         $benefit = $data['mode'] === 'instant' && MemberBenefits::enabled() && filled($data['phone'] ?? null)
             && $members->checkoutMayAsk(CheckoutRequest::phone($data['phone']), session('checkout_key'))
-            ? $members->freeLocalShipping(CheckoutRequest::phone($data['phone']),
-                intdiv(Rupiah::minorUnits(Rupiah::sum(array_column($items, 'line_total'))), 100), $data['area_kode'] ?? null,
+            ? $members->freeLocalShipping(CheckoutRequest::phone($data['phone']), self::goods($items), $data['area_kode'] ?? null,
                 (float) $data['latitude'], (float) $data['longitude'])
             : null;
 
         return response()->json($quotes->answer($data, $items, $this->quote($items), $benefit))->header('Cache-Control', 'no-store, private');
+    }
+
+    /** PAPERBAG-01: which benefit makes the paperbag free for the number typed so far ("Benefit Gold"), or none. */
+    public function paperbagBenefit(Request $request, MemberBenefits $members): JsonResponse
+    {
+        abort_unless(CheckoutRequest::savesOrder() && MemberBenefits::enabled(), 404);
+        $data = $request->validate(['phone' => ['required', 'string', 'max:25']]);
+        $items = $this->resolveCartItems(session('cart', []));
+        if (! $items || ! $this->canOrder($items)) {
+            return response()->json(['benefit' => null], 409);
+        }
+        $tier = $members->checkoutPaperbagTier(CheckoutRequest::phone($data['phone']), self::goods($items), session('checkout_key'));
+
+        return response()->json(['benefit' => $tier === null ? null : MemberBenefits::label($tier)])->header('Cache-Control', 'no-store, private');
     }
 
     /** ORD-17: the kecamatan OpenStreetMap gives for the customer's pin, to warn when it differs from the chosen one. */
@@ -467,22 +488,40 @@ class CartController extends Controller
         return $this->privateResponse(redirect()->route('orders.customer.show', $token)->with('checkout_placed', true));
     }
 
+    /**
+     * The cart no longer fits while the customer is ordering: they fix it there. Their name, number and address stay in
+     * this session (never in the database), so the checkout does not start empty when they come back.
+     */
+    private function sendBackToCart(CheckoutRequest $request, string $message)
+    {
+        session(['checkout_typed' => $request->safe()->except(['checkout_quote', 'checkout_key'])]);
+
+        return $this->privateResponse(redirect()->route('cart.index')->with('error', $message));
+    }
+
     private function privateResponse($response)
     {
         return $response->header('Cache-Control', 'no-store, private')->header('Referrer-Policy', 'no-referrer');
     }
 
-    /** STOCK-01: a JSON refusal when this variant at this quantity is above stock, otherwise null. */
+    /**
+     * STOCK-01: a JSON refusal when this variant at this quantity is above stock, otherwise null. STOCK-04: `sold_out`
+     * tells the product page that nothing is left, so it can offer "Kabari saya".
+     */
     private function stockRefusal(ProductVariant $variant, int $quantity): ?JsonResponse
     {
         $short = $this->stock->shortages([['id' => $variant->id, 'product_id' => $variant->product_id, 'quantity' => $quantity]]);
         if ($short === []) {
             return null;
         }
+        if ($soldOut = $short[$variant->id] === CheckoutStock::SOLD_OUT) {
+            RefusedStock::remember($variant->product_id);
+        }
 
         return response()->json([
             'success' => false,
-            'message' => $short[$variant->id] === CheckoutStock::SOLD_OUT ? 'Stok habis.' : 'Stok tidak cukup.',
+            'message' => $soldOut ? 'Stok habis.' : 'Stok tidak cukup.',
+            'sold_out' => $soldOut,
         ], 422);
     }
 
@@ -495,6 +534,12 @@ class CartController extends Controller
         }
 
         return true;
+    }
+
+    /** The cart's goods in whole rupiah, without ongkir and paperbag: what a member benefit's minimum counts. */
+    private static function goods(array $items): int
+    {
+        return intdiv(Rupiah::minorUnits(Rupiah::sum(array_column($items, 'line_total'))), 100);
     }
 
     private function quote(array $items): string

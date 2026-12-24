@@ -100,11 +100,11 @@ class StaffOrderMemberRedemptionTest extends TestCase
         $this->assertSame([120, 30000, 50000, 80000], [$row->details['points'], $row->details['points_discount'], $row->details['voucher_discount'], $row->details['discount']]);
         $this->assertSame('320000.00', $order->customerTotal());
         $this->assertNull($order->member_redemption_pending);
-        $this->assertSame('Rp -80.000 · 120 poin · Voucher Platinum', $order->events()->where('kind', 'member_redeem_applied')->value('note'));
+        $this->assertSame('-Rp 80.000 · 120 poin · Voucher Platinum', $order->events()->where('kind', 'member_redeem_applied')->value('note'));
 
         // The page shows it on its own line and keeps the form filled with what is used; other goods wait for Lepas.
         $this->get(route('admin.orders.show', $order))->assertOk()
-            ->assertSeeInOrder(['Poin &amp; voucher member', 'Rp -80.000', 'Total', 'Rp 320.000'], false)
+            ->assertSeeInOrder(['Poin &amp; voucher member', '-Rp 80.000', 'Total', 'Rp 320.000'], false)
             ->assertSee('data-change-order>', false)->assertSee('value="120"', false);
         $this->get(route('admin.orders.v2.edit', $order))->assertOk()->assertSee(MemberRedemptions::LOCKS_CHANGES);
         $this->assertStringContainsString("Poin & voucher member: -Rp 80.000\n*Total pembayaran: Rp 320.000*", app(OnlineOrderMessages::class)->paymentInstructions($order->fresh()));
@@ -290,8 +290,13 @@ class StaffOrderMemberRedemptionTest extends TestCase
         $this->actingAs($this->staff)->post(route('admin.orders.v2.member-redemption', $order), ['revision' => $order->revision, 'points' => 80]);
         $order = app(OnlineOrderDetails::class)->updateByAdmin($order->refresh(), $order->revision, $this->staff, ['customer_phone' => '0800 0000 0202']);
         $this->calls = [];
-        $this->get(route('admin.orders.show', $order))->assertSee('Nomor berubah. Lepas dulu.')->assertSee('data-member-release', false)->assertDontSee('name="points"', false);
+        // Tandai Lunas says so as well, and still goes through: a note, never a refusal.
+        $this->get(route('admin.orders.show', $order))->assertSee('Nomor berubah. Lepas dulu.')->assertSee('data-member-release', false)->assertDontSee('name="points"', false)
+            ->assertSee('Nomor berubah. Poin &amp; voucher di pesanan ini milik nomor lama.', false);
         $this->assertSame([], $this->calls);
+        $this->post(route('admin.orders.v2.payments', $order), ['revision' => $order->revision, 'amount' => (string) (int) $order->customerTotal(), 'payment_method' => 'transfer', 'recorded_in_majoo' => '1'])
+            ->assertSessionHas('order_notice.type', 'success');
+        $this->assertSame('paid', $order->refresh()->payment_status);
     }
 
     public function test_a_non_member_and_an_app_that_does_not_answer(): void

@@ -21,13 +21,16 @@ final class RestockRequests
     /** The App keeps a waiting entry this long, so a repeat within it would only be a duplicate there. */
     public const REPEAT_DAYS = 60;
 
+    /** STOCK-04: the App still counts this bottle, so its entry reads "Siap dikabari" at once; the note tells staff why not to. */
+    public const LAST_BOTTLE_TAKEN = 'Botol terakhir sudah dipesan customer lain di Website. Cek dulu sebelum mengabari.';
+
     public static function enabled(): bool
     {
         return (bool) config('orders_api.waitlist_enabled');
     }
 
     /** Records the request once per product and number; a repeat returns the earlier request without a new event. */
-    public static function record(Product $product, string $name, string $whatsapp): RestockRequest
+    public static function record(Product $product, string $name, string $whatsapp, ?string $note = null): RestockRequest
     {
         $hash = hash_hmac('sha256', $whatsapp, (string) config('app.key'));
         $earlier = RestockRequest::query()->where('product_id', $product->id)->where('whatsapp_hash', $hash)
@@ -39,7 +42,7 @@ final class RestockRequests
         $requestId = (string) Str::ulid();
         $request = RestockRequest::create([
             'request_id' => $requestId, 'product_id' => $product->id, 'customer_name' => $name, 'whatsapp' => $whatsapp,
-            'whatsapp_hash' => $hash, 'body' => json_encode(self::event($requestId, $product, $name, $whatsapp), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            'whatsapp_hash' => $hash, 'body' => json_encode(self::event($requestId, $product, $name, $whatsapp, $note), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
             'next_attempt_at' => now(),
         ]);
         DeliverRestockRequest::dispatch($request->id)->afterCommit();
@@ -47,7 +50,7 @@ final class RestockRequests
         return $request;
     }
 
-    public static function event(string $requestId, Product $product, string $name, string $whatsapp): array
+    public static function event(string $requestId, Product $product, string $name, string $whatsapp, ?string $note = null): array
     {
         $product->loadMissing(['brand', 'activeOffer', 'externalIdentities']);
         $appProductId = $product->externalIdentities
@@ -67,7 +70,7 @@ final class RestockRequests
                     'url' => route('products.show', $product->slug),
                 ],
                 'customer' => ['name' => $name, 'whatsapp' => $whatsapp],
-                'note' => null,
+                'note' => $note,
             ],
         ];
     }

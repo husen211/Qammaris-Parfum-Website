@@ -9,8 +9,16 @@ export async function addCartItem(url, payload, token, fetcher = fetch) {
   });
   let data;
   try { data = await response.json(); } catch { throw new Error('Produk belum dapat ditambahkan. Muat ulang halaman dan coba lagi.'); }
-  if (!response.ok || !data.success) throw new Error(data.message || 'Produk belum dapat ditambahkan. Coba lagi.');
+  if (!response.ok || !data.success) throw Object.assign(new Error(data.message || 'Produk belum dapat ditambahkan. Coba lagi.'), { soldOut: data.sold_out === true });
   return data;
+}
+
+// STOCK-04: the last bottle went to another order. The server now shows this page as sold out, so load it again at
+// "Kabari saya" (restock-request.js scrolls there; manual restoration keeps the browser from the old position).
+function showSoldOut() {
+  window.history.scrollRestoration = 'manual';
+  window.history.replaceState(window.history.state, '', '#kabari');
+  window.location.reload();
 }
 
 export function initProductCart() {
@@ -57,6 +65,7 @@ export function initProductCart() {
       try { flyIntoBasket(sticky && !sticky.hidden && stickyButton ? stickyButton : button); } catch { /* Successful addition remains visible without motion. */ }
       resetTimer = setTimeout(() => setPhase('idle'), 1600);
     } catch (error) {
+      if (error.soldOut) { showSoldOut(); return; }
       setPhase('idle');
       const message = error.message || 'Produk belum dapat ditambahkan. Coba lagi.';
       if (feedback) { feedback.textContent = message; feedback.classList.add('text-red-700'); }

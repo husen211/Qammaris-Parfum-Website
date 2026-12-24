@@ -32,7 +32,7 @@
             <p data-map-loading class="absolute inset-0 z-[400] flex items-center justify-center text-sm text-gray-600">Memuat peta…</p>
         </div>
         <div class="border-t border-gray-200 px-4 pb-4 pt-3">
-            <p class="text-sm font-medium leading-5 text-brand-black">Pastikan titik sama dengan alamat pengirimanmu.</p>
+            <p class="text-sm font-medium leading-5 text-brand-black">Pastikan titik sama dengan alamat pengiriman.</p>
             <p data-map-distance class="mt-0.5 text-sm leading-5 text-gray-600 empty:hidden"></p>
             <p data-map-message role="status" aria-live="polite" class="mt-1 text-sm leading-5 text-gray-700">Geser peta sampai pin tepat di titik antar.</p>
             {{-- Card #209: while the map's centre is on the store the button is unavailable (aria-disabled keeps it focusable) and this line says why. --}}

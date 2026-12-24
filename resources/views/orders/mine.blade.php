@@ -11,7 +11,7 @@
 @php
     $status = fn ($order) => match (true) {
         $order->lifecycle === 'cancelled' => 'Dibatalkan',
-        $order->lifecycle === 'draft' => 'Menunggu konfirmasi admin',
+        $order->lifecycle === 'draft' => $order->customerCanPay() ? 'Menunggu pembayaran' : 'Menunggu konfirmasi admin',
         $order->lifecycle === 'awaiting_customer' => 'Menunggu data penerima',
         default => [
             'pembayaran' => 'Menunggu pembayaran', 'persiapan' => 'Sedang disiapkan', 'pengiriman' => $order->fulfillment === 'pickup' ? 'Siap diambil' : 'Siap dikirim',
@@ -35,7 +35,7 @@
             <a href="{{ route('orders.customer.show', $entry['token']) }}" class="mt-4 flex min-h-16 items-center justify-between gap-3 border border-gray-200 bg-white p-4 [touch-action:manipulation] hover:border-brand-black active:bg-gray-50" data-my-order>
                 <span class="min-w-0">
                     <span class="block text-base font-semibold text-brand-black">{{ $order->code }}</span>
-                    <span class="block text-sm text-gray-600">{{ $order->created_at->timezone('Asia/Makassar')->locale('id')->translatedFormat('j M Y') }} · {{ $order->items->sum('quantity') }} barang · {{ format_rupiah($order->customerTotal()) }}</span>
+                    <span class="block text-sm text-gray-600">{{ $order->created_at->timezone('Asia/Makassar')->locale('id')->translatedFormat('j M Y') }} · {{ $order->items->sum('quantity') }} barang · <span class="whitespace-nowrap">{{ format_rupiah($order->customerTotal()) }}</span></span>
                 </span>
                 <span class="shrink-0 text-right text-sm font-medium text-brand-black">{{ $status($order) }} <span aria-hidden="true">›</span></span>
             </a>

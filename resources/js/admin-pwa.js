@@ -14,6 +14,7 @@ import './ui/order-recipient-request.js';
 import './ui/order-fulfillment-choice.js';
 import './ui/order-area-field.js';
 import './ui/order-change-quote.js';
+import './ui/order-stock-note.js';
 
 export const ADMIN_CACHE_PREFIX = 'qammaris-admin-';
 

@@ -43,6 +43,32 @@ class AdminOrderPageFlowTest extends TestCase
         $this->assertStringNotContainsString('data-step-current', $this->get(route('admin.orders.show', $order))->getContent());
     }
 
+    public function test_a_closed_order_shows_further_options_only_for_adjustments_that_were_made(): void
+    {
+        $order = $this->v2Order();
+        $this->actingAs($this->staff)->post(route('admin.orders.v2.cancel', $order), ['revision' => $order->revision, '_section' => 'batal', 'reason' => 'Customer berubah pikiran'])
+            ->assertSessionHas('order_notice.type', 'success');
+        $this->assertSame('cancelled', $order->refresh()->lifecycle);
+        $this->get(route('admin.orders.show', $order))->assertOk()->assertDontSee('Opsi lanjutan')->assertDontSee('Penyesuaian harga');
+
+        $order->adjustments()->create(['amount' => '-10000.00', 'reason' => 'Botol penyok', 'requested_by' => $this->staff->id, 'status' => 'approved']);
+        $this->get(route('admin.orders.show', $order))->assertSee('Opsi lanjutan')->assertSee('Botol penyok')->assertDontSee('Penyesuaian harga, batalkan pesanan');
+    }
+
+    public function test_the_paperbag_is_ticked_with_the_products_but_never_sent(): void
+    {
+        $order = $this->paidV2Order();
+        $order->forceFill(['packaging' => 'paperbag'])->save();
+        $html = $this->actingAs($this->staff)->get(route('admin.orders.show', $order))->assertOk()->getContent();
+        $form = substr($html, strpos($html, 'data-pack-form'), strpos($html, 'data-pack-submit') - strpos($html, 'data-pack-form'));
+        $this->assertSame($order->items->count() + 1, substr_count($form, 'data-pack-line'));
+        $this->assertSame($order->items->count(), substr_count($form, 'name="packed['));
+        $this->assertMatchesRegularExpression('/data-pack-paperbag>\s*<input type="checkbox" class="[^"]*" data-pack-line>/', $form);
+
+        $order->forceFill(['packaging' => 'no_paperbag'])->save();
+        $this->get(route('admin.orders.show', $order))->assertDontSee('data-pack-paperbag', false);
+    }
+
     /**
      * MEMBER-02 (Owner 2026-12-13): the ADM-04 "Poin member" type lowered the total without touching the member's balance
      * in Qammaris App, so the same points could be spent again at the store. It is gone from the form and refused by the

@@ -21,6 +21,8 @@
     $payer = old('shipping_payer', $order->shipping_payer ?? 'added_to_transfer');
     $config = [
         'packaging' => (int) round(Rupiah::minorUnits($order->packagingFee()) / 100),
+        // PAPERBAG-01: from which goods a member's paperbag becomes free; null when these changes cannot.
+        'paperbag' => $paperbag,
         'adjustments' => (int) round($order->approvedAdjustmentCents() / 100),
         'paid' => (int) round($paidCents / 100),
         'before' => (int) round($totalCents / 100),
@@ -61,7 +63,8 @@
 
         <section class="{{ $card }}" aria-labelledby="products-title">
             <h2 id="products-title" class="text-base font-semibold text-gray-900">1. Produk</h2>
-            <ul class="mt-2 divide-y divide-gray-100" data-lines aria-label="Produk di pesanan">
+            {{-- "Stok di sistem N" under a quantity above it comes from ui/order-stock-note.js; it never stops the change. --}}
+            <ul class="mt-2 divide-y divide-gray-100" data-lines data-stock-url="{{ route('admin.orders.product-stock', ['order' => $order->id]) }}" aria-label="Produk di pesanan">
                 @foreach ($rows as $i => $row)
                     <li class="py-3" data-line>
                         @if (! empty($row['line_id']))<input type="hidden" name="items[{{ $i }}][line_id]" value="{{ $row['line_id'] }}">@endif
@@ -184,8 +187,12 @@
         input.name = input.name.replace(/^items\[\d+\]/, `items[${i}]`);
     }));
     const refresh = () => {
-        let total = config.packaging + config.adjustments;
-        lines.querySelectorAll('[data-line]').forEach((row) => { total += digits(row.querySelector('[data-price]').value) * Math.max(0, digits(row.querySelector('[data-qty]').value)); });
+        let goods = 0;
+        lines.querySelectorAll('[data-line]').forEach((row) => { goods += digits(row.querySelector('[data-price]').value) * Math.max(0, digits(row.querySelector('[data-qty]').value)); });
+        let total = goods + config.adjustments;
+        const counted = goods + Math.min(0, config.adjustments);
+        const freePaperbag = config.paperbag && counted !== config.paperbag.goods && counted >= config.paperbag.free_from;
+        if (!freePaperbag) total += config.packaging;
         if (fulfillment() !== 'pickup' && payer.value === 'added_to_transfer') total += digits(fee.value);
         form.querySelector('[data-new-total]').textContent = rupiah(total);
         const diff = total - config.paid;
@@ -210,7 +217,7 @@
 
     const add = (item) => {
         const existing = [...lines.querySelectorAll('[data-variant]')].find((input) => input.value === String(item.variant_id));
-        if (existing) { const qty = existing.closest('li').querySelector('[data-qty]'); qty.value = Math.min(99, digits(qty.value) + 1); qty.focus(); linesChanged(); refresh(); return; }
+        if (existing) { const qty = existing.closest('li').querySelector('[data-qty]'); qty.value = Math.min(99, digits(qty.value) + 1); qty.focus(); qty.dispatchEvent(new Event('input', { bubbles: true })); return; }
         const i = counter++;
         const row = el('li', 'py-3'); row.dataset.line = '';
         const hidden = (name, value, flag) => { const input = el('input'); input.type = 'hidden'; input.name = `items[${i}][${name}]`; input.value = value ?? ''; if (flag) input.dataset[flag] = ''; return input; };

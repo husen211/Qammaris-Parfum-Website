@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Actions\Orders\MemberBenefits;
 use App\Actions\Orders\ShippingQuotes;
 use App\Support\DeliveryPin;
 use App\Support\OnlineOrderLegacyState;
@@ -625,6 +626,12 @@ class OnlineOrder extends Model
         return Rupiah::decimal(Rupiah::minorUnits($this->packaging_fee ?? '0'));
     }
 
+    /** PAPERBAG-01: "Benefit Gold" when the member's tier made the paperbag free. */
+    public function packagingBenefitLabel(): ?string
+    {
+        return $this->packaging === 'paperbag' && $this->packaging_benefit !== null ? MemberBenefits::label($this->packaging_benefit) : null;
+    }
+
     /** Shipping is only part of the customer's payment when it was added to the transfer. */
     public function customerTotal(): string
     {
@@ -658,6 +665,24 @@ class OnlineOrder extends Model
 
         return (int) $this->adjustments()->where('status', 'approved')->get(['amount'])
             ->sum(fn (OnlineOrderAdjustment $adjustment) => Rupiah::minorUnits($adjustment->amount));
+    }
+
+    /**
+     * What else moved the total, as the customer reads it: the member's points and vouchers, then what the store took off
+     * or added. The reason staff typed stays internal.
+     *
+     * @return list<array{label: string, amount: string}> signed decimal amounts
+     */
+    public function adjustmentLines(): array
+    {
+        $member = $this->memberRedemption();
+        $memberCents = $member ? Rupiah::minorUnits($member->amount) : 0;
+        $storeCents = $this->approvedAdjustmentCents() - $memberCents;
+
+        return array_values(array_filter([
+            $member ? ['label' => OnlineOrderAdjustment::MEMBER_REDEMPTION_LABEL, 'amount' => Rupiah::decimal($memberCents)] : null,
+            $storeCents !== 0 ? ['label' => $storeCents < 0 ? 'Potongan' : 'Tambahan', 'amount' => Rupiah::decimal($storeCents)] : null,
+        ]));
     }
 
     public function needsReimbursement(): bool

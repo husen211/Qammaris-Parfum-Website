@@ -404,6 +404,7 @@ class AdminOnlineOrderV2Controller extends Controller
             'paidCents' => $totals['received'] - $totals['refunded'],
             'totalCents' => Rupiah::minorUnits($order->customerTotal()),
             'pricesShipping' => ShippingQuotes::pricesOrders(),
+            'paperbag' => app(MemberBenefits::class)->paperbagPreview($order),
         ])->header('Cache-Control', 'no-store, private');
     }
 

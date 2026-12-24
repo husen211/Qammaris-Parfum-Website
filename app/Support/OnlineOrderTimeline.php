@@ -84,7 +84,8 @@ final class OnlineOrderTimeline
     {
         $pickup = $order->fulfillment === 'pickup';
         $jnt = $order->isV2() ? $order->fulfillment === 'intercity' : $order->courier === 'jnt';
-        $courier = OnlineOrder::COURIERS[$order->isV2() ? $order->courier_provider : $order->courier] ?? 'kurir';
+        $provider = $order->isV2() ? $order->courier_provider : $order->courier;
+        $courier = $provider === 'other' ? 'kurir' : (OnlineOrder::COURIERS[$provider] ?? 'kurir');
 
         $websiteCheckout = $order->source === 'website' && $order->created_by === null;
         // ORD-25 (Owner 2026-11-15): the customer reads one next step. A locked ongkir is never "confirmed" again.
@@ -110,7 +111,7 @@ final class OnlineOrderTimeline
                 OnlineOrder::STAGE_PAID => 'Pembayaran sudah dikonfirmasi'.($order->payment_method ? ' ('.OnlineOrder::PAYMENT_METHODS[$order->payment_method].').' : '.'),
                 OnlineOrder::STAGE_SHIPPED => $jnt
                     ? 'Paket dikirim lewat J&T'.($order->tracking_number ? '. No. resi: '.$order->tracking_number : '.')
-                    : $courier.' sudah dipesan, pesanan segera diantar.',
+                    : 'Diantar lewat '.$courier.'.',
                 default => null,
             };
         }
@@ -123,8 +124,12 @@ final class OnlineOrderTimeline
             OnlineOrder::STAGE_PAID => $audience !== 'customer' ? 'Menunggu pembayaran.'
                 : ($ongkirOpen ? 'Ongkir dan pembayaran dikonfirmasi lewat WhatsApp.' : 'Bayar lewat transfer atau QRIS, lalu kirim bukti bayar di WhatsApp.'),
             OnlineOrder::STAGE_SHIPPED => 'Pesanan sedang disiapkan untuk dikirim.',
-            OnlineOrder::STAGE_COMPLETED => $pickup ? 'Pesanan siap diambil di toko.'
-                : ($audience === 'customer' ? 'Menunggu konfirmasi penerimaan dari Anda.' : 'Pesanan dalam perjalanan.'),
+            // Paid is not ready yet: the customer only comes once the order is packed (orders before V2 have no packing step).
+            OnlineOrder::STAGE_COMPLETED => match (true) {
+                $pickup => $order->isV2() && $order->preparation_status !== 'packed' ? 'Pesanan sedang disiapkan.' : 'Pesanan siap diambil di toko.',
+                $audience === 'customer' => 'Menunggu konfirmasi penerimaan dari Anda.',
+                default => 'Pesanan dalam perjalanan.',
+            },
             default => null,
         };
     }

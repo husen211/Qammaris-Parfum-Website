@@ -40,6 +40,23 @@ Open limits after this reconciliation (none blocks current use):
 | TEST-MYSQL-02 | `ProductSeeder` fails on duplicate SKU `AFNAN-9PM-50ML` (local seeding only) |
 | P9-01 | Limits listed in its own section |
 
+## BUG-CHECK-2026-12-24 — POS and Website check of 2026-12-24 — IN_REVIEW
+
+Owner 2026-12-24 (project thread "Perbaiki bug kasir POS dan Website"): fixes for the Website findings of the read-only check of that day (report in the project). The POS findings are App item QRM-1054. Branch `claude/project-thread-nipydf`. Screenshots 390 and 1440 and the flows that were run: [docs/verification/cek-2026-12-24](../verification/cek-2026-12-24/README.md).
+
+| Item | Fix | Rule and tests |
+|---|---|---|
+| STOCK-03 staff orders above stock went through without a word | a small note "Stok di sistem N" in Buat pesanan and Ubah pesanan; nothing is refused (Owner: the shelf can hold more than the system says) | [rule](../product/BUSINESS_RULES.md#keranjang-dan-checkout-whatsapp), ADR-071; `CheckoutStockTest`, `tests/js/order-stock-note.test.mjs` |
+| PAPERBAG-01 the free paperbag of Gold and up existed only at the kasir | free on the Website too, from the tier's minimum purchase, which the App answers ([`free_paperbag`](../integrations/MEMBER_BENEFITS_V1_DRAFT.md)); one column `online_orders.packaging_benefit` | [rule](../product/BUSINESS_RULES.md#pembayaran-sebelum-packing-dan-pengiriman-tahapan-pesanan-ord-04-revisi-owner-2026-10-11), ADR-067; `MemberPaperbagTest` |
+| ORD-37 the customer's order page said things that were not true at that moment | "Data sudah dikunci" no longer stands on a cancelled order, points/Potongan/Tambahan/free ongkir have their own rows, a pickup is only "siap diambil" once packed, Pesanan Saya says "Menunggu pembayaran" when the customer can pay | same section; `CustomerOrderPageTest` |
+| STOCK-04 the catalog said Tersedia while the last bottle was in someone else's order | the product page says Habis and offers "Kabari saya" to the visitor whose attempt was refused | [rule](../product/BUSINESS_RULES.md#produk-habis-kabari-saya-wait-01), ADR-071; `CheckoutStockTest`, `RestockRequestTest` |
+| Checkout started empty after the cart had to be fixed | what was typed comes back once, from the session | [rule](../product/BUSINESS_RULES.md#keranjang-dan-checkout-whatsapp); `CheckoutStockTest` |
+| Packing did not mention the customer's paperbag | one more line to tick | `AdminOrderPageFlowTest` |
+| Tandai Lunas was silent when the number changed after points were used | a note in the dialog, nothing is refused | `StaffOrderMemberRedemptionTest` |
+| An empty "Opsi lanjutan" on closed orders; "kamu" and "Anda" mixed in checkout; two different J&T estimates | removed; "Anda" everywhere in checkout; only the courier's own estimate | `AdminOrderPageFlowTest`, `CheckoutShippingQuoteTest`, `DeliveryPinGuardTest` |
+
+Kept as is by the Owner: an unpaid order is still cancelled after 48 hours, also when the customer has sent a receipt that staff did not record yet (ORD-15). One migration (nullable column); no data, media or switch change. The App release with `free_paperbag` goes first; until then the paperbag costs what it did. Open: a Website order's paperbag does not lower the paperbag stock in the App (noted in App item QRM-1054, its cost needs a place in Laba rugi first).
+
 ## WA-GREET-01 — Customer WhatsApp messages greet with the saved name only — IN_REVIEW
 
 Owner 2026-12-21 (project thread "Hapus \"Kak\" ganda di pesan WA Website", card #301): the courier update sent for QAM-0082 read "Halo Kak Pak Abdul Rahman" because the message added "Kak" in front of a name that already carried "Pak". Every customer message that names the customer now opens "Halo {nama}" (the same rule as Qammaris App, Owner 2026-12-10): the courier update, "pesanan sudah kami ubah", the customer invite, and the "WhatsApp customer" button on the admin order pages and the staff task link (the admin buttons used to say "Halo Kak" without the name). "Halo Kak" remains only where no name is known: an order whose customer has not filled in the data yet, and the "Minta data ke customer" message (card #211), which asks for the name. One helper, `InquiryWhatsApp::customerGreeting()`; rule in [BUSINESS_RULES](../product/BUSINESS_RULES.md#pesanan-online-dari-whatsapp-ord-01-branch-review). No database, media or switch change. `WhatsAppCustomerGreetingTest`. Branch `claude/project-thread-i259e9`.

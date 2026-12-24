@@ -6,7 +6,8 @@
     $offer = $product->activeOffer;
     $displayPrice = $offer?->price;
     $descriptionText = trim((string) $product->description);
-    $effectiveAvailability = $product->effective_availability;
+    // STOCK-04: for a browser whose cart was refused, a product whose last bottle is taken is shown as sold out.
+    $effectiveAvailability = $lastBottleTaken ? \App\Models\Product::AVAILABILITY_SOLD_OUT : $product->effective_availability;
     $managedByApp = $product->availability_source === 'qammaris_app';
     $availability = match ($effectiveAvailability) {
         \App\Models\Product::AVAILABILITY_AVAILABLE => [
@@ -28,14 +29,14 @@
             'text' => 'text-amber-800',
         ],
     };
-    $availability['label'] = \App\Support\CatalogAvailability::label($product);
+    $availability['label'] = $lastBottleTaken ? 'Habis' : \App\Support\CatalogAvailability::label($product);
     if ($effectiveAvailability === \App\Models\Product::AVAILABILITY_AVAILABLE) {
         $availability['detail'] = \App\Support\CatalogAvailability::detail($product);
     } elseif ($managedByApp) {
         $availability['detail'] = $effectiveAvailability === \App\Models\Product::AVAILABILITY_UNKNOWN
             ? 'Tanyakan melalui WhatsApp.' : '';
     }
-    $storeStatus = \App\Support\CatalogAvailability::storeStatus($product);
+    $storeStatus = $lastBottleTaken ? null : \App\Support\CatalogAvailability::storeStatus($product);
     $availabilityCheckedLabel = ! $managedByApp && $product->availability_checked_at
         ? $product->availability_checked_at->locale('id')->diffForHumans()
         : null;

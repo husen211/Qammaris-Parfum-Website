@@ -26,6 +26,13 @@
                             <span class="min-w-0 flex-1"><span class="font-semibold">{{ $item->quantity }}×</span> {{ $item->label() }}</span>
                         </label>
                     @endforeach
+                    {{-- The customer's paperbag: ticked like the rest so it is not forgotten; no name, the server packs products only. --}}
+                    @if ($order->packaging === 'paperbag')
+                        <label class="flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border border-gray-300 px-3 text-sm has-[:checked]:border-black has-[:checked]:bg-gray-50" data-pack-paperbag>
+                            <input type="checkbox" class="h-5 w-5 shrink-0" data-pack-line>
+                            <span class="min-w-0 flex-1"><span class="font-semibold">1×</span> Paperbag</span>
+                        </label>
+                    @endif
                 </div>
             </fieldset>
             <button class="{{ $primary }}" data-busy-label="Mengonfirmasi…" data-pack-submit>Konfirmasi packing</button>

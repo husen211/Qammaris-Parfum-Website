@@ -3,9 +3,11 @@
 namespace App\Actions\Orders;
 
 use App\Models\OnlineOrder;
+use App\Models\OnlineOrderItem;
 use App\Services\PinKecamatan;
 use App\Services\QammarisAppClient;
 use App\Support\OnlineOrderMoney;
+use App\Support\OnlineOrderV2State;
 use App\Support\PhoneNumber;
 use App\Support\Rupiah;
 use App\Support\Wilayah;
@@ -41,10 +43,19 @@ class MemberBenefits
     }
 
     /**
+     * The number whose member tier counts for an order. Every benefit an order gets asks here, so whose tier counts is
+     * decided in one place.
+     */
+    public static function memberPhone(OnlineOrder $order): ?string
+    {
+        return PhoneNumber::normalize($order->customer_phone);
+    }
+
+    /**
      * The App's answer for a number, reused for a few minutes. The cache key is a keyed hash, so the number itself is
      * not a key in the cache store.
      *
-     * @return array{member: bool, tier: ?string, free_local_shipping: array{eligible: bool, min_spend: ?int}}|null
+     * @return array{member: bool, tier: ?string, free_local_shipping: array{eligible: bool, min_spend: ?int}, free_paperbag?: array{eligible: bool, min_spend: ?int}}|null
      */
     public function lookup(?string $phone): ?array
     {
@@ -85,7 +96,7 @@ class MemberBenefits
             return false;
         }
         $hash = self::phoneHash($phone);
-        $key = 'member-benefit-numbers:'.hash('sha256', $checkout);
+        $key = self::askedKey($checkout);
         $limit = max(0, (int) config('orders.member_benefits.checkout_numbers', 3));
         try {
             return Cache::lock($key.':lock', 5)->block(3, function () use ($key, $hash, $limit): bool {
@@ -101,6 +112,17 @@ class MemberBenefits
         } catch (LockTimeoutException) {
             return false;
         }
+    }
+
+    /** Whether a number is one of those already asked; only reads, so it is safe while an order is locked. */
+    private function wasAsked(?string $phone, string $checkout): bool
+    {
+        return $phone !== null && in_array(self::phoneHash($phone), (array) Cache::get(self::askedKey($checkout), []), true);
+    }
+
+    private static function askedKey(string $checkout): string
+    {
+        return 'member-benefit-numbers:'.hash('sha256', $checkout);
     }
 
     /**
@@ -146,11 +168,12 @@ class MemberBenefits
      */
     public function forStaffOrder(OnlineOrder $order, array $items): ?array
     {
-        if ($order->created_by === null || ! self::enabled() || PhoneNumber::normalize($order->customer_phone) === null
+        $phone = self::memberPhone($order);
+        if ($order->created_by === null || ! self::enabled() || $phone === null
             || $order->events()->where('kind', self::NUMBER_BY_CUSTOMER)->exists() || OnlineOrderMoney::totals($order)['received'] > 0) {
             return null;
         }
-        $shipping = ($answer = $this->lookup($order->customer_phone))['free_local_shipping'] ?? null;
+        $shipping = ($answer = $this->lookup($phone))['free_local_shipping'] ?? null;
         if (! $shipping || ! $shipping['eligible']) {
             return null;
         }
@@ -164,7 +187,7 @@ class MemberBenefits
 
         return [
             'kind' => self::FREE_SHIPPING, 'tier' => $answer['tier'], 'label' => self::label($answer['tier']),
-            'min_spend' => $shipping['min_spend'], 'phone_hash' => self::phoneHash((string) PhoneNumber::normalize($order->customer_phone)),
+            'min_spend' => $shipping['min_spend'], 'phone_hash' => self::phoneHash($phone),
         ];
     }
 
@@ -186,6 +209,116 @@ class MemberBenefits
         $order->shipping_payer = 'store_free';
 
         return $benefit['label'];
+    }
+
+    /**
+     * PAPERBAG-01 (Owner 2026-12-24): the tier that makes the paperbag free for this number, or null. As at the kasir:
+     * which tiers have it (Gold and up) and the minimum both come from the App's tier settings, and the goods are
+     * counted after every discount, without ongkir and the paperbag itself.
+     */
+    public function freePaperbagTier(?string $phone, int $goods): ?string
+    {
+        $answer = $this->lookup($phone);
+        $paperbag = $answer['free_paperbag'] ?? null;
+
+        return $paperbag && $paperbag['eligible'] && $goods >= $paperbag['min_spend'] ? $answer['tier'] : null;
+    }
+
+    /**
+     * PAPERBAG-01 at the website checkout, within its few numbers (`checkoutMayAsk`). Once shown as free it stays free
+     * for this checkout, number and goods as long as a priced courier does, so the order never costs more than the page
+     * said.
+     */
+    public function checkoutPaperbagTier(?string $phone, int $goods, mixed $checkout): ?string
+    {
+        if (! self::enabled() || ! $this->checkoutMayAsk($phone, $checkout)) {
+            return null;
+        }
+        $key = 'checkout-paperbag:'.hash('sha256', $checkout.'|'.self::phoneHash((string) PhoneNumber::normalize($phone)).'|'.$goods);
+        if (is_string($shown = Cache::get($key))) {
+            return $shown;
+        }
+        $tier = $this->freePaperbagTier($phone, $goods);
+        if ($tier !== null) {
+            Cache::put($key, $tier, now()->addMinutes((int) config('orders.shipping_quotes.quote_minutes', 30)));
+        }
+
+        return $tier;
+    }
+
+    /**
+     * What can still make an order's paperbag free: its number and its goods after discounts. Null when nothing can: no
+     * paperbag, one that is free already, a closed order, goods that are out, or money that came in.
+     *
+     * @return array{phone: ?string, goods: int}|null
+     */
+    public static function paperbagBasis(OnlineOrder $order): ?array
+    {
+        if ($order->packaging !== 'paperbag' || $order->packaging_benefit !== null || ! self::enabled()
+            || ! in_array($order->lifecycle, ['draft', 'awaiting_customer', 'active'], true)
+            || $order->chargesLocked() || OnlineOrderMoney::totals($order)['received'] > 0) {
+            return null;
+        }
+
+        return ['phone' => self::memberPhone($order), 'goods' => self::goodsAfterDiscounts($order)];
+    }
+
+    /**
+     * PAPERBAG-01: an order's paperbag becomes free when the choice, the number or the goods just changed and the
+     * member's tier now has it. Nothing else moves a price the customer was told. Like a free ongkir, a free paperbag
+     * is not charged again after later changes; only another paperbag choice starts over.
+     *
+     * @param  array{phone: ?string, goods: int}|null  $before  `paperbagBasis()` before the change
+     * @param  bool  $byCustomer  typed on the order link: only a number `primePaperbag` was allowed to ask
+     */
+    public function pricePaperbag(OnlineOrder $order, ?array $before = null, bool $byCustomer = false): void
+    {
+        if (! $order->isV2() || $order->packaging !== 'paperbag' || $order->packaging_benefit !== null || ! self::enabled()) {
+            return;
+        }
+        if (! $order->isDirty('packaging')) {
+            $after = self::paperbagBasis($order);
+            if ($before === null || $after === null || $after === $before) {
+                return;
+            }
+        }
+        $phone = self::memberPhone($order);
+        if ($byCustomer && ! $this->wasAsked($phone, self::linkKey($order))) {
+            return;
+        }
+        if (($tier = $this->freePaperbagTier($phone, self::goodsAfterDiscounts($order))) !== null) {
+            $order->packaging_benefit = $tier;
+            $order->packaging_fee = OnlineOrderV2State::paperbagFee($tier);
+        }
+    }
+
+    /**
+     * For the total "Ubah pesanan" shows before it is saved: today's goods and from which goods this order's paperbag
+     * becomes free. Null when other goods cannot make it free.
+     *
+     * @return array{goods: int, free_from: int}|null
+     */
+    public function paperbagPreview(OnlineOrder $order): ?array
+    {
+        $basis = self::paperbagBasis($order);
+        $paperbag = $basis ? ($this->lookup($basis['phone'])['free_paperbag'] ?? null) : null;
+
+        return $paperbag && $paperbag['eligible'] ? ['goods' => $basis['goods'], 'free_from' => $paperbag['min_spend']] : null;
+    }
+
+    /**
+     * Asks the App before an order is locked, so `pricePaperbag` finds the answer in the cache. On the order link one
+     * order asks a few different numbers, like a checkout.
+     *
+     * @param  array<string, mixed>  $changes  the packaging and number about to be saved, when they are part of the change
+     */
+    public function primePaperbag(OnlineOrder $order, array $changes = [], bool $byCustomer = false): void
+    {
+        $phone = $changes['customer_phone'] ?? self::memberPhone($order);
+        if (self::enabled() && ($changes['packaging'] ?? $order->packaging) === 'paperbag'
+            && (! $byCustomer || $this->checkoutMayAsk($phone, self::linkKey($order)))) {
+            $this->lookup($phone);
+        }
     }
 
     /**
@@ -217,6 +350,20 @@ class MemberBenefits
     public static function phoneHash(string $phone): string
     {
         return hash_hmac('sha256', $phone, (string) config('app.key'));
+    }
+
+    /** The order link counts its own few numbers, apart from the checkout that made the order. */
+    private static function linkKey(OnlineOrder $order): string
+    {
+        return 'order:'.$order->public_id;
+    }
+
+    /** The order's lines as stored now, less its approved discounts, without paperbag and ongkir, in whole rupiah. */
+    private static function goodsAfterDiscounts(OnlineOrder $order): int
+    {
+        $lines = Rupiah::sum($order->items()->get()->map(fn (OnlineOrderItem $item) => $item->lineTotal())->all());
+
+        return intdiv(max(0, Rupiah::minorUnits($lines) + min(0, $order->approvedAdjustmentCents())), 100);
     }
 
     /**
