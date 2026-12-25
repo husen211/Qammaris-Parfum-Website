@@ -175,8 +175,8 @@ final class MetaCatalogFeed
 
             return null;
         }
-        // Same rule as the product page: the compare price is shown struck through only when it is above the price.
-        $compare = $product->compare_at_price !== null ? (int) round((float) $product->compare_at_price) : 0;
+        // Same rule as the product page.
+        $compare = (int) round((float) $product->struckPrice($price));
         $onSale = $compare > $price;
 
         return [

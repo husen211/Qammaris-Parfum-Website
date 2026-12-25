@@ -40,8 +40,8 @@
                     @if ($showPrice ?? true)
                         <p class="catalog-card__price">
                             <span>{{ format_rupiah($offer->price) }}</span>
-                            @if ($product->compare_at_price && $product->compare_at_price > $offer->price)
-                                <s class="catalog-card__compare"><span class="sr-only">Harga sebelumnya </span>{{ format_rupiah($product->compare_at_price) }}</s>
+                            @if ($struckPrice = $product->struckPrice($offer->price))
+                                <s class="catalog-card__compare"><span class="sr-only">Harga sebelumnya </span>{{ format_rupiah($struckPrice) }}</s>
                             @endif
                         </p>
                     @endif

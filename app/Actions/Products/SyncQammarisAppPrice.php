@@ -23,12 +23,13 @@ class SyncQammarisAppPrice
                 return 'synced_new_offer';
             }
             if ($product->publication_status === Product::PUBLICATION_DRAFT && ! $product->variants()->exists()) {
-                $product->forceFill(['base_price' => $price])->save();
+                $product->forceFill(['base_price' => $price, 'app_normal_price' => $source['normal_price'] ?? null])->save();
             }
 
             return 'review_missing_offer';
         }
-        if ((float) $offer->price !== (float) $price || (float) $product->base_price !== (float) $price) {
+        if ((float) $offer->price !== (float) $price || (float) $product->base_price !== (float) $price
+            || (float) $product->app_normal_price !== (float) ($source['normal_price'] ?? 0)) {
             $this->offers->handle($product, [
                 'id' => $offer->id, 'volume' => $offer->volume, 'price' => $price,
                 'stock' => $offer->stock, 'sku' => $offer->sku,

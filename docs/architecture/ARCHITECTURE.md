@@ -74,6 +74,8 @@ Job / 30-minute schedule -> SyncQammarisAppFeed -> read-only HTTPS cursor feed
                          -> cached UUID snapshots + identity lookup
                          -> visible new UUID: PrepareQammarisAppDrafts
                          -> mapped product: availability + SyncQammarisAppPrice
+                            (optional normal_price while the App discounts the product:
+                             products.app_normal_price, shown by Product::struckPrice, APP-DISCOUNT-01)
                             (draft without offer + valid price + size in name: FillAppDraftOffer, ORD-12)
                             (draft + merged_into: FollowQammarisAppMerge moves the identity or retires
                              an untouched duplicate, CAT-APP-MERGE-01)

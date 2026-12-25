@@ -1,6 +1,6 @@
 # Qammaris — backlog current
 
-Updated 2026-12-19: bug sweep reconciliation (see [BUG-SWEEP-2026-12](#bug-sweep-2026-12--website-bug-sweep-of-2026-12-19--in_review)); the 2026-10-18 reconciliation below stays as history. This board is the entry point; detailed prior scope/acceptance/results remain in the [historical backlog](../history/2026-10-07-context/BACKLOG.md), [audit](../audits/2026-10-07-maintainability.md), ADRs and linked verification. Historical “next/unstarted/pending” paragraphs are relative to their date. Do not implement them again or treat them as new authorization. Current rules: [BUSINESS_RULES](../product/BUSINESS_RULES.md); executable flow: [ARCHITECTURE](../architecture/ARCHITECTURE.md).
+Updated 2026-12-26: [APP-DISCOUNT-01](#app-discount-01--the-apps-product-discount-shows-its-normal-price-struck-through--in_review). Updated 2026-12-19: bug sweep reconciliation (see [BUG-SWEEP-2026-12](#bug-sweep-2026-12--website-bug-sweep-of-2026-12-19--in_review)); the 2026-10-18 reconciliation below stays as history. This board is the entry point; detailed prior scope/acceptance/results remain in the [historical backlog](../history/2026-10-07-context/BACKLOG.md), [audit](../audits/2026-10-07-maintainability.md), ADRs and linked verification. Historical “next/unstarted/pending” paragraphs are relative to their date. Do not implement them again or treat them as new authorization. Current rules: [BUSINESS_RULES](../product/BUSINESS_RULES.md); executable flow: [ARCHITECTURE](../architecture/ARCHITECTURE.md).
 
 **Release update:** Owner authorized review/consolidation, staging/MySQL migration and production release, plus a temporary staging actor inside a fully rolled-back test transaction. AUD-01–07 are complete within their approved scopes and included in merged PR24 / production `9325df4`. [Release proof](../verification/audit-release/README.md) supersedes implementation-phase pending-release/MySQL-unconfirmed statements retained below and in dated verification. P9 acceptance limits remain open; this is not 100% closure of the original program.
 
@@ -51,6 +51,18 @@ Owner 2026-12-24 (project thread "Buka akses Website untuk asisten Claude", card
 - Tests: `OwnerApiOrderTest`, `OwnerApiCatalogTest`, `OwnerApiCustomerTest`. Before the App release its tools also ran against a local copy of this code with invented data: an order from new to received, one cancelled, a product with its photo published, a customer. Open, part of App QRM-1059: the first use from the Owner's own Claude, which also shows whether their App account is in `QAMMARIS_APP_OWNER_IDS` (not verified on production), and a real Biteship booking.
 - Agent's choices, the Owner may change them: a new product is always a draft first; saving never publishes; removing a customer's data asks for the word HAPUS as on the page.
 - Left out: staff and bank accounts, QRIS, store information, Journal, imports, quiz, maintenance pages, old ORD-01 actions, pairing a product by hand with another App product. Product history does not say that a change came through Claude; the App log does.
+
+## APP-DISCOUNT-01 — The App's product discount shows its normal price struck through — IN_REVIEW
+
+Owner 2026-12-26 (project thread "Cairkan stok yang tidak laku", card #316; App item QRM-1071): the Owner discounts slow stock in Qammaris App by at most 10%, straight on the product's price. The Website sells at the same price as the store and strikes the normal price through; when the discount ends, both return by themselves.
+
+- The product feed gained an optional `normal_price`, sent only while a discount runs. It is stored in `products.app_normal_price` (one additive nullable column, no backfill), apart from the Owner's own `compare_at_price`, which is kept and shows again afterwards. Rule in [BUSINESS_RULES](../product/BUSINESS_RULES.md#qammaris-app-availability-harga-dan-draft-otomatis).
+- `Product::struckPrice` is the one rule for the catalog card, the product page and the WhatsApp/Google feeds (`price` + `sale_price`). The struck price on the product page is a little larger and darker than before, and read out as "Harga sebelumnya", as on the card.
+- Admin: the App line on the edit page adds "(normal Rp …)" while a discount runs.
+- Tests: `QammarisAppCatalogWorkflowTest`. Screenshots 390 and 1440: [docs/verification/harga-coret-app-2026-12-26](../verification/harga-coret-app-2026-12-26/README.md).
+- Agent's choices, the Owner may change them: cart and checkout show only the price to pay, as they already did for a struck price; a struck price the Owner typed himself does not show while the App's discount runs.
+- Release after the App. Rollback: the old code ignores the field and the column and keeps selling at the App's price.
+- Open: the first real discount seen on production.
 
 ## BUG-CHECK-2026-12-24 — POS and Website check of 2026-12-24 — IN_REVIEW
 

@@ -18,8 +18,8 @@ class QammarisAppClient
     /** W2: at most this many invalid product rows are skipped in one page; more refuses the page. */
     private const MAX_SKIPPED_PER_PAGE = 10;
 
-    private const PRODUCT_FIELDS = ['id', 'sku', 'name', 'brand', 'department_code', 'price', 'source', 'availability',
-        'restock_eta', 'stock_status_at', 'active', 'merged_into', 'hidden', 'revision', 'change_seq'];
+    private const PRODUCT_FIELDS = ['id', 'sku', 'name', 'brand', 'department_code', 'price', 'normal_price', 'source',
+        'availability', 'restock_eta', 'stock_status_at', 'active', 'merged_into', 'hidden', 'revision', 'change_seq'];
 
     public function configured(): bool
     {
@@ -95,6 +95,7 @@ class QammarisAppClient
                 continue;
             }
             // The same product twice in one page: only its newest row counts (rows are in change_seq order).
+            $row['normal_price'] = self::normalPrice($row);
             $data[Str::lower($row['id'])] = Arr::only($row, self::PRODUCT_FIELDS);
         }
         $data = array_values($data);
@@ -160,6 +161,17 @@ class QammarisAppClient
         }
 
         return [];
+    }
+
+    /**
+     * APP-DISCOUNT-01: the price before the App's discount, sent only while one runs. It is shown struck through and
+     * nothing is charged from it, so an odd value is dropped instead of holding back the row's price and stock.
+     */
+    private static function normalPrice(array $row): ?int
+    {
+        $normal = $row['normal_price'] ?? null;
+
+        return is_int($normal) && is_int($row['price']) && $normal > $row['price'] && $normal <= 99999999 ? $normal : null;
     }
 
     /**

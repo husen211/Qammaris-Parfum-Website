@@ -39,7 +39,7 @@
             <h2 id="app-link-title" class="font-semibold text-gray-900">Terhubung ke Qammaris App{{ isset($appSource['name']) ? ': '.$appSource['name'] : '' }}</h2>
             @if($appSource)
                 @php($appPrice = is_int($appSource['price'] ?? null) && $appSource['price'] > 0 && $appSource['price'] <= 99999999 ? format_rupiah($appSource['price']) : 'belum ada')
-                <p class="mt-1">{{ ($appSource['source'] ?? null) === 'app' ? 'Dibuat di aplikasi · ' : '' }}Harga di App {{ $appPrice }} · Stok di App {{ ['available' => 'Tersedia', 'sold_out' => 'Habis'][$appSource['availability'] ?? null] ?? 'Belum dikonfirmasi' }}{{ $appSyncedAt ? ' · sinkron '.\Carbon\Carbon::parse($appSyncedAt)->format('d M Y H:i') : '' }}</p>
+                <p class="mt-1">{{ ($appSource['source'] ?? null) === 'app' ? 'Dibuat di aplikasi · ' : '' }}Harga di App {{ $appPrice }}{{ ($appSource['normal_price'] ?? null) ? ' (normal '.format_rupiah($appSource['normal_price']).')' : '' }} · Stok di App {{ ['available' => 'Tersedia', 'sold_out' => 'Habis'][$appSource['availability'] ?? null] ?? 'Belum dikonfirmasi' }}{{ $appSyncedAt ? ' · sinkron '.\Carbon\Carbon::parse($appSyncedAt)->format('d M Y H:i') : '' }}</p>
                 @if($appSource['hidden'] ?? false)
                     <p class="mt-1 font-medium text-amber-800">Produk ini disembunyikan di aplikasi, jadi pelanggan tidak bisa melihatnya di website.</p>
                 @endif

@@ -197,8 +197,8 @@
                                 <p class="mt-1 text-base font-medium text-brand-black">{{ $offer->volume }} ml</p>
                             </div>
                             <div class="text-right">
-                                @if ($product->compare_at_price && $product->compare_at_price > $offer->price)
-                                    <p class="text-xs text-gray-400 line-through">{{ format_rupiah($product->compare_at_price) }}</p>
+                                @if ($struckPrice = $product->struckPrice($offer->price))
+                                    <p class="text-sm text-gray-500 line-through"><span class="sr-only">Harga sebelumnya </span>{{ format_rupiah($struckPrice) }}</p>
                                 @endif
                                 <p class="mt-1 text-2xl font-semibold tabular-nums text-brand-black lg:text-3xl">{{ format_rupiah($offer->price) }}</p>
                             </div>
