@@ -105,6 +105,47 @@ class QammarisAppCatalogWorkflowTest extends TestCase
         $this->assertDatabaseCount('qammaris_app_changes', 2);
     }
 
+    public function test_an_app_discount_strikes_the_normal_price_until_it_ends_and_keeps_the_owners_compare_price(): void
+    {
+        $s = $this->source(['price' => 298000]);
+        $this->feed($s);
+        $p = Product::sole();
+        $p->forceFill(['publication_status' => 'published', 'is_active' => true, 'published_at' => now(), 'compare_at_price' => 350000])->save();
+        $struck = fn (): array => [
+            preg_match('/catalog-card__compare">.*?<\/span>(.*?)<\/s>/', $this->get(route('products.index'))->assertOk()->getContent(), $card) ? $card[1] : null,
+            preg_match('/line-through">.*?<\/span>(.*?)<\/p>/', $this->get(route('products.show', $p->slug))->assertOk()->getContent(), $page) ? $page[1] : null,
+        ];
+        $this->assertSame(['Rp 350.000', 'Rp 350.000'], $struck());
+
+        $this->feed(array_replace($s, ['revision' => 2, 'change_seq' => 2, 'price' => 268200, 'normal_price' => 298000]));
+        $this->assertSame(['268200.00', '268200.00', '298000.00', '350000.00'],
+            [$p->fresh()->activeOffer->price, $p->fresh()->base_price, $p->fresh()->app_normal_price, $p->fresh()->compare_at_price]);
+        $this->assertSame(['Rp 298.000', 'Rp 298.000'], $struck());
+        $audit = DB::table('qammaris_app_changes')->where('revision', 2)->sole();
+        $this->assertNull(json_decode($audit->before, true)['app_normal_price']);
+        $this->assertSame('298000.00', json_decode($audit->after, true)['app_normal_price']);
+
+        // The normal price moved while the selling price stayed the same.
+        $this->feed(array_replace($s, ['revision' => 3, 'change_seq' => 3, 'price' => 268200, 'normal_price' => 290000]));
+        $this->assertSame('290000.00', $p->fresh()->app_normal_price);
+
+        $this->feed(array_replace($s, ['revision' => 4, 'change_seq' => 4]));
+        $this->assertSame(['298000.00', null, '350000.00'],
+            [$p->fresh()->activeOffer->price, $p->fresh()->app_normal_price, $p->fresh()->compare_at_price]);
+        $this->assertSame(['Rp 350.000', 'Rp 350.000'], $struck());
+    }
+
+    public function test_an_odd_app_normal_price_is_ignored_and_never_holds_back_the_price(): void
+    {
+        $s = $this->source();
+        $this->feed($s);
+        foreach ([150000, 100000, '180000', -1, null] as $i => $normal) {
+            $seq = $i + 2;
+            $this->feed(array_replace($s, ['revision' => $seq, 'change_seq' => $seq, 'price' => 150000 + $i, 'normal_price' => $normal === 150000 ? 150000 + $i : $normal]));
+            $this->assertSame([sprintf('%d.00', 150000 + $i), null], [Product::sole()->activeOffer->price, Product::sole()->app_normal_price]);
+        }
+    }
+
     public function test_otw_draft_gets_its_offer_when_the_app_price_arrives_and_the_name_has_a_size(): void
     {
         $sized = $this->source(['name' => 'Inception 100ml', 'source' => 'app', 'price' => null]);

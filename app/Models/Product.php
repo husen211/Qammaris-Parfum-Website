@@ -54,6 +54,7 @@ class Product extends Model
     protected $casts = [
         'base_price' => 'decimal:2',
         'compare_at_price' => 'decimal:2',
+        'app_normal_price' => 'decimal:2',
         'fragrance_notes' => 'array',
         'is_best_seller' => 'boolean',
         'is_active' => 'boolean',
@@ -166,6 +167,21 @@ class Product extends Model
         }
 
         return $this->variants()->where('is_active', true)->min('price') ?? $this->base_price;
+    }
+
+    /**
+     * The price shown struck through beside a selling price, or null: the App's normal price while it discounts the
+     * product (APP-DISCOUNT-01), otherwise the Owner's own compare price. Only ever above the selling price.
+     */
+    public function struckPrice(mixed $sellingPrice): ?string
+    {
+        foreach ([$this->app_normal_price, $this->compare_at_price] as $price) {
+            if ($price !== null && (float) $price > (float) $sellingPrice) {
+                return $price;
+            }
+        }
+
+        return null;
     }
 
     /**

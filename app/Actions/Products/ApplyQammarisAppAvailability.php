@@ -19,7 +19,7 @@ class ApplyQammarisAppAvailability
         }
 
         $fields = ['availability_status', 'availability_source', 'availability_checked_at',
-            'qammaris_app_hidden', 'availability_restock_eta', 'base_price', 'compare_at_price'];
+            'qammaris_app_hidden', 'availability_restock_eta', 'base_price', 'compare_at_price', 'app_normal_price'];
         $before = $product->only($fields);
         $before['offer'] = $product->variants()->first()?->only(['id', 'volume', 'price', 'stock', 'sku', 'is_active']);
         $before['catalog'] = $createdDraft ? null : ['id' => $product->id, 'publication_status' => $product->publication_status];
