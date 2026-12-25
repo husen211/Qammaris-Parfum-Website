@@ -29,4 +29,4 @@ Alur yang dijalankan sampai selesai (Website, App, dan admin), tanpa error di ko
 - Batal oleh staf sebelum dan sesudah dibayar, batal otomatis 48 jam, dan batal selagi App belum menjawab: poin dan voucher kembali.
 - Pesan biasa ke nomor toko tidak menyimpan apa pun di App; hanya baris kodenya yang tercatat.
 
-Belum dicek: HP asli, produksi, dan pesan WhatsApp sungguhan lewat Fonnte. Itu tes Owner sebelum saklar "Pakai poin di Website" dinyalakan.
+Produksi, 2026-12-25: tes kirim kode dari HP Owner lewat Fonnte berhasil (nomor pengirim benar, 28 detik sejak Tes ditekan), saklar "Pakai poin di Website" nyala, dan checkout menampilkan **Pakai poin** dengan link WhatsApp berisi kode. Belum dicek di produksi: poin seorang member tampil dan terpakai sampai pesanannya jadi.
