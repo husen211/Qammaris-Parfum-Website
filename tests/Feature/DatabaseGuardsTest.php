@@ -12,7 +12,7 @@ class DatabaseGuardsTest extends TestCase
     use RefreshDatabase;
 
     /** DB-LAZY-01: a relation read on each model of a list (N+1) fails the test instead of passing slowly. */
-    public function test_lazy_loading_is_refused_outside_production(): void
+    public function test_lazy_loading_is_refused_in_tests(): void
     {
         $this->assertTrue(Model::preventsLazyLoading());
     }
