@@ -6,6 +6,7 @@ use App\Models\Brand;
 use App\Models\Product;
 use App\Models\ProductExternalIdentity;
 use App\Models\ProductImage;
+use App\Services\ProductListThumbnails;
 use App\Services\ProductThumbnails;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Filesystem\Filesystem;
@@ -15,7 +16,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
-/** POS-PHOTO-01 (issue #208): 320 px WebP copies of product photos for the Qammaris POS grid. */
+/** POS-PHOTO-01 (issue #208): 320 px WebP copies for the Qammaris POS grid; POS-PHOTO-02: 128 px copies for the App rows. */
 class ProductThumbnailsTest extends TestCase
 {
     use RefreshDatabase;
@@ -53,6 +54,37 @@ class ProductThumbnailsTest extends TestCase
         $this->assertSame(ProductThumbnails::EXISTS, $thumbnails->generate('products/abc.png'));
         // Written aside and renamed: nothing but the finished thumbnail is left behind.
         $this->assertSame(['product-thumbs/abc.png.webp'], Storage::disk(self::DISK)->allFiles('product-thumbs'));
+    }
+
+    public function test_list_thumbnail_is_a_128_px_webp_in_its_own_directory(): void
+    {
+        Storage::disk(self::DISK)->put('products/abc.png', $this->png(1080, 720));
+        Storage::disk(self::DISK)->put('products/tall.png', $this->png(600, 1200));
+        Storage::disk(self::DISK)->put('products/tiny.png', $this->png(100, 60));
+        $list = app(ProductListThumbnails::class);
+
+        foreach (['abc', 'tall', 'tiny'] as $name) {
+            $this->assertSame(ProductListThumbnails::CREATED, $list->generate("products/{$name}.png"));
+        }
+
+        $size = fn (string $name) => array_slice(getimagesizefromstring(Storage::disk(self::DISK)->get("product-thumbs-128/{$name}.png.webp")), 0, 3);
+        $this->assertSame([128, 85, IMAGETYPE_WEBP], $size('abc'));
+        $this->assertSame([64, 128, IMAGETYPE_WEBP], $size('tall'));
+        // Never enlarged.
+        $this->assertSame([100, 60, IMAGETYPE_WEBP], $size('tiny'));
+        $this->assertStringEndsWith('/product-thumbs-128/abc.png.webp', $list->url('products/abc.png'));
+        // The POS copy is separate: the list copy neither makes nor replaces it.
+        $this->assertNull(app(ProductThumbnails::class)->url('products/abc.png'));
+        $this->assertSame([], Storage::disk(self::DISK)->allFiles('product-thumbs'));
+    }
+
+    public function test_a_failed_list_thumbnail_does_not_block_the_pos_thumbnail(): void
+    {
+        Storage::disk(self::DISK)->put('products/abc.png', $this->png(400, 300));
+        config(['media.product_list_thumbnail_directory' => '../outside']);
+
+        $this->assertNull(app(ProductListThumbnails::class)->url('products/abc.png'));
+        $this->assertSame(ProductThumbnails::CREATED, app(ProductThumbnails::class)->generate('products/abc.png'));
     }
 
     public function test_product_directory_configured_with_slashes_or_spaces_names_thumbnails_the_same(): void
@@ -178,14 +210,22 @@ class ProductThumbnailsTest extends TestCase
         $make('Website only', null, ['products/web.png']);
         $make('Shopee only', null, ['products/shopee.png'])->externalIdentities()->create(['provider' => ProductExternalIdentity::PROVIDER_SHOPEE, 'external_product_id' => '123']);
 
+        // The limit counts both sizes: one photo's 320 px copy, then its 128 px copy and the next photo's 320 px copy.
         $this->artisan('qammaris:product-thumbnails', ['--limit' => 1])
-            ->expectsOutput('Thumbnails: 1 created, 0 already there, 0 skipped, 0 failed.')->assertSuccessful();
+            ->expectsOutput('Thumbnails 320 px: 1 created, 0 already there, 0 skipped, 0 failed.')
+            ->expectsOutput('Thumbnails 128 px: 0 created, 0 already there, 0 skipped, 0 failed.')->assertSuccessful();
+        $this->artisan('qammaris:product-thumbnails', ['--limit' => 2])
+            ->expectsOutput('Thumbnails 320 px: 1 created, 1 already there, 0 skipped, 0 failed.')
+            ->expectsOutput('Thumbnails 128 px: 1 created, 0 already there, 0 skipped, 0 failed.')->assertSuccessful();
         $this->artisan('qammaris:product-thumbnails')
-            ->expectsOutput('Thumbnails: 1 created, 1 already there, 0 skipped, 0 failed.')->assertSuccessful();
+            ->expectsOutput('Thumbnails 320 px: 0 created, 2 already there, 0 skipped, 0 failed.')
+            ->expectsOutput('Thumbnails 128 px: 1 created, 1 already there, 0 skipped, 0 failed.')->assertSuccessful();
         $this->artisan('qammaris:product-thumbnails')
-            ->expectsOutput('Thumbnails: 0 created, 2 already there, 0 skipped, 0 failed.')->assertSuccessful();
+            ->expectsOutput('Thumbnails 320 px: 0 created, 2 already there, 0 skipped, 0 failed.')
+            ->expectsOutput('Thumbnails 128 px: 0 created, 2 already there, 0 skipped, 0 failed.')->assertSuccessful();
 
         $this->assertEqualsCanonicalizing(['product-thumbs/one.png.webp', 'product-thumbs/two.png.webp'], Storage::disk(self::DISK)->allFiles('product-thumbs'));
+        $this->assertEqualsCanonicalizing(['product-thumbs-128/one.png.webp', 'product-thumbs-128/two.png.webp'], Storage::disk(self::DISK)->allFiles('product-thumbs-128'));
     }
 
     public function test_command_is_scheduled_every_minute_without_overlap(): void
