@@ -51,6 +51,7 @@ class QueueProductImportImages
             $rows = $lockedBatch->rows()
                 ->whereIn('apply_status', [ProductImportRow::APPLY_CREATED, ProductImportRow::APPLY_UPDATED])
                 ->whereNotNull('applied_product_id')
+                ->when($lockedBatch->contract_version === ShopeeContentPreviewer::VERSION, fn ($query) => $query->with('appliedProduct'))
                 ->lockForUpdate()
                 ->get();
 
