@@ -5,9 +5,10 @@ namespace App\Services;
 /**
  * POS-PHOTO-01 (issue #208): small compressed copies of product photos for the Qammaris POS product grid.
  *
- * One WebP per stored photo, at most 320 px on the longest side, in `media.product_thumbnail_directory`. Naming, atomic
- * writes and retry rules are shared with the other photo copies (ProductPhotoCopies). Generation runs from the
- * scheduler (`qammaris:product-thumbnails`), never in a request.
+ * One WebP per stored photo, at most `MAX_SIDE` px on the longest side (never enlarged), in
+ * `media.product_thumbnail_directory`. Naming, atomic writes and retry rules are shared with the other photo copies
+ * (ProductPhotoCopies). Generation runs from the scheduler (`qammaris:product-thumbnails`), never in a request.
+ * ProductListThumbnails is the same copy at a smaller size.
  */
 class ProductThumbnails extends ProductPhotoCopies
 {
@@ -39,7 +40,7 @@ class ProductThumbnails extends ProductPhotoCopies
     {
         $width = imagesx($source);
         $height = imagesy($source);
-        $scale = min(1, self::MAX_SIDE / max($width, $height));
+        $scale = min(1, static::MAX_SIDE / max($width, $height));
         $targetWidth = max(1, (int) round($width * $scale));
         $targetHeight = max(1, (int) round($height * $scale));
         $output = imagecreatetruecolor($targetWidth, $targetHeight);

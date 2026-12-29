@@ -6,6 +6,7 @@ use App\Exceptions\OrderApi\OrderApiException;
 use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\ProductExternalIdentity;
+use App\Services\ProductListThumbnails;
 use App\Services\ProductMediaStorage;
 use App\Services\ProductThumbnails;
 use App\Support\OrderApi\OrderApiResponse;
@@ -18,6 +19,7 @@ use Illuminate\Support\Str;
  * Read-only and outside the frozen Order API OpenAPI baseline; ids that no customer can open are left out.
  * POS-PHOTO-01: each row also carries the primary photo (`image_url`) and its 320 px WebP (`thumbnail_url`) for the
  * Qammaris POS grid; null when there is no photo or the thumbnail is not generated yet. Nothing is generated here.
+ * POS-PHOTO-02: `thumbnail_small_url` is the 128 px WebP for the Qammaris App product rows, null on the same terms.
  * QAASI-DESC-01: with `include=description` each row also carries the public description as plain text (`description`, cut
  * at 3,000 characters) and the filled fragrance note groups (`notes`), so the App assistant can answer aroma questions from
  * the product page text. Both are null when empty. Without the parameter the rows are unchanged (the POS photo sync).
@@ -30,7 +32,7 @@ class ProductLinkApiController extends Controller
 
     private const NOTE_GROUPS = ['top', 'middle', 'base'];
 
-    public function __construct(private ProductMediaStorage $media, private ProductThumbnails $thumbnails) {}
+    public function __construct(private ProductMediaStorage $media, private ProductThumbnails $thumbnails, private ProductListThumbnails $listThumbnails) {}
 
     public function __invoke(Request $request): JsonResponse
     {
@@ -66,12 +68,16 @@ class ProductLinkApiController extends Controller
             ->values()->all()]);
     }
 
-    /** @return array{image_url: ?string, thumbnail_url: ?string} */
+    /** @return array{image_url: ?string, thumbnail_url: ?string, thumbnail_small_url: ?string} */
     private function photo(?string $imagePath): array
     {
         $image = $this->media->url($imagePath);
 
-        return ['image_url' => $image, 'thumbnail_url' => $image === null ? null : $this->thumbnails->url($imagePath)];
+        return [
+            'image_url' => $image,
+            'thumbnail_url' => $image === null ? null : $this->thumbnails->url($imagePath),
+            'thumbnail_small_url' => $image === null ? null : $this->listThumbnails->url($imagePath),
+        ];
     }
 
     /** @return array{description: ?string, notes: ?array<string, list<string>>} */
