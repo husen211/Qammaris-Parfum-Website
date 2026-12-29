@@ -6,6 +6,7 @@ use App\Models\StoreInfo;
 use App\Support\CatalogCollection;
 use App\Support\RetryingMySqlConnector;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
@@ -20,6 +21,9 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // DB-LAZY-01: a relation read on each model of a list (N+1 queries) fails loudly in local and tests only;
+        // production and staging are unchanged.
+        Model::preventLazyLoading($this->app->environment(['local', 'testing']));
         // ORD-04: guest checkout creates orders; a few honest retries per minute, no bulk creation from one client.
         RateLimiter::for('website-checkout', fn (Request $request) => [
             Limit::perMinute(6)->by('checkout-min|'.$request->ip()),
