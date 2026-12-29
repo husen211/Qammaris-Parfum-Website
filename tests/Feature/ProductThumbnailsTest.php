@@ -191,19 +191,7 @@ class ProductThumbnailsTest extends TestCase
 
     public function test_command_backfills_primary_photos_of_app_linked_products_within_its_limit(): void
     {
-        $brand = Brand::create(['name' => 'Mykonos', 'is_active' => true]);
-        $make = function (string $name, ?string $appId, array $photos) use ($brand): Product {
-            $product = Product::create(['brand_id' => $brand->id, 'name' => $name, 'base_price' => 100000, 'is_active' => true]);
-            if ($appId !== null) {
-                $product->externalIdentities()->create(['provider' => ProductExternalIdentity::PROVIDER_QAMMARIS_APP, 'external_product_id' => $appId]);
-            }
-            foreach ($photos as $index => $path) {
-                Storage::disk(self::DISK)->put($path, $this->png(500, 500));
-                ProductImage::create(['product_id' => $product->id, 'image_path' => $path, 'is_primary' => $index === 0, 'sort_order' => $index]);
-            }
-
-            return $product;
-        };
+        $make = fn (string $name, ?string $appId, array $photos): Product => $this->productWithPhotos($name, $appId, $photos);
         $make('Linked one', 'app-1', ['products/one.png', 'products/one-side.png']);
         $make('Linked two', 'app-2', ['products/two.png']);
         $make('Linked without photo', 'app-3', []);
@@ -228,6 +216,20 @@ class ProductThumbnailsTest extends TestCase
         $this->assertEqualsCanonicalizing(['product-thumbs-128/one.png.webp', 'product-thumbs-128/two.png.webp'], Storage::disk(self::DISK)->allFiles('product-thumbs-128'));
     }
 
+    public function test_command_keeps_making_pos_thumbnails_when_the_128_px_size_cannot_work(): void
+    {
+        config(['media.product_list_thumbnail_directory' => '../outside']);
+        $this->productWithPhotos('Linked one', 'app-1', ['products/one.png']);
+        $this->productWithPhotos('Linked two', 'app-2', ['products/two.png']);
+
+        $this->artisan('qammaris:product-thumbnails')
+            ->expectsOutput('Thumbnails 320 px: 2 created, 0 already there, 0 skipped, 0 failed.')
+            ->expectsOutput('Thumbnails 128 px: 0 created, 0 already there, 0 skipped, 1 failed.')->assertSuccessful();
+
+        $this->assertEqualsCanonicalizing(['product-thumbs/one.png.webp', 'product-thumbs/two.png.webp'], Storage::disk(self::DISK)->allFiles('product-thumbs'));
+        $this->assertSame([], Storage::disk(self::DISK)->allFiles('outside'));
+    }
+
     public function test_command_is_scheduled_every_minute_without_overlap(): void
     {
         $event = collect(app(Schedule::class)->events())
@@ -240,6 +242,21 @@ class ProductThumbnailsTest extends TestCase
     }
 
     /** A GD JPEG with a minimal EXIF block (big-endian TIFF, one Orientation tag) inserted after the SOI marker. */
+    private function productWithPhotos(string $name, ?string $appId, array $photos): Product
+    {
+        $brand = Brand::firstOrCreate(['name' => 'Mykonos'], ['is_active' => true]);
+        $product = Product::create(['brand_id' => $brand->id, 'name' => $name, 'base_price' => 100000, 'is_active' => true]);
+        if ($appId !== null) {
+            $product->externalIdentities()->create(['provider' => ProductExternalIdentity::PROVIDER_QAMMARIS_APP, 'external_product_id' => $appId]);
+        }
+        foreach ($photos as $index => $path) {
+            Storage::disk(self::DISK)->put($path, $this->png(500, 500));
+            ProductImage::create(['product_id' => $product->id, 'image_path' => $path, 'is_primary' => $index === 0, 'sort_order' => $index]);
+        }
+
+        return $product;
+    }
+
     private function jpegWithOrientation(int $width, int $height, int $orientation): string
     {
         $image = imagecreatetruecolor($width, $height);

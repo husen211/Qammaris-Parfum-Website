@@ -8,6 +8,7 @@ use App\Services\ProductPhotoCopies;
 use App\Services\ProductThumbnails;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * POS-PHOTO-01: creates missing POS thumbnails (320 px) for the primary photo of every product linked to Qammaris App.
@@ -50,11 +51,24 @@ class GenerateProductThumbnails extends Command
                 ->lazyById(200);
 
             foreach ($images as $image) {
+                if ($sizes === []) {
+                    break;
+                }
                 foreach ($sizes as $size => $copies) {
                     if ($limit <= $spent || microtime(true) >= $deadline) {
                         break 2;
                     }
-                    $status = $copies->generate((string) $image->image_path);
+                    try {
+                        $status = $copies->generate((string) $image->image_path);
+                    } catch (Throwable $exception) {
+                        // A size that cannot work at all (for example a bad directory setting) stops for this run only,
+                        // so the other size keeps being made.
+                        report($exception);
+                        $counts[$size][ProductPhotoCopies::FAILED]++;
+                        unset($sizes[$size]);
+
+                        continue;
+                    }
                     $counts[$size][$status]++;
                     if ($status === ProductPhotoCopies::CREATED || $status === ProductPhotoCopies::FAILED) {
                         $spent++;
